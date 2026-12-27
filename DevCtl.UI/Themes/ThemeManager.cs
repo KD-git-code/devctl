@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using DevCtl.Core.Models;
+using DevCtl.UI.Themes.Observatory;
 
 namespace DevCtl.UI.Themes;
 
@@ -44,25 +45,31 @@ public static class ThemeManager
     public static string CurrentId => _currentId;
     public static bool AnimationsEnabled { get; set; } = true;
 
+    public static bool IsObservatoryActive => ObservatoryTheme.IsActive(_currentId);
+
     public static void Initialize(string? preferredThemeId = null)
     {
-        var info = ThemeCatalog.GetOrDefault(preferredThemeId);
+        var info = ResolveThemeInfo(preferredThemeId);
         ApplyTheme(info.Id, animate: false);
     }
 
     public static void SetTheme(string themeId)
     {
-        var info = ThemeCatalog.GetOrDefault(themeId);
+        var info = ResolveThemeInfo(themeId);
         ApplyTheme(info.Id, animate: AnimationsEnabled && SystemParameters.ClientAreaAnimation);
     }
 
+    public static ThemeInfo ResolveThemeInfo(string? themeId)
+        => ObservatoryTheme.IsActive(themeId) ? ObservatoryTheme.Info : ThemeCatalog.GetOrDefault(themeId);
+
     private static void ApplyTheme(string themeId, bool animate)
     {
-        var info = ThemeCatalog.GetOrDefault(themeId);
+        var info = ResolveThemeInfo(themeId);
         var palette = BuildPalette(info);
         _current = palette;
         _currentId = info.Id;
 
+        ObservatoryTheme.ApplyOverlay(info.IsSpecialMode);
         PushToApplicationResources(palette, animate);
 
         var handlers = ThemeChanged;

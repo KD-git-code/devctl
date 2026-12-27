@@ -14,9 +14,16 @@ public partial class App : Application
         base.OnStartup(e);
 
         var state = StateStore.Load();
+        var themeId = state.ThemeId;
+        for (int i = 0; i < e.Args.Length - 1; i++)
+        {
+            if (e.Args[i].Equals("--theme", StringComparison.OrdinalIgnoreCase))
+                themeId = e.Args[i + 1];
+        }
+
         MotionService.Enabled = state.AnimationsEnabled;
         ThemeManager.AnimationsEnabled = state.AnimationsEnabled;
-        ThemeManager.Initialize(state.ThemeId);
+        ThemeManager.Initialize(themeId);
 
         var main = new MainWindow();
         MainWindow = main;

@@ -64,6 +64,10 @@
         <Setter Property="Foreground" Value="{DynamicResource Theme.TextPrimary}"/>
     </Style>
 
+    <!-- Default CornerRadius tokens (overridden to 2px in isolated KD Observatory mode) -->
+    <CornerRadius x:Key="Theme.CardRadius">10</CornerRadius>
+    <CornerRadius x:Key="Theme.StripeRadius">10,0,0,10</CornerRadius>
+
     <!-- Cards -->
     <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Theme.Surface}"/>
@@ -591,12 +595,13 @@
         </Setter>
     </Style>
 
-    <!-- ListBox & ListBoxItem: eliminates ugly default WPF blue highlight & contrast bugs -->
+    <!-- ListBox & ListBoxItem: eliminates ugly default WPF blue highlight & enables smooth pixel scrolling -->
     <Style TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Foreground" Value="{DynamicResource Theme.TextPrimary}"/>
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
     </Style>
 
     <Style TargetType="ListBoxItem">

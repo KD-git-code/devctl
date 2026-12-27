@@ -43,8 +43,8 @@ public partial class RingGauge : UserControl
             {
                 From = AnimatedPercent,
                 To = target,
-                Duration = TimeSpan.FromMilliseconds(520),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                Duration = TimeSpan.FromMilliseconds(640),
+                EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut }
             };
             BeginAnimation(AnimatedPercentProperty, anim);
         }

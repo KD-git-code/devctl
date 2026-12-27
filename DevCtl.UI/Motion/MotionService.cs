@@ -9,14 +9,14 @@ public static class MotionService
     public static bool Enabled { get; set; } = true;
     public static bool EffectiveEnabled => Enabled && SystemParameters.ClientAreaAnimation;
 
-    public static Task FadeAsync(UIElement element, double from, double to, int ms = 160)
+    public static Task FadeAsync(UIElement element, double from, double to, int ms = 240)
     {
         if (element is null) return Task.CompletedTask;
         if (!EffectiveEnabled) { element.Opacity = to; return Task.CompletedTask; }
         return AnimateDouble(element, UIElement.OpacityProperty, from, to, ms);
     }
 
-    public static async Task FadeAndSlideYAsync(UIElement element, double fromOpacity, double toOpacity, double fromY, double toY, int ms = 180)
+    public static async Task FadeAndSlideYAsync(UIElement element, double fromOpacity, double toOpacity, double fromY, double toY, int ms = 320)
     {
         if (element is null) return;
         var tt = EnsureTranslate(element);
@@ -31,7 +31,7 @@ public static class MotionService
             AnimateDouble(tt, TranslateTransform.YProperty, fromY, toY, ms));
     }
 
-    public static Task AnimateWidthAsync(FrameworkElement element, double from, double to, int ms = 220)
+    public static Task AnimateWidthAsync(FrameworkElement element, double from, double to, int ms = 260)
     {
         if (element is null) return Task.CompletedTask;
         if (!EffectiveEnabled)
@@ -59,7 +59,7 @@ public static class MotionService
             From = from,
             To = to,
             Duration = TimeSpan.FromMilliseconds(Math.Max(1, ms)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut }
         };
         anim.Completed += (_, _) => tcs.TrySetResult();
 

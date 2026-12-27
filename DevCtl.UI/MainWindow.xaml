@@ -3,13 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:ctrl="clr-namespace:DevCtl.UI.Controls"
+        xmlns:obs="clr-namespace:DevCtl.UI.Themes.Observatory"
         Title="DevCtl — VICTUS Project Hub"
-        Height="840" Width="1380" MinHeight="640" MinWidth="1020"
+        Height="850" Width="1400" MinHeight="650" MinWidth="1040"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Theme.Background}"
         Foreground="{DynamicResource Theme.TextPrimary}"
         FontFamily="{StaticResource Font.UI}"
         PreviewKeyDown="Window_PreviewKeyDown"
+        PreviewMouseMove="Window_PreviewMouseMove"
         StateChanged="Window_StateChanged">
 
     <shell:WindowChrome.WindowChrome>
@@ -24,6 +26,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="44"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- ==================== CUSTOM FRAMELESS TITLE BAR ==================== -->
@@ -37,7 +40,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Left: Sidebar toggle + Geometric DEVCTL brand mark -->
+                <!-- Left: Sidebar toggle + Brand mark -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                     <Button x:Name="BtnSidebarToggle" Style="{StaticResource CaptionButton}"
                             Width="34" Height="32" Margin="0,0,8,0" Click="BtnSidebarToggle_Click"
@@ -47,17 +50,17 @@
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
                     </Button>
                     <Grid Width="24" Height="24" Margin="0,0,9,0" VerticalAlignment="Center">
-                        <Border CornerRadius="6" Background="{DynamicResource Theme.AccentSoft}"
+                        <Border CornerRadius="4" Background="{DynamicResource Theme.AccentSoft}"
                                 BorderBrush="{DynamicResource Theme.Accent}" BorderThickness="1.5"/>
                         <Path Data="M6,8.5 L10,12 L6,15.5 M12,15.5 L17.5,15.5"
                               Stroke="{DynamicResource Theme.Accent}" StrokeThickness="1.8"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                               Width="24" Height="24" Stretch="None"/>
                     </Grid>
-                    <TextBlock Text="DevCtl" FontFamily="{StaticResource Font.Title}" FontSize="14"
+                    <TextBlock x:Name="TxtBrandTitle" Text="DevCtl" FontFamily="{StaticResource Font.Title}" FontSize="14"
                                FontWeight="SemiBold" Foreground="{DynamicResource Theme.TextPrimary}" VerticalAlignment="Center"/>
-                    <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="VICTUS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Theme.Secondary}"/>
+                    <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtBrandBadge" Text="VICTUS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Theme.Secondary}"/>
                     </Border>
                 </StackPanel>
 
@@ -74,7 +77,7 @@
                             <Path Data="{StaticResource Icon.Search}" Width="12" Height="12" Stretch="Uniform"
                                   Stroke="{DynamicResource Theme.TextMuted}" StrokeThickness="1.7"
                                   Fill="Transparent" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Jump to project, chat, or command…" FontSize="12"
+                            <TextBlock x:Name="TxtPaletteHint" Text="Jump to project, chat, or command…" FontSize="12"
                                        Foreground="{DynamicResource Theme.TextMuted}" VerticalAlignment="Center"/>
                         </StackPanel>
                         <Border HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -117,7 +120,7 @@
         <!-- ==================== MAIN SHELL ==================== -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="SidebarCol" Width="222"/>
+                <ColumnDefinition x:Name="SidebarCol" Width="226"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
@@ -135,7 +138,7 @@
                                   Stroke="{DynamicResource Theme.TextOnAccent}" StrokeThickness="2.1"
                                   StrokeStartLineCap="Round" VerticalAlignment="Center"/>
                             <TextBlock x:Name="LblSidebarNew" Text="New Project" Margin="8,0,0,0"
-                                       FontSize="13" FontWeight="SemiBold"
+                                       FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Theme.TextOnAccent}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
@@ -152,7 +155,7 @@
                         <Button x:Name="NavProjects" Style="{StaticResource NavButton}" Click="NavProjects_Click" ToolTip="Projects Hub (2)">
                             <DockPanel LastChildFill="True">
                                 <Border x:Name="PillProjCount" DockPanel.Dock="Right" Background="{DynamicResource Theme.SurfaceElevated}"
-                                        CornerRadius="9" Padding="7,1" MinWidth="22" VerticalAlignment="Center">
+                                        CornerRadius="7" Padding="7,1" MinWidth="22" VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtNavProjCount" Text="0" FontSize="11" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Theme.TextMuted}" HorizontalAlignment="Center"/>
                                 </Border>
@@ -166,7 +169,7 @@
                         <Button x:Name="NavConversations" Style="{StaticResource NavButton}" Click="NavConversations_Click" ToolTip="Antigravity Chats (3)">
                             <DockPanel LastChildFill="True">
                                 <Border x:Name="PillConvCount" DockPanel.Dock="Right" Background="{DynamicResource Theme.SurfaceElevated}"
-                                        CornerRadius="9" Padding="7,1" MinWidth="22" VerticalAlignment="Center">
+                                        CornerRadius="7" Padding="7,1" MinWidth="22" VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtNavConvCount" Text="0" FontSize="11" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Theme.TextMuted}" HorizontalAlignment="Center"/>
                                 </Border>
@@ -180,7 +183,7 @@
                         <Button x:Name="NavMlRuns" Style="{StaticResource NavButton}" Click="NavMlRuns_Click" ToolTip="MLBridge Runs (4)">
                             <DockPanel LastChildFill="True">
                                 <Border x:Name="PillMlCount" DockPanel.Dock="Right" Background="{DynamicResource Theme.SurfaceElevated}"
-                                        CornerRadius="9" Padding="7,1" MinWidth="22" VerticalAlignment="Center">
+                                        CornerRadius="7" Padding="7,1" MinWidth="22" VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtNavMlCount" Text="0" FontSize="11" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Theme.TextMuted}" HorizontalAlignment="Center"/>
                                 </Border>
@@ -218,31 +221,40 @@
                 </DockPanel>
             </Border>
 
-            <!-- MAIN CONTENT + ANIMATED INSPECTOR DRAWER + TOAST OVERLAY -->
-            <Grid Grid.Column="1" Background="{DynamicResource Theme.Background}">
+            <!-- MAIN CONTENT + ISOLATED OBSERVATORY BACKDROP + SPACIOUS INSPECTOR DRAWER + TOASTS -->
+            <Grid Grid.Column="1" Background="{DynamicResource Theme.Background}" ClipToBounds="True">
+                <!-- Isolated KD Observatory 48px Grid + 3D ASCII Morphing Canvas (Collapsed & 0% CPU in all other themes) -->
+                <obs:ObservatoryBackdrop x:Name="ObsBackdrop" Visibility="Collapsed"/>
+
                 <DockPanel>
-                    <!-- ==================== ANIMATED RIGHT INSPECTOR DRAWER ==================== -->
+                    <!-- ==================== SPACIOUS TABBED RIGHT INSPECTOR DRAWER ==================== -->
                     <Border x:Name="InspectorDrawer" DockPanel.Dock="Right" Width="0" Visibility="Collapsed"
                             Background="{DynamicResource Theme.SidebarBackground}"
                             BorderBrush="{DynamicResource Theme.BorderSubtle}" BorderThickness="1,0,0,0">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,16">
-                            <StackPanel>
-                                <!-- Drawer Header -->
+                        <DockPanel Margin="22,18,22,18">
+                            <!-- Fixed Top: Header + Launchers + 3-Tab Segmented Switcher -->
+                            <StackPanel DockPanel.Dock="Top">
+                                <!-- Header Row -->
                                 <DockPanel Margin="0,0,0,10">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                                        <Button x:Name="BtnInspPin" Style="{StaticResource BtnGhost}" Padding="8,5" Margin="0,0,5,0"
+                                        <!-- Lit Gold Pin Toggle Button -->
+                                        <Button x:Name="BtnInspPin" Style="{StaticResource BtnGhost}" Padding="10,5" Margin="0,0,6,0"
                                                 Click="BtnInspPin_Click" ToolTip="Pin / Star project">
-                                            <TextBlock x:Name="TxtInspPin" Text="☆" FontSize="13"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path x:Name="IconInspStar" Data="{StaticResource Icon.Star}" Width="13" Height="13" Stretch="Uniform"
+                                                      Stroke="{DynamicResource Theme.TextSecondary}" StrokeThickness="1.6" Fill="Transparent" Margin="0,0,5,0"/>
+                                                <TextBlock x:Name="TxtInspPinLabel" Text="Pin" FontSize="11.5" FontWeight="SemiBold"/>
+                                            </StackPanel>
                                         </Button>
-                                        <Button x:Name="BtnInspArchive" Style="{StaticResource BtnGhost}" Padding="8,5" Margin="0,0,5,0"
+                                        <Button x:Name="BtnInspArchive" Style="{StaticResource BtnGhost}" Padding="9,5" Margin="0,0,6,0"
                                                 Click="BtnInspArchive_Click" ToolTip="Archive / Restore project" Content="Archive" FontSize="11"/>
                                         <Button Style="{StaticResource BtnGhost}" BorderThickness="0" Padding="8,5"
                                                 Click="BtnCloseInspector_Click" ToolTip="Close inspector (Esc)" Content="✕"/>
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock x:Name="DetName" Text="Project" Style="{StaticResource Text.Subheading}" FontSize="20" TextWrapping="Wrap"/>
-                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                            <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                            <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="4" Padding="7,2" Margin="0,0,8,0">
                                                 <TextBlock x:Name="DetStack" Text="Stack" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Secondary}"/>
                                             </Border>
                                             <TextBlock x:Name="DetCategory" Text="" Style="{StaticResource Text.Meta}" VerticalAlignment="Center"/>
@@ -251,120 +263,153 @@
                                 </DockPanel>
 
                                 <TextBlock x:Name="DetPath" Text="" Style="{StaticResource Text.Mono}" Foreground="{DynamicResource Theme.TextMuted}"
-                                           TextWrapping="Wrap" Margin="0,0,0,14"/>
+                                           TextWrapping="Wrap" Margin="0,0,0,16"/>
 
-                                <!-- Launchers -->
-                                <TextBlock Text="OPEN &amp; LAUNCH" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
-                                <WrapPanel Margin="0,0,0,14">
-                                    <Button Content="Antigravity" Style="{StaticResource BtnPrimary}" Padding="12,6" Click="BtnLaunchAg_Click" Margin="0,0,6,6"/>
-                                    <Button Content="VS Code" Style="{StaticResource BtnSubtle}" Padding="10,6" Click="BtnLaunchCode_Click" Margin="0,0,6,6"/>
-                                    <Button Content="PW7" Style="{StaticResource BtnSubtle}" Padding="10,6" Click="BtnLaunchPw7_Click" Margin="0,0,6,6"/>
-                                    <Button Content="Git Bash" Style="{StaticResource BtnSubtle}" Padding="10,6" Click="BtnLaunchBash_Click" Margin="0,0,6,6"/>
-                                    <Button Content="LazyGit" Style="{StaticResource BtnSubtle}" Padding="10,6" Click="BtnLaunchLazyGit_Click" Margin="0,0,6,6"/>
-                                    <Button Content="Explorer" Style="{StaticResource BtnSubtle}" Padding="10,6" Click="BtnLaunchExplorer_Click" Margin="0,0,6,6"/>
-                                    <Button x:Name="BtnLaunchGitHub" Content="GitHub ↗" Style="{StaticResource BtnGhost}" Padding="10,6" Click="BtnLaunchGitHub_Click" Margin="0,0,6,6"/>
+                                <!-- Primary Launch Bar (clean, uncrowded) -->
+                                <WrapPanel Margin="0,0,0,16">
+                                    <Button x:Name="BtnLaunchAg" Content="Open AG Chat" Style="{StaticResource BtnPrimary}" Padding="13,7" Click="BtnLaunchAg_Click" Margin="0,0,7,7"/>
+                                    <Button Content="+ New AG" Style="{StaticResource BtnSecondary}" Padding="11,7" Click="BtnNewAgChat_Click" ToolTip="Start a fresh Antigravity prompt for this project" Margin="0,0,7,7"/>
+                                    <Button Content="PW7" Style="{StaticResource BtnSubtle}" Padding="11,7" Click="BtnLaunchPw7_Click" Margin="0,0,7,7"/>
+                                    <Button Content="VS Code" Style="{StaticResource BtnSubtle}" Padding="11,7" Click="BtnLaunchCode_Click" Margin="0,0,7,7"/>
+                                    <Button Content="Git Bash" Style="{StaticResource BtnGhost}" Padding="10,7" Click="BtnLaunchBash_Click" Margin="0,0,7,7"/>
+                                    <Button Content="LazyGit" Style="{StaticResource BtnGhost}" Padding="10,7" Click="BtnLaunchLazyGit_Click" Margin="0,0,7,7"/>
+                                    <Button Content="Explorer" Style="{StaticResource BtnGhost}" Padding="10,7" Click="BtnLaunchExplorer_Click" Margin="0,0,7,7"/>
+                                    <Button x:Name="BtnLaunchGitHub" Content="GitHub ↗" Style="{StaticResource BtnGhost}" Padding="10,7" Click="BtnLaunchGitHub_Click" Margin="0,0,0,7"/>
                                 </WrapPanel>
 
-                                <!-- One-Click Verification Runner -->
-                                <TextBlock Text="QUICK VERIFY &amp; RUN" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
-                                <WrapPanel Margin="0,0,0,8">
-                                    <Button Content="▶ Run Tests" Style="{StaticResource BtnSecondary}" Padding="10,5" FontSize="11.5" Tag="test" Click="BtnRunProjectAction_Click" Margin="0,0,6,6"/>
-                                    <Button Content="Lint / Build" Style="{StaticResource BtnGhost}" Padding="10,5" FontSize="11.5" Tag="lint" Click="BtnRunProjectAction_Click" Margin="0,0,6,6"/>
-                                    <Button Content="Run prek" Style="{StaticResource BtnGhost}" Padding="10,5" FontSize="11.5" Tag="prek" Click="BtnRunProjectAction_Click" Margin="0,0,6,6"/>
-                                    <Button Content="Git Fetch" Style="{StaticResource BtnGhost}" Padding="10,5" FontSize="11.5" Tag="fetch" Click="BtnRunProjectAction_Click" Margin="0,0,6,6"/>
-                                </WrapPanel>
-
-                                <!-- Embedded Runner Output Console -->
-                                <Border x:Name="RunnerOutputBox" Visibility="Collapsed" Background="{DynamicResource Theme.SurfaceSunken}"
-                                        BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1" CornerRadius="9" Padding="10" Margin="0,0,0,14">
-                                    <StackPanel>
-                                        <DockPanel Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Content="Hide" Style="{StaticResource BtnGhost}" BorderThickness="0"
-                                                    Padding="6,1" FontSize="10.5" Click="BtnHideRunnerOutput_Click"/>
-                                            <TextBlock x:Name="TxtRunnerHeader" Text="Running…" FontSize="11.5" FontWeight="SemiBold"/>
-                                        </DockPanel>
-                                        <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
-                                            <TextBlock x:Name="TxtRunnerBody" Style="{StaticResource Text.Mono}" FontSize="11"
-                                                       Foreground="{DynamicResource Theme.TextPrimary}" TextWrapping="Wrap"/>
-                                        </ScrollViewer>
-                                    </StackPanel>
+                                <!-- Clean 3-Tab Segmented Switcher -->
+                                <Border Background="{DynamicResource Theme.SurfaceSunken}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
+                                        BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,0,0,16">
+                                    <UniformGrid Columns="3">
+                                        <Button x:Name="TabInspGit" Content="Git &amp; Docs" Style="{StaticResource ChipButtonActive}"
+                                                Padding="8,6" Click="InspTab_Click" Tag="Git" Margin="0,0,3,0"/>
+                                        <Button x:Name="TabInspActions" Content="Run &amp; Notes" Style="{StaticResource ChipButton}"
+                                                Padding="8,6" Click="InspTab_Click" Tag="Actions" Margin="2,0,2,0"/>
+                                        <Button x:Name="TabInspChats" Content="AG Chats (0)" Style="{StaticResource ChipButton}"
+                                                Padding="8,6" Click="InspTab_Click" Tag="Chats" Margin="3,0,0,0"/>
+                                    </UniformGrid>
                                 </Border>
+                            </StackPanel>
 
-                                <!-- Git & Identity Card -->
-                                <Border Style="{StaticResource Card}" Padding="13" Margin="0,0,0,14">
-                                    <StackPanel>
-                                        <TextBlock Text="GIT &amp; ACCOUNT" Style="{StaticResource Text.Section}" Margin="0,0,0,6"/>
-                                        <TextBlock x:Name="DetGitInfo" Text="Git: —" FontSize="12.5" FontWeight="Medium" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="DetLastCommit" Text="" Style="{StaticResource Text.Meta}" Margin="0,3,0,6" TextWrapping="Wrap"/>
-                                        <TextBlock x:Name="DetIdentityInfo" Text="Identity: —" FontSize="12" Foreground="{DynamicResource Theme.TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
-
-                                        <!-- Changed files preview -->
-                                        <Border x:Name="ChangedFilesBox" Visibility="Collapsed" Background="{DynamicResource Theme.SurfaceSunken}"
-                                                CornerRadius="7" Padding="9,7" Margin="0,0,0,10">
+                            <!-- Scrollable Tab Content Area (Spacious & Uncluttered!) -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <Grid>
+                                    <!-- TAB 1: GIT & DOCS -->
+                                    <StackPanel x:Name="PanelInspGit" Visibility="Visible">
+                                        <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,16">
                                             <StackPanel>
-                                                <TextBlock Text="WORKING TREE CHANGES" Style="{StaticResource Text.Section}" FontSize="10" Margin="0,0,0,4"/>
-                                                <TextBlock x:Name="TxtChangedFiles" Style="{StaticResource Text.Mono}" FontSize="11"
-                                                           Foreground="{DynamicResource Theme.Warning}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="REPOSITORY STATE" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                                <TextBlock x:Name="DetGitInfo" Text="Git: —" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="DetLastCommit" Text="" Style="{StaticResource Text.Meta}" Margin="0,5,0,12" TextWrapping="Wrap"/>
+
+                                                <Border x:Name="ChangedFilesBox" Visibility="Collapsed" Background="{DynamicResource Theme.SurfaceSunken}"
+                                                        BorderBrush="{DynamicResource Theme.BorderSubtle}" BorderThickness="1"
+                                                        CornerRadius="6" Padding="11,9" Margin="0,0,0,14">
+                                                    <StackPanel>
+                                                        <TextBlock Text="UNCOMMITTED CHANGES" Style="{StaticResource Text.Section}" FontSize="10" Margin="0,0,0,6"/>
+                                                        <TextBlock x:Name="TxtChangedFiles" Style="{StaticResource Text.Mono}" FontSize="11.5"
+                                                                   Foreground="{DynamicResource Theme.Warning}" LineHeight="18" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <TextBlock Text="GIT IDENTITY" Style="{StaticResource Text.Section}" Margin="0,0,0,6"/>
+                                                <TextBlock x:Name="DetIdentityInfo" Text="Identity: —" FontSize="12.5" Foreground="{DynamicResource Theme.TextSecondary}" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="gsw personal" Style="{StaticResource BtnGhost}" Padding="11,5" FontSize="11.5" Click="BtnGswPersonal_Click" Margin="0,0,8,0"/>
+                                                    <Button Content="gsw academic" Style="{StaticResource BtnGhost}" Padding="11,5" FontSize="11.5" Click="BtnGswAcademic_Click"/>
+                                                </StackPanel>
                                             </StackPanel>
                                         </Border>
 
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button Content="gsw personal" Style="{StaticResource BtnGhost}" Padding="10,4" FontSize="11.5" Click="BtnGswPersonal_Click" Margin="0,0,8,0"/>
-                                            <Button Content="gsw academic" Style="{StaticResource BtnGhost}" Padding="10,4" FontSize="11.5" Click="BtnGswAcademic_Click"/>
-                                        </StackPanel>
-
-                                        <TextBlock x:Name="DetMlRun" Text="" FontSize="11.5" Foreground="{DynamicResource Theme.Accent}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Quick Project Docs + Persistent Note -->
-                                <Border Style="{StaticResource Card}" Padding="13" Margin="0,0,0,14">
-                                    <StackPanel>
-                                        <DockPanel Margin="0,0,0,8">
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button x:Name="BtnDocAgents" Content="AGENTS.md" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Tag="AGENTS.md" Click="BtnOpenDoc_Click" Margin="0,0,4,0"/>
-                                                <Button x:Name="BtnDocReadme" Content="README" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Tag="README.md" Click="BtnOpenDoc_Click" Margin="0,0,4,0"/>
-                                                <Button x:Name="BtnDocMl" Content="mlbridge" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Tag=".mlbridge.toml" Click="BtnOpenDoc_Click"/>
+                                        <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="PROJECT DOCS &amp; MLBRIDGE" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                                <WrapPanel Margin="0,0,0,8">
+                                                    <Button x:Name="BtnDocAgents" Content="Open AGENTS.md" Style="{StaticResource BtnSubtle}" Padding="11,6" FontSize="11.5" Tag="AGENTS.md" Click="BtnOpenDoc_Click" Margin="0,0,8,6"/>
+                                                    <Button x:Name="BtnDocReadme" Content="Open README.md" Style="{StaticResource BtnSubtle}" Padding="11,6" FontSize="11.5" Tag="README.md" Click="BtnOpenDoc_Click" Margin="0,0,8,6"/>
+                                                    <Button x:Name="BtnDocMl" Content="Open .mlbridge.toml" Style="{StaticResource BtnSubtle}" Padding="11,6" FontSize="11.5" Tag=".mlbridge.toml" Click="BtnOpenDoc_Click" Margin="0,0,0,6"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="DetMlRun" Text="" FontSize="12" Foreground="{DynamicResource Theme.Accent}" TextWrapping="Wrap"/>
                                             </StackPanel>
-                                            <TextBlock Text="SCRATCHPAD NOTE" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
-                                        </DockPanel>
-                                        <TextBox x:Name="TxtProjectNote" Tag="Jot down next steps, blockers, or experiment notes…"
-                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="110"
-                                                 VerticalContentAlignment="Top" LostFocus="TxtProjectNote_LostFocus"/>
-                                        <Button Content="Save Note" Style="{StaticResource BtnGhost}" HorizontalAlignment="Right"
-                                                Padding="10,4" FontSize="11" Margin="0,7,0,0" Click="BtnSaveNote_Click"/>
+                                        </Border>
                                     </StackPanel>
-                                </Border>
 
-                                <!-- Matched Antigravity Conversations -->
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock Text="ANTIGRAVITY CHATS" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
-                                    <Border Background="{DynamicResource Theme.AccentSoft}" CornerRadius="8" Padding="7,1" HorizontalAlignment="Right">
-                                        <TextBlock x:Name="DetConvCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Accent}"/>
-                                    </Border>
-                                </DockPanel>
+                                    <!-- TAB 2: RUN & NOTES -->
+                                    <StackPanel x:Name="PanelInspActions" Visibility="Collapsed">
+                                        <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="INTERACTIVE VERIFICATION RUNNER" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                                <WrapPanel Margin="0,0,0,12">
+                                                    <Button Content="▶ Run Tests" Style="{StaticResource BtnPrimary}" Padding="12,6" FontSize="12" Tag="test" Click="BtnRunProjectAction_Click" Margin="0,0,8,8"/>
+                                                    <Button Content="Lint / Build" Style="{StaticResource BtnSubtle}" Padding="11,6" FontSize="12" Tag="lint" Click="BtnRunProjectAction_Click" Margin="0,0,8,8"/>
+                                                    <Button Content="Run prek" Style="{StaticResource BtnSubtle}" Padding="11,6" FontSize="12" Tag="prek" Click="BtnRunProjectAction_Click" Margin="0,0,8,8"/>
+                                                    <Button Content="Git Fetch" Style="{StaticResource BtnGhost}" Padding="11,6" FontSize="12" Tag="fetch" Click="BtnRunProjectAction_Click" Margin="0,0,0,8"/>
+                                                </WrapPanel>
 
-                                <ItemsControl x:Name="LstProjectConvs">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                    BorderThickness="1" CornerRadius="9" Padding="11" Margin="0,0,0,8">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource Theme.TextPrimary}" TextWrapping="Wrap"/>
-                                                    <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="{DynamicResource Theme.TextMuted}" Margin="0,3,0,8"/>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Button Content="Open AG" Style="{StaticResource BtnPrimary}" Click="BtnOpenConvAg_Click" Tag="{Binding}" Padding="9,3" FontSize="11" Margin="0,0,6,0"/>
-                                                        <Button Content="Brain" Style="{StaticResource BtnGhost}" Click="BtnOpenConvBrain_Click" Tag="{Binding}" Padding="9,3" FontSize="11" Margin="0,0,6,0"/>
-                                                        <Button Content="Copy ID" Style="{StaticResource BtnGhost}" Click="BtnCopyConvId_Click" Tag="{Binding}" Padding="9,3" FontSize="11"/>
+                                                <Border x:Name="RunnerOutputBox" Visibility="Collapsed" Background="{DynamicResource Theme.SurfaceSunken}"
+                                                        BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1" CornerRadius="6" Padding="12">
+                                                    <StackPanel>
+                                                        <DockPanel Margin="0,0,0,8">
+                                                            <Button DockPanel.Dock="Right" Content="Clear" Style="{StaticResource BtnGhost}" BorderThickness="0"
+                                                                    Padding="6,1" FontSize="11" Click="BtnHideRunnerOutput_Click"/>
+                                                            <TextBlock x:Name="TxtRunnerHeader" Text="Running…" FontSize="12" FontWeight="SemiBold"/>
+                                                        </DockPanel>
+                                                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                                            <TextBlock x:Name="TxtRunnerBody" Style="{StaticResource Text.Mono}" FontSize="11.5"
+                                                                       Foreground="{DynamicResource Theme.TextPrimary}" TextWrapping="Wrap"/>
+                                                        </ScrollViewer>
                                                     </StackPanel>
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </ScrollViewer>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource Card}" Padding="16">
+                                            <StackPanel>
+                                                <TextBlock Text="PERSISTENT PROJECT SCRATCHPAD" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                                <TextBox x:Name="TxtProjectNote" Tag="Jot down next steps, blockers, or experiment notes…"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="180"
+                                                         VerticalContentAlignment="Top" LostFocus="TxtProjectNote_LostFocus"/>
+                                                <Button Content="Save Note" Style="{StaticResource BtnSecondary}" HorizontalAlignment="Right"
+                                                        Padding="12,5" FontSize="11.5" Margin="0,10,0,0" Click="BtnSaveNote_Click"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- TAB 3: AG CHATS -->
+                                    <StackPanel x:Name="PanelInspChats" Visibility="Collapsed">
+                                        <ItemsControl x:Name="LstProjectConvs">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource Theme.TextPrimary}" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding MetaLine}" FontSize="11.5" Foreground="{DynamicResource Theme.TextMuted}" Margin="0,4,0,6"/>
+                                                            <TextBlock Text="{Binding PreviewShort}" Visibility="{Binding HasPreviewVis}" FontSize="12"
+                                                                       Foreground="{DynamicResource Theme.TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                                            <WrapPanel>
+                                                                <Button Content="Open Chat" Style="{StaticResource BtnPrimary}" Click="BtnOpenConvAg_Click" Tag="{Binding}" Padding="10,4" FontSize="11.5" Margin="0,0,6,4"/>
+                                                                <Button Content="{Binding ArtifactsLabel}" Visibility="{Binding HasArtifactsVis}" Style="{StaticResource BtnSecondary}" Click="BtnOpenConvArtifact_Click" Tag="{Binding}" Padding="9,4" FontSize="11.5" Margin="0,0,6,4"/>
+                                                                <Button Content="Brain" Style="{StaticResource BtnGhost}" Click="BtnOpenConvBrain_Click" Tag="{Binding}" Padding="9,4" FontSize="11.5" Margin="0,0,6,4"/>
+                                                                <Button Content="Copy ID" Style="{StaticResource BtnGhost}" Click="BtnCopyConvId_Click" Tag="{Binding}" Padding="9,4" FontSize="11.5" Margin="0,0,0,4"/>
+                                                            </WrapPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <Border x:Name="EmptyInspChats" Visibility="Collapsed" Style="{StaticResource Card}" Padding="20">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="No linked Antigravity chats yet" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                                <TextBlock Text="Start a fresh chat pre-scoped to this repository." Style="{StaticResource Text.Meta}" Margin="0,4,0,12" HorizontalAlignment="Center"/>
+                                                <Button Content="+ Start New AG Chat" Style="{StaticResource BtnPrimary}" Click="BtnNewAgChat_Click"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </ScrollViewer>
+                        </DockPanel>
                     </Border>
 
                     <!-- ==================== MAIN VIEW HOST ==================== -->
@@ -403,46 +448,37 @@
                                 <!-- Two-Column Mission Control -->
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="1.25*"/>
+                                        <ColumnDefinition Width="1.28*"/>
                                         <ColumnDefinition Width="18"/>
                                         <ColumnDefinition Width="1*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <!-- Left: Jump Back In (Pinned & Recent Projects) -->
+                                    <!-- Left: Jump Back In (Pinned & Active Projects) -->
                                     <StackPanel Grid.Column="0">
                                         <DockPanel Margin="0,0,0,10">
-                                            <Button DockPanel.Dock="Right" Content="View all →" Style="{StaticResource BtnGhost}" BorderThickness="0"
+                                            <Button x:Name="BtnOverviewViewAll" DockPanel.Dock="Right" Content="View all →" Style="{StaticResource BtnGhost}" BorderThickness="0"
                                                     Padding="8,3" FontSize="12" Click="NavProjects_Click"/>
                                             <TextBlock Text="JUMP BACK IN" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
                                         </DockPanel>
                                         <ItemsControl x:Name="LstOverviewProjects">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                            BorderThickness="1" CornerRadius="11" Padding="14,12" Margin="0,0,0,10" Cursor="Hand"
+                                                    <Border Style="{StaticResource Card}" BorderBrush="{Binding CardHighlightBorder}"
+                                                            Padding="14,12" Margin="0,0,0,10" Cursor="Hand"
                                                             MouseLeftButtonUp="OverviewProjectCard_Click" Tag="{Binding}">
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Style.Triggers>
-                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Theme.Secondary}"/>
-                                                                        <Setter Property="Background" Value="{DynamicResource Theme.SurfaceElevated}"/>
-                                                                    </Trigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
                                                         <DockPanel>
                                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                                                                 <Button Content="AG" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="11.5"
-                                                                        Click="QuickCardOpenAg_Click" Tag="{Binding}" ToolTip="Open in Antigravity" Margin="0,0,6,0"/>
+                                                                        Click="QuickCardOpenAg_Click" Tag="{Binding}" ToolTip="Open latest AG chat or start new project prompt" Margin="0,0,6,0"/>
                                                                 <Button Content="PW7" Style="{StaticResource BtnGhost}" Padding="9,4" FontSize="11.5"
                                                                         Click="QuickCardOpenPw7_Click" Tag="{Binding}" ToolTip="Open PowerShell 7 here"/>
                                                             </StackPanel>
                                                             <StackPanel>
-                                                                <StackPanel Orientation="Horizontal">
-                                                                    <TextBlock Text="{Binding PinStar}" Foreground="{DynamicResource Theme.Warning}" FontSize="13" Margin="0,0,4,0"/>
+                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                    <Path Visibility="{Binding PinnedVis}" Data="{StaticResource Icon.Star}" Width="12" Height="12" Stretch="Uniform"
+                                                                          Fill="#FBBF24" Stroke="#FBBF24" StrokeThickness="1.2" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                                                     <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Theme.TextPrimary}"/>
-                                                                    <Border Background="{Binding StackBg}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                    <Border Background="{Binding StackBg}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                                         <TextBlock Text="{Binding StackLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding StackFg}"/>
                                                                     </Border>
                                                                 </StackPanel>
@@ -486,8 +522,7 @@
                                         <ItemsControl x:Name="LstOverviewConvs">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                            BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                                    <Border Style="{StaticResource Card}" Padding="12,10" Margin="0,0,0,8">
                                                         <DockPanel>
                                                             <Button DockPanel.Dock="Right" Content="Open" Style="{StaticResource BtnGhost}" Padding="9,3" FontSize="11"
                                                                     Click="BtnOpenConvAg_Click" Tag="{Binding}" VerticalAlignment="Center" Margin="8,0,0,0"/>
@@ -514,7 +549,6 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Header + Search + Sort -->
                             <DockPanel Grid.Row="0" Margin="0,0,0,14">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBox x:Name="TxtProjectSearch" Width="250" Tag="Search projects, paths, notes… (F)"
@@ -527,26 +561,28 @@
                                     </ComboBox>
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock Text="Projects Hub" Style="{StaticResource Text.PageTitle}"/>
-                                    <TextBlock x:Name="TxtProjectsSubtitle" Text="Click any project to slide open the Inspector." Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="TxtProjectsTitle" Text="Projects Hub" Style="{StaticResource Text.PageTitle}"/>
+                                    <TextBlock x:Name="TxtProjectsSubtitle" Text="Click any project to inspect; click again to close." Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </DockPanel>
 
-                            <!-- Filter Chips -->
+                            <!-- Filter Chips (includes Systems!) -->
                             <WrapPanel x:Name="PanelStackChips" Grid.Row="1" Margin="0,0,0,14">
-                                <Button x:Name="ChipAll" Content="All Active" Style="{StaticResource ChipButtonActive}" Tag="ALL" Click="FilterStack_Click" Margin="0,0,6,6"/>
-                                <Button x:Name="ChipPinned" Content="★ Pinned" Style="{StaticResource ChipButton}" Tag="PINNED" Click="FilterStack_Click" Margin="0,0,6,6"/>
-                                <Button x:Name="ChipMl" Content="Python / ML" Style="{StaticResource ChipButton}" Tag="PythonMl" Click="FilterStack_Click" Margin="0,0,6,6"/>
-                                <Button x:Name="ChipDotNet" Content=".NET 8" Style="{StaticResource ChipButton}" Tag="DotNet" Click="FilterStack_Click" Margin="0,0,6,6"/>
-                                <Button x:Name="ChipWeb" Content="Web / Node" Style="{StaticResource ChipButton}" Tag="WebNode" Click="FilterStack_Click" Margin="0,0,6,6"/>
-                                <Button x:Name="ChipDirty" Content="Dirty Only" Style="{StaticResource ChipButton}" Tag="DIRTY" Click="FilterStack_Click" Margin="0,0,6,6"/>
-                                <Button x:Name="ChipArchived" Content="Archived" Style="{StaticResource ChipButton}" Tag="ARCHIVED" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="All Active" Style="{StaticResource ChipButtonActive}" Tag="ALL" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="★ Pinned" Style="{StaticResource ChipButton}" Tag="PINNED" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="Systems" Style="{StaticResource ChipButton}" Tag="SYSTEMS_CAT" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="Python / ML" Style="{StaticResource ChipButton}" Tag="PythonMl" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content=".NET 8" Style="{StaticResource ChipButton}" Tag="DotNet" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="Web / Node" Style="{StaticResource ChipButton}" Tag="WebNode" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="Dirty Only" Style="{StaticResource ChipButton}" Tag="DIRTY" Click="FilterStack_Click" Margin="0,0,6,6"/>
+                                <Button Content="Archived" Style="{StaticResource ChipButton}" Tag="ARCHIVED" Click="FilterStack_Click" Margin="0,0,6,6"/>
                             </WrapPanel>
 
-                            <!-- Project Card List -->
+                            <!-- Project Card List (smooth pixel scrolling + click-again to close drawer!) -->
                             <ListBox x:Name="LstProjects" Grid.Row="2" SelectionChanged="LstProjects_SelectionChanged">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
+                                        <EventSetter Event="PreviewMouseLeftButtonDown" Handler="ProjectListItem_PreviewMouseLeftButtonDown"/>
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                         <Setter Property="Padding" Value="0"/>
                                         <Setter Property="Margin" Value="0,0,0,10"/>
@@ -557,14 +593,14 @@
                                                     <Border x:Name="CardBd"
                                                             Background="{DynamicResource Theme.Surface}"
                                                             BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                            BorderThickness="1" CornerRadius="12" Padding="0" Cursor="Hand"
+                                                            BorderThickness="1" CornerRadius="{DynamicResource Theme.CardRadius}" Padding="0" Cursor="Hand"
                                                             RenderTransformOrigin="0.5,0.5">
                                                         <Border.RenderTransform>
                                                             <TranslateTransform x:Name="CardLift" Y="0"/>
                                                         </Border.RenderTransform>
                                                         <Grid>
                                                             <Border x:Name="SelStripe" Width="3.5" HorizontalAlignment="Left"
-                                                                    Background="Transparent" CornerRadius="12,0,0,12"/>
+                                                                    Background="Transparent" CornerRadius="{DynamicResource Theme.StripeRadius}"/>
                                                             <ContentPresenter Margin="16,13"/>
                                                         </Grid>
                                                     </Border>
@@ -575,14 +611,14 @@
                                                             <Trigger.EnterActions>
                                                                 <BeginStoryboard>
                                                                     <Storyboard>
-                                                                        <DoubleAnimation Storyboard.TargetName="CardLift" Storyboard.TargetProperty="Y" To="-1.5" Duration="0:0:0.12"/>
+                                                                        <DoubleAnimation Storyboard.TargetName="CardLift" Storyboard.TargetProperty="Y" To="-1.5" Duration="0:0:0.14"/>
                                                                     </Storyboard>
                                                                 </BeginStoryboard>
                                                             </Trigger.EnterActions>
                                                             <Trigger.ExitActions>
                                                                 <BeginStoryboard>
                                                                     <Storyboard>
-                                                                        <DoubleAnimation Storyboard.TargetName="CardLift" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.12"/>
+                                                                        <DoubleAnimation Storyboard.TargetName="CardLift" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.14"/>
                                                                     </Storyboard>
                                                                 </BeginStoryboard>
                                                             </Trigger.ExitActions>
@@ -609,18 +645,39 @@
 
                                             <DockPanel Grid.Row="0">
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Border Background="{DynamicResource Theme.AccentSoft}" CornerRadius="6" Padding="7,2" Margin="0,0,6,0">
+                                                    <Border Background="{DynamicResource Theme.AccentSoft}" CornerRadius="5" Padding="7,2" Margin="0,0,8,0">
                                                         <TextBlock Text="{Binding ConvBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Accent}"/>
                                                     </Border>
-                                                    <Button Content="{Binding PinStarButton}" Style="{StaticResource BtnGhost}" BorderThickness="0"
-                                                            Padding="6,2" FontSize="13" Click="CardTogglePin_Click" Tag="{Binding}" ToolTip="Pin / Unpin"/>
+                                                    <!-- Distinct Lit Gold Pin Star Button -->
+                                                    <Button Click="CardTogglePin_Click" Tag="{Binding}" ToolTip="Pin / Unpin favorite" Cursor="Hand">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="PinBd" Background="{Binding PinPillBg}"
+                                                                        BorderBrush="{Binding PinPillBorder}" BorderThickness="1"
+                                                                        CornerRadius="6" Padding="7,4">
+                                                                    <Path Data="{StaticResource Icon.Star}" Width="13" Height="13" Stretch="Uniform"
+                                                                          Fill="{Binding StarFill}" Stroke="{Binding StarStroke}" StrokeThickness="1.5"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="PinBd" Property="Opacity" Value="0.85"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
                                                 </StackPanel>
+
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Theme.TextPrimary}"/>
-                                                    <Border Background="{Binding StackBg}" CornerRadius="5" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                                                    <Border Background="{Binding StackBg}" CornerRadius="4" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding StackLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding StackFg}"/>
                                                     </Border>
-                                                    <Border Visibility="{Binding ArchivedBadgeVis}" Background="{DynamicResource Theme.WarningSoft}" CornerRadius="5" Padding="6,2" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                    <Border Visibility="{Binding PinnedVis}" Background="#29FBBF24" BorderBrush="#66FBBF24" BorderThickness="1"
+                                                            CornerRadius="4" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="★ PINNED" FontSize="9.5" FontWeight="Bold" Foreground="#FBBF24"/>
+                                                    </Border>
+                                                    <Border Visibility="{Binding ArchivedBadgeVis}" Background="{DynamicResource Theme.WarningSoft}" CornerRadius="4" Padding="6,2" Margin="6,0,0,0" VerticalAlignment="Center">
                                                         <TextBlock Text="ARCHIVED" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Theme.Warning}"/>
                                                     </Border>
                                                 </StackPanel>
@@ -653,7 +710,7 @@
                                          Tag="Search chat titles, previews, workspaces…"
                                          TextChanged="TxtConvSearch_TextChanged" VerticalAlignment="Center"/>
                                 <StackPanel>
-                                    <TextBlock Text="Antigravity Conversations" Style="{StaticResource Text.PageTitle}"/>
+                                    <TextBlock x:Name="TxtConvsTitle" Text="Antigravity Conversations" Style="{StaticResource Text.PageTitle}"/>
                                     <TextBlock x:Name="TxtConvsSubtitle" Text="Read-only snapshot from conversation_summaries.db" Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </DockPanel>
@@ -667,18 +724,18 @@
                             <ListBox x:Name="LstAllConvs" Grid.Row="2">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                BorderThickness="1" CornerRadius="11" Padding="15,12">
+                                        <Border Style="{StaticResource Card}" Padding="15,12">
                                             <DockPanel>
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                                                    <Button Content="Open AG" Style="{StaticResource BtnPrimary}" Click="BtnOpenConvAg_Click" Tag="{Binding}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"/>
+                                                    <Button Content="Open Chat" Style="{StaticResource BtnPrimary}" Click="BtnOpenConvAg_Click" Tag="{Binding}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"/>
+                                                    <Button Content="{Binding ArtifactsLabel}" Visibility="{Binding HasArtifactsVis}" Style="{StaticResource BtnSecondary}" Click="BtnOpenConvArtifact_Click" Tag="{Binding}" Padding="9,5" FontSize="11.5" Margin="0,0,6,0"/>
                                                     <Button Content="Brain" Style="{StaticResource BtnGhost}" Click="BtnOpenConvBrain_Click" Tag="{Binding}" Padding="9,5" FontSize="11.5" Margin="0,0,6,0"/>
                                                     <Button Content="Copy ID" Style="{StaticResource BtnGhost}" Click="BtnCopyConvId_Click" Tag="{Binding}" Padding="9,5" FontSize="11.5"/>
                                                 </StackPanel>
                                                 <StackPanel>
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Theme.TextPrimary}"/>
-                                                        <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="5" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                        <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="4" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding WorkspaceLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Secondary}"/>
                                                         </Border>
                                                     </StackPanel>
@@ -703,12 +760,11 @@
                                 <TextBox x:Name="TxtMlSearch" DockPanel.Dock="Right" Width="260" Tag="Filter by project, action, Kaggle ref…"
                                          TextChanged="TxtMlSearch_TextChanged" VerticalAlignment="Center"/>
                                 <StackPanel>
-                                    <TextBlock Text="MLBridge Runs" Style="{StaticResource Text.PageTitle}"/>
+                                    <TextBlock x:Name="TxtMlTitle" Text="MLBridge Runs" Style="{StaticResource Text.PageTitle}"/>
                                     <TextBlock Text="Unified experiment &amp; Kaggle dataset sync history (~/.local/share/mlbridge/runs.db)" Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </DockPanel>
 
-                            <!-- KPI Strip -->
                             <UniformGrid Grid.Row="1" Columns="4" Margin="-6,0,-6,16">
                                 <Border Style="{StaticResource Card}" Margin="6,0" Padding="14,12">
                                     <StackPanel>
@@ -740,18 +796,17 @@
                                 <ListBox x:Name="LstMlRuns">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                    BorderThickness="1" CornerRadius="10" Padding="14,11">
+                                            <Border Style="{StaticResource Card}" Padding="14,11">
                                                 <DockPanel>
                                                     <Button DockPanel.Dock="Right" Content="Artifacts" Style="{StaticResource BtnGhost}" Padding="9,4" FontSize="11"
                                                             Visibility="{Binding HasArtifactVis}" Click="BtnOpenMlArtifact_Click" Tag="{Binding}" VerticalAlignment="Center"/>
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <Border Background="{Binding StatusBg}" CornerRadius="5" Padding="6,2" Margin="0,0,8,0">
+                                                            <Border Background="{Binding StatusBg}" CornerRadius="4" Padding="6,2" Margin="0,0,8,0">
                                                                 <TextBlock Text="{Binding StatusLabel}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusFg}"/>
                                                             </Border>
                                                             <TextBlock Text="{Binding Project}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Theme.TextPrimary}"/>
-                                                            <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0">
+                                                            <Border Background="{DynamicResource Theme.SecondarySoft}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0">
                                                                 <TextBlock Text="{Binding Action}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Secondary}"/>
                                                             </Border>
                                                         </StackPanel>
@@ -763,14 +818,13 @@
                                     </ListBox.ItemTemplate>
                                 </ListBox>
 
-                                <!-- Friendly Empty State -->
                                 <Border x:Name="EmptyMlState" Visibility="Collapsed" Style="{StaticResource Card}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480" Padding="28">
                                     <StackPanel HorizontalAlignment="Center">
                                         <TextBlock Text="No MLBridge Runs Logged Yet" Style="{StaticResource Text.Subheading}" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Run `mlbridge push` or `mlbridge pull &lt;kaggle-slug&gt;` inside RSNA or any ML repo to automatically track Git SHAs, Kaggle uploads, and local artifact pulls here."
                                                    Style="{StaticResource Text.Secondary}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,14"/>
-                                        <Border Background="{DynamicResource Theme.SurfaceSunken}" CornerRadius="8" Padding="12,8">
+                                        <Border Background="{DynamicResource Theme.SurfaceSunken}" CornerRadius="6" Padding="12,8">
                                             <TextBlock Text="cd C:\Users\Hp\dev\python\genai\RSNA&#x0a;mlbridge push --dry-run"
                                                        Style="{StaticResource Text.Mono}" Foreground="{DynamicResource Theme.Accent}"/>
                                         </Border>
@@ -802,7 +856,7 @@
                                             <Button Content="Re-run Doctor" Style="{StaticResource BtnPrimary}" Click="BtnRefresh_Click"/>
                                         </StackPanel>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="VICTUS Environment Doctor" Style="{StaticResource Text.Subheading}" FontSize="19"/>
+                                            <TextBlock x:Name="TxtDoctorTitle" Text="VICTUS Environment Doctor" Style="{StaticResource Text.Subheading}" FontSize="19"/>
                                             <TextBlock x:Name="TxtDoctorMeta" Text="Checking hardware, PATH, Python, Vaults &amp; Git hygiene…"
                                                        Style="{StaticResource Text.Secondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
@@ -813,8 +867,7 @@
                             <ListBox x:Name="LstDoctor" Grid.Row="1">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.BorderSubtle}"
-                                                BorderThickness="1" CornerRadius="10" Padding="14,11">
+                                        <Border Style="{StaticResource Card}" Padding="14,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="74"/>
@@ -822,7 +875,7 @@
                                                     <ColumnDefinition Width="205"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="{Binding BadgeBg}" CornerRadius="6" Padding="8,3"
+                                                <Border Grid.Column="0" Background="{Binding BadgeBg}" CornerRadius="5" Padding="8,3"
                                                         HorizontalAlignment="Left" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding SeverityLabel}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding BadgeFg}"/>
                                                 </Border>
@@ -842,12 +895,42 @@
                         <!-- ==================== VIEW 6: SETTINGS & APPEARANCE ==================== -->
                         <ScrollViewer x:Name="ViewSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="24,20">
                             <StackPanel MaxWidth="980">
-                                <TextBlock Text="Settings &amp; Appearance" Style="{StaticResource Text.PageTitle}" Margin="0,0,0,4"/>
-                                <TextBlock Text="Personalize themes, animations, and archived projects. Changes save automatically."
+                                <TextBlock x:Name="TxtSettingsTitle" Text="Settings &amp; Appearance" Style="{StaticResource Text.PageTitle}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Switch between the isolated KD // Observatory futuristic mode and classic TaskDash palettes."
                                            Style="{StaticResource Text.Meta}" Margin="0,0,0,18"/>
 
-                                <!-- Theme Picker (TaskDash Swatch Cards) -->
-                                <TextBlock Text="APPEARANCE · COLOR THEMES" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                <!-- ISOLATED FUTURISTIC MODE SHOWCASE CARD -->
+                                <TextBlock Text="SIGNATURE FUTURISTIC MODE · ISOLATED" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                <Border x:Name="CardObservatoryMode" Background="#E018181B" BorderBrush="{DynamicResource Theme.Border}"
+                                        BorderThickness="1.5" CornerRadius="4" Padding="18,16" Margin="0,0,0,22" Cursor="Hand"
+                                        MouseLeftButtonUp="ThemeCard_Click" Tag="kd-observatory">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                                            <Ellipse Width="14" Height="14" Fill="#18181B" Stroke="#52525E" StrokeThickness="1" Margin="0,0,5,0"/>
+                                            <Ellipse Width="14" Height="14" Fill="#94A3B8" Margin="0,0,5,0"/>
+                                            <Ellipse Width="14" Height="14" Fill="#FAFAFA" Margin="0,0,12,0"/>
+                                            <Border x:Name="PillObsActive" Background="#22FAFAFA" BorderBrush="#55FAFAFA" BorderThickness="1"
+                                                    CornerRadius="2" Padding="10,4">
+                                                <TextBlock x:Name="TxtObsStatus" Text="ACTIVATE" FontFamily="{StaticResource Font.Mono}"
+                                                           FontSize="10.5" FontWeight="Bold" Foreground="#FAFAFA"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="KD // OBSERVATORY" FontFamily="{StaticResource Font.Mono}" FontSize="15"
+                                                           FontWeight="Bold" Foreground="#FAFAFA"/>
+                                                <Border Background="#2094A3B8" CornerRadius="2" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="ISOLATED MODULE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="#94A3B8"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="Inspired by kd-observatory.vercel.app — 48px drafting grid, rotating 3D-to-ASCII Orbital/Network/Tesseract backdrop, GlyphScramble headings, live XY cursor telemetry HUD &amp; razor-sharp hairline chrome."
+                                                       FontSize="12" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <!-- STANDARD TASKDASH PALETTES -->
+                                <TextBlock Text="CLASSIC TASKDASH COLOR THEMES" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
                                 <ItemsControl x:Name="LstThemes" Margin="-6,0,-6,18">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -857,7 +940,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{DynamicResource Theme.Surface}" BorderBrush="{Binding CardBorder}"
-                                                    BorderThickness="{Binding CardBorderThickness}" CornerRadius="12"
+                                                    BorderThickness="{Binding CardBorderThickness}" CornerRadius="10"
                                                     Padding="14" Margin="6,0,6,12" Cursor="Hand"
                                                     MouseLeftButtonUp="ThemeCard_Click" Tag="{Binding Id}">
                                                 <StackPanel>
@@ -887,7 +970,7 @@
                                     <Border Grid.Column="0" Style="{StaticResource Card}">
                                         <StackPanel>
                                             <TextBlock Text="MOTION &amp; INTERFACE" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
-                                            <CheckBox x:Name="ChkAnimations" Content="Smooth animations, radial gauges &amp; slide transitions"
+                                            <CheckBox x:Name="ChkAnimations" Content="Smooth animations, radial gauges &amp; ASCII backdrop"
                                                       Click="ChkAnimations_Click" Margin="0,0,0,12"/>
                                             <TextBlock Text="ARCHIVED / IGNORED PROJECTS" Style="{StaticResource Text.Section}" Margin="0,6,0,8"/>
                                             <TextBlock Text="Muted from active lists and Doctor Git mismatch checks:" Style="{StaticResource Text.Meta}" Margin="0,0,0,8"/>
@@ -931,5 +1014,8 @@
                 <ctrl:ToastHost x:Name="Toasts" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,18"/>
             </Grid>
         </Grid>
+
+        <!-- ==================== ISOLATED KD OBSERVATORY TELEMETRY HUD BAR ==================== -->
+        <obs:ObservatoryTelemetryBar x:Name="ObsTelemetryBar" Grid.Row="2"/>
     </Grid>
 </Window>

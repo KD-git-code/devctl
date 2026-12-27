@@ -9,6 +9,8 @@ public sealed class ThemeInfo
     public required string SecondaryHex { get; init; }
     public required string AccentHex { get; init; }
     public bool IsLight { get; init; }
+    /// <summary>True for isolated stylistic identity modes like KD Observatory.</summary>
+    public bool IsSpecialMode { get; init; }
     public string? OnSecondaryTextHex { get; init; }
     public string? OnAccentTextHex { get; init; }
 

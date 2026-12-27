@@ -154,7 +154,9 @@ public sealed class DevCtlStateStore
     public void SetTheme(string themeId)
     {
         var st = Load();
-        st.ThemeId = ThemeCatalog.GetOrDefault(themeId).Id;
+        st.ThemeId = string.Equals(themeId, "kd-observatory", StringComparison.OrdinalIgnoreCase)
+            ? "kd-observatory"
+            : ThemeCatalog.GetOrDefault(themeId).Id;
         Save(st);
     }
 

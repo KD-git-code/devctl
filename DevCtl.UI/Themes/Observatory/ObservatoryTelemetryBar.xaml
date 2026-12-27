@@ -1,0 +1,37 @@
+<UserControl x:Class="DevCtl.UI.Themes.Observatory.ObservatoryTelemetryBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Visibility="Collapsed">
+    <Border Background="#E6141418" BorderBrush="#1FFFFFFF" BorderThickness="0,1,0,0" Height="28" Padding="14,0">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: Live Pulse + Cursor XY Telemetry -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse Width="6" Height="6" Fill="#94A3B8" Margin="0,0,8,0"/>
+                <TextBlock Text="KD // DEVCTL OBSERVATORY" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                           Foreground="#FAFAFA" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBlock x:Name="TxtCoords" Text="XY 0.50 · 0.50" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                           Foreground="#A1A1AA" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Center: Active Morph State -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtMorphState" Text="STATE: ORBITAL" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                           FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Right: Active Nodes + Command Hint -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtTelemetryRight" Text="NODES 0 · CHATS 0" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                           Foreground="#A1A1AA" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <TextBlock Text="[ / ] OR CTRL+K CMD" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                           Foreground="#64748B" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

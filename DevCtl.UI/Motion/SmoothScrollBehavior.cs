@@ -49,6 +49,8 @@ public static class SmoothScrollBehavior
     private static void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not ScrollViewer sv || sv.ScrollableHeight <= 0) return;
+        // Never apply pixel-based smooth scroll to item-based virtualized ScrollViewers (causes rounding lock!)
+        if (sv.CanContentScroll) return;
         if (!MotionService.EffectiveEnabled) return;
 
         if (e.OriginalSource is DependencyObject src)

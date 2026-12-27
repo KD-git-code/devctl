@@ -368,7 +368,7 @@ static async Task<int> RunOpenAsync(DevCtlConfig cfg, DevCtlStateStore store, st
         "lazygit" or "lg" => AppLauncher.OpenLazyGit(match.FullPath),
         "explorer" or "dir" => AppLauncher.OpenInExplorer(match.FullPath),
         "github" or "gh" or "web" => AppLauncher.OpenUrl(match.Git.WebRemoteUrl),
-        _ => AppLauncher.OpenInAntigravity(match.FullPath)
+        _ => AppLauncher.OpenInAntigravity(match.FullPath, match.Conversations.FirstOrDefault()?.ConversationId, match.Name)
     };
     if (ok) store.RecordOpen(match.Name);
     Console.WriteLine(ok

@@ -200,4 +200,22 @@ public sealed class DevCtlTests
         Assert.Equal(DoctorSeverity.Pass, gitCheck.Severity);
         Assert.Contains("1 archived", gitCheck.Summary);
     }
+
+    [Fact]
+    public void StateStore_PreservesIsolatedObservatoryThemeId()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), "devctl_obs_" + Guid.NewGuid().ToString("N"), "state.json");
+        try
+        {
+            var store = new DevCtlStateStore(tempFile);
+            store.SetTheme("kd-observatory");
+            Assert.Equal("kd-observatory", new DevCtlStateStore(tempFile).Load().ThemeId);
+        }
+        finally
+        {
+            var dir = Path.GetDirectoryName(tempFile);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
 }

@@ -9,6 +9,7 @@ using DevCtl.Infrastructure;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Motion;
 using DevCtl.UI.Themes;
+using DevCtl.UI.Themes.Observatory;
 using DevCtl.UI.Windows;
 
 namespace DevCtl.UI;
@@ -28,6 +29,7 @@ public partial class MainWindow : Window
     private string _activeStackFilter = "ALL";
     private string _activeConvFilter = "ALL";
     private string _activeSort = "smart";
+    private string _activeInspTab = "Git";
     private bool _sidebarCollapsed;
     private bool _inspectorOpen;
     private bool _isInitialized;
@@ -40,13 +42,14 @@ public partial class MainWindow : Window
 
         var st = _stateStore.Load();
         _sidebarCollapsed = st.SidebarCollapsed;
-        ApplySidebarState(animate: false);
+        ApplySidebarState();
         ChkAnimations.IsChecked = st.AnimationsEnabled;
 
         ThemeManager.ThemeChanged += OnThemeChanged;
         Loaded += async (_, _) =>
         {
             WindowBackdrop.Apply(this, dark: !ThemeManager.Current.Info.IsLight);
+            ApplyObservatoryChrome(ThemeManager.IsObservatoryActive);
             RenderSettingsView();
             await RefreshAllAsync(silent: true);
         };
@@ -55,6 +58,12 @@ public partial class MainWindow : Window
     private void OnThemeChanged(ThemePalette palette)
     {
         WindowBackdrop.Apply(this, dark: !palette.Info.IsLight);
+        ApplyObservatoryChrome(palette.Info.IsSpecialMode);
+
+        // Re-apply active nav & chip styles so DynamicResource/overlay styles update immediately
+        RefreshNavStyles();
+        RefreshChipStyles();
+
         RenderOverview();
         RenderProjects();
         RenderConversations();
@@ -62,6 +71,39 @@ public partial class MainWindow : Window
         if (_lastHealth is not null) RenderDoctor(_lastHealth);
         RenderSettingsView();
         if (_selectedProject is not null) ShowProjectDetail(_selectedProject);
+    }
+
+    private void ApplyObservatoryChrome(bool isObs)
+    {
+        ObsBackdrop.SetActive(isObs);
+        ObsTelemetryBar.SetActive(isObs);
+
+        TxtBrandTitle.Text = isObs ? "KD // DEVCTL" : "DevCtl";
+        TxtBrandTitle.FontFamily = Application.Current.Resources[isObs ? "Font.Mono" : "Font.Title"] as FontFamily;
+        TxtBrandBadge.Text = isObs ? "OBSERVATORY" : "VICTUS";
+        TxtPaletteHint.Text = isObs ? "[ / ] SEARCH ARCHIVES & COMMANDS…" : "Jump to project, chat, or command…";
+        LblSidebarNew.Text = isObs ? "NEW_MODULE" : "New Project";
+
+        LblOverview.Text = isObs ? "01. OVERVIEW" : "Overview";
+        LblProjects.Text = isObs ? "02. PROJECTS" : "Projects";
+        LblConversations.Text = isObs ? "03. AG CHATS" : "AG Chats";
+        LblMlRuns.Text = isObs ? "04. ML RUNS" : "ML Runs";
+        LblDoctor.Text = isObs ? "05. DOCTOR" : "Doctor";
+        LblSettings.Text = isObs ? "06. SETTINGS" : "Settings";
+
+        UpdateObservatoryMorphForView(_activeView);
+    }
+
+    private void UpdateObservatoryMorphForView(string viewName)
+    {
+        var state = viewName switch
+        {
+            "Overview" => ObservatoryMorphState.Orbital,
+            "Projects" or "Conversations" => ObservatoryMorphState.Network,
+            _ => ObservatoryMorphState.Structure
+        };
+        ObsBackdrop.SetMorphTarget(state);
+        ObsTelemetryBar.SetMorphState(state);
     }
 
     // ==================== DATA LOADING ====================
@@ -74,7 +116,6 @@ public partial class MainWindow : Window
             var scanner = new WorkspaceScanner(_config, _stateStore);
             var healthSvc = new SystemHealthService(_config);
 
-            // Show quick hardware rings immediately while Git repos scan in background
             var quickHealth = await Task.Run(() => healthSvc.CaptureAsync(null));
             _lastHealth = quickHealth;
             RenderOverview();
@@ -102,6 +143,8 @@ public partial class MainWindow : Window
                 : Res("Theme.Success");
             DotTitleHealth.Fill = healthBrush;
             DotNavDoctor.Fill = healthBrush;
+
+            ObsTelemetryBar.UpdateCounts(activeCount, convs.Count, healthScore);
 
             RenderOverview();
             RenderProjects();
@@ -137,14 +180,17 @@ public partial class MainWindow : Window
     private void RenderOverview()
     {
         var hour = DateTime.Now.Hour;
-        var greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-        TxtGreeting.Text = $"{greeting}, Krishneal";
+        var greeting = ThemeManager.IsObservatoryActive
+            ? "OBSERVATORY // COMMAND CENTER"
+            : (hour < 12 ? "Good morning, Krishneal" : hour < 18 ? "Good afternoon, Krishneal" : "Good evening, Krishneal");
+        TxtGreeting.Text = greeting;
 
         var active = _allProjects.Where(p => !p.IsArchived).ToList();
         var dirty = active.Count(p => p.Git.DirtyCount > 0);
         var archived = _allProjects.Count - active.Count;
         TxtOverviewSummary.Text = $"{active.Count} active projects · {dirty} with uncommitted changes · {_allConvs.Count} Antigravity chats" +
                                   (archived > 0 ? $" · {archived} archived" : "");
+        BtnOverviewViewAll.Content = $"View all {active.Count} →";
 
         if (_lastHealth is not null)
         {
@@ -181,12 +227,12 @@ public partial class MainWindow : Window
                 GaugeGpu.SetMetric("GPU", "Idle / N/A", "nvidia-smi standby", 0, centerText: "—");
         }
 
+        // Show up to 8 active projects on Overview so clean tools like devctl/mlbridge stay visible
         LstOverviewProjects.ItemsSource = active
-            .Take(6)
+            .Take(8)
             .Select(p => new ProjectCardVm(p, _config.DevRoot))
             .ToList();
 
-        // Signals / Attention feed
         var signals = new List<SignalVm>();
         if (_lastHealth is not null)
         {
@@ -203,15 +249,13 @@ public partial class MainWindow : Window
         {
             signals.Add(new SignalVm(
                 $"{dirtyRepos.Count} repos have pending changes",
-                string.Join(", ", dirtyRepos.Take(5).Select(p => $"{p.Name} ({p.Git.DirtyCount})")),
+                string.Join(", ", dirtyRepos.Take(6).Select(p => $"{p.Name} ({p.Git.DirtyCount})")),
                 Res("Theme.Secondary")));
         }
         if (signals.Count == 0)
-        {
             signals.Add(new SignalVm("All clear!", "No environment warnings or Git mismatches detected.", Res("Theme.Success")));
-        }
-        LstOverviewSignals.ItemsSource = signals.Take(6).ToList();
 
+        LstOverviewSignals.ItemsSource = signals.Take(6).ToList();
         LstOverviewConvs.ItemsSource = _allConvs.Take(5).Select(c => new ConvVm(c)).ToList();
     }
 
@@ -225,6 +269,7 @@ public partial class MainWindow : Window
         {
             "ARCHIVED" => query.Where(p => p.IsArchived),
             "PINNED" => query.Where(p => !p.IsArchived && p.IsPinned),
+            "SYSTEMS_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Systems", StringComparison.OrdinalIgnoreCase)),
             "DIRTY" => query.Where(p => !p.IsArchived && p.Git.DirtyCount > 0),
             "ALL" => query.Where(p => !p.IsArchived),
             _ => query.Where(p => !p.IsArchived && p.Stack.ToString().Equals(_activeStackFilter, StringComparison.OrdinalIgnoreCase))
@@ -244,12 +289,18 @@ public partial class MainWindow : Window
             "name" => query.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
             "dirty" => query.OrderByDescending(p => p.Git.DirtyCount).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
             "chats" => query.OrderByDescending(p => p.ConversationCount).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase),
-            _ => query // Already smart-ordered by WorkspaceScanner
+            _ => query
         };
 
         var vms = query.Select(p => new ProjectCardVm(p, _config.DevRoot)).ToList();
         LstProjects.ItemsSource = vms;
-        TxtProjectsSubtitle.Text = $"{vms.Count} project(s) shown · Click any card to inspect, test, or launch.";
+        TxtProjectsSubtitle.Text = $"{vms.Count} project(s) shown · Click a card to inspect, click again to close.";
+
+        if (_inspectorOpen && _selectedProject is not null)
+        {
+            var match = vms.FirstOrDefault(v => v.Model.FullPath.Equals(_selectedProject.FullPath, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) LstProjects.SelectedItem = match;
+        }
     }
 
     private void RenderConversations()
@@ -267,7 +318,7 @@ public partial class MainWindow : Window
         ).Select(c => new ConvVm(c)).ToList();
 
         LstAllConvs.ItemsSource = filtered;
-        TxtConvsSubtitle.Text = $"{filtered.Count} conversation(s) matching filter · Safe read-only SQLite snapshot.";
+        TxtConvsSubtitle.Text = $"{filtered.Count} conversation(s) matching filter · Routes via antigravity://conversation/<id>.";
     }
 
     private void RenderMlRuns()
@@ -306,7 +357,21 @@ public partial class MainWindow : Window
     private void RenderSettingsView()
     {
         var activeId = ThemeManager.CurrentId;
-        LstThemes.ItemsSource = ThemeCatalog.BuiltIn.Select(t => new ThemeCardVm(t, t.Id.Equals(activeId, StringComparison.OrdinalIgnoreCase))).ToList();
+        var isObs = ObservatoryTheme.IsActive(activeId);
+
+        CardObservatoryMode.BorderBrush = isObs ? new SolidColorBrush(Color.FromRgb(250, 250, 250)) : Res("Theme.Border");
+        CardObservatoryMode.BorderThickness = isObs ? new Thickness(2) : new Thickness(1);
+        TxtObsStatus.Text = isObs ? "ACTIVE ✓" : "ACTIVATE";
+        PillObsActive.Background = isObs
+            ? new SolidColorBrush(Color.FromRgb(250, 250, 250))
+            : new SolidColorBrush(Color.FromArgb(34, 250, 250, 250));
+        TxtObsStatus.Foreground = isObs
+            ? new SolidColorBrush(Color.FromRgb(24, 24, 27))
+            : new SolidColorBrush(Color.FromRgb(250, 250, 250));
+
+        LstThemes.ItemsSource = ThemeCatalog.BuiltIn
+            .Select(t => new ThemeCardVm(t, t.Id.Equals(activeId, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
 
         var st = _stateStore.Load();
         ChkAnimations.IsChecked = st.AnimationsEnabled;
@@ -320,34 +385,65 @@ public partial class MainWindow : Window
             $"DevCtl JSON: {_stateStore.StateFilePath}";
     }
 
-    // ==================== NAVIGATION & ANIMATED TRANSITIONS ====================
+    // ==================== NAVIGATION & SMOOTH TRANSITIONS ====================
+
+    private void RefreshNavStyles()
+    {
+        var navs = new (string Name, Button Btn)[]
+        {
+            ("Overview", NavOverview), ("Projects", NavProjects), ("Conversations", NavConversations),
+            ("MlRuns", NavMlRuns), ("Doctor", NavDoctor), ("Settings", NavSettings)
+        };
+        foreach (var (name, btn) in navs)
+            btn.Style = Application.Current.Resources[name == _activeView ? "NavButtonActive" : "NavButton"] as Style;
+    }
+
+    private void RefreshChipStyles()
+    {
+        foreach (var child in PanelStackChips.Children.OfType<Button>())
+            child.Style = Application.Current.Resources[(child.Tag as string) == _activeStackFilter ? "ChipButtonActive" : "ChipButton"] as Style;
+        foreach (var b in new[] { ConvChipAll, ConvChipLinked, ConvChipGlobal })
+            b.Style = Application.Current.Resources[(b.Tag as string) == _activeConvFilter ? "ChipButtonActive" : "ChipButton"] as Style;
+        RefreshInspTabStyles();
+    }
 
     private async void Navigate(string viewName)
     {
         _activeView = viewName;
+        RefreshNavStyles();
+        UpdateObservatoryMorphForView(viewName);
 
-        // Highlight active nav button
-        var map = new (string Name, Button Btn, FrameworkElement View)[]
+        var map = new (string Name, FrameworkElement View, TextBlock? TitleEl, string ObsTitle, string NormalTitle)[]
         {
-            ("Overview", NavOverview, ViewOverview),
-            ("Projects", NavProjects, ViewProjects),
-            ("Conversations", NavConversations, ViewConversations),
-            ("MlRuns", NavMlRuns, ViewMlRuns),
-            ("Doctor", NavDoctor, ViewDoctor),
-            ("Settings", NavSettings, ViewSettings)
+            ("Overview", ViewOverview, TxtGreeting, "OBSERVATORY // COMMAND CENTER", TxtGreeting.Text),
+            ("Projects", ViewProjects, TxtProjectsTitle, "02 // PROJECTS ARCHIVE", "Projects Hub"),
+            ("Conversations", ViewConversations, TxtConvsTitle, "03 // ANTIGRAVITY CHATS", "Antigravity Conversations"),
+            ("MlRuns", ViewMlRuns, TxtMlTitle, "04 // MLBRIDGE TELEMETRY", "MLBridge Runs"),
+            ("Doctor", ViewDoctor, TxtDoctorTitle, "05 // SYSTEM DIAGNOSTICS", "VICTUS Environment Doctor"),
+            ("Settings", ViewSettings, TxtSettingsTitle, "06 // SYSTEM CONFIGURATION", "Settings & Appearance")
         };
 
         FrameworkElement? targetView = null;
-        foreach (var (name, btn, view) in map)
+        foreach (var (name, view, titleEl, obsTitle, normalTitle) in map)
         {
             bool isTarget = name == viewName;
-            btn.Style = Application.Current.Resources[isTarget ? "NavButtonActive" : "NavButton"] as Style;
             view.Visibility = isTarget ? Visibility.Visible : Visibility.Collapsed;
-            if (isTarget) targetView = view;
+            if (isTarget)
+            {
+                targetView = view;
+                if (titleEl is not null)
+                {
+                    if (ThemeManager.IsObservatoryActive)
+                        GlyphScramble.Run(titleEl, obsTitle, 300);
+                    else if (name != "Overview")
+                        titleEl.Text = normalTitle;
+                }
+            }
         }
 
+        // Slower, calmer 320ms fade-in + subtle glide between views
         if (targetView is not null)
-            await MotionService.FadeAndSlideYAsync(targetView, 0.0, 1.0, 12.0, 0.0, 170);
+            await MotionService.FadeAndSlideYAsync(targetView, 0.0, 1.0, 16.0, 0.0, 320);
     }
 
     private void NavOverview_Click(object sender, RoutedEventArgs e) => Navigate("Overview");
@@ -357,7 +453,18 @@ public partial class MainWindow : Window
     private void NavDoctor_Click(object sender, RoutedEventArgs e) => Navigate("Doctor");
     private void NavSettings_Click(object sender, RoutedEventArgs e) => Navigate("Settings");
 
-    // ==================== SLIDE-OUT PROJECT INSPECTOR ====================
+    // ==================== SPACIOUS TABBED INSPECTOR + CLICK-TO-TOGGLE ====================
+
+    private void ToggleOrOpenInspector(ProjectInfo project)
+    {
+        if (_inspectorOpen && _selectedProject is not null &&
+            _selectedProject.FullPath.Equals(project.FullPath, StringComparison.OrdinalIgnoreCase))
+        {
+            CloseInspector();
+            return;
+        }
+        OpenInspector(project);
+    }
 
     private async void OpenInspector(ProjectInfo project)
     {
@@ -366,16 +473,50 @@ public partial class MainWindow : Window
 
         _inspectorOpen = true;
         InspectorDrawer.Visibility = Visibility.Visible;
-        await MotionService.AnimateWidthAsync(InspectorDrawer, InspectorDrawer.ActualWidth, 430, 210);
+        InspectorDrawer.Opacity = 0.25;
+        await Task.WhenAll(
+            MotionService.AnimateWidthAsync(InspectorDrawer, InspectorDrawer.ActualWidth, 464, 260),
+            MotionService.FadeAsync(InspectorDrawer, 0.25, 1.0, 240));
     }
 
     private async void CloseInspector()
     {
         if (!_inspectorOpen) return;
         _inspectorOpen = false;
-        await MotionService.AnimateWidthAsync(InspectorDrawer, InspectorDrawer.ActualWidth, 0, 170);
-        InspectorDrawer.Visibility = Visibility.Collapsed;
+        _selectedProject = null;
         LstProjects.SelectedItem = null;
+        await Task.WhenAll(
+            MotionService.AnimateWidthAsync(InspectorDrawer, InspectorDrawer.ActualWidth, 0, 220),
+            MotionService.FadeAsync(InspectorDrawer, 1.0, 0.0, 180));
+        InspectorDrawer.Visibility = Visibility.Collapsed;
+    }
+
+    private void InspTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tab })
+        {
+            _activeInspTab = tab;
+            RefreshInspTabStyles();
+        }
+    }
+
+    private async void RefreshInspTabStyles()
+    {
+        TabInspGit.Style = Application.Current.Resources[_activeInspTab == "Git" ? "ChipButtonActive" : "ChipButton"] as Style;
+        TabInspActions.Style = Application.Current.Resources[_activeInspTab == "Actions" ? "ChipButtonActive" : "ChipButton"] as Style;
+        TabInspChats.Style = Application.Current.Resources[_activeInspTab == "Chats" ? "ChipButtonActive" : "ChipButton"] as Style;
+
+        PanelInspGit.Visibility = _activeInspTab == "Git" ? Visibility.Visible : Visibility.Collapsed;
+        PanelInspActions.Visibility = _activeInspTab == "Actions" ? Visibility.Visible : Visibility.Collapsed;
+        PanelInspChats.Visibility = _activeInspTab == "Chats" ? Visibility.Visible : Visibility.Collapsed;
+
+        FrameworkElement activePanel = _activeInspTab switch
+        {
+            "Actions" => PanelInspActions,
+            "Chats" => PanelInspChats,
+            _ => PanelInspGit
+        };
+        await MotionService.FadeAsync(activePanel, 0.0, 1.0, 220);
     }
 
     private void ShowProjectDetail(ProjectInfo p)
@@ -386,22 +527,29 @@ public partial class MainWindow : Window
         DetCategory.Text = p.Category;
         DetPath.Text = p.FullPath;
 
-        TxtInspPin.Text = p.IsPinned ? "★" : "☆";
-        TxtInspPin.Foreground = p.IsPinned ? Res("Theme.Warning") : Res("Theme.TextSecondary");
+        // Distinct gold feedback on Inspector Pin button
+        var gold = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+        IconInspStar.Fill = p.IsPinned ? gold : Brushes.Transparent;
+        IconInspStar.Stroke = p.IsPinned ? gold : Res("Theme.TextSecondary");
+        TxtInspPinLabel.Text = p.IsPinned ? "Pinned" : "Pin";
+        TxtInspPinLabel.Foreground = p.IsPinned ? gold : Res("Theme.TextSecondary");
+        BtnInspPin.BorderBrush = p.IsPinned ? new SolidColorBrush(Color.FromArgb(140, 251, 191, 36)) : Res("Theme.Border");
+
         BtnInspArchive.Content = p.IsArchived ? "Restore" : "Archive";
         BtnLaunchGitHub.IsEnabled = !string.IsNullOrEmpty(p.Git.WebRemoteUrl);
+        BtnLaunchAg.Content = p.ConversationCount > 0 ? "Continue AG Chat" : "Start AG Chat";
 
         DetGitInfo.Text = p.Git.IsGitRepo
-            ? $"Branch: {p.Git.Branch} @ {p.Git.ShortSha} · {(p.Git.DirtyCount > 0 ? $"{p.Git.DirtyCount} dirty" : "clean")}" +
+            ? $"{p.Git.Branch} @ {p.Git.ShortSha} · {(p.Git.DirtyCount > 0 ? $"{p.Git.DirtyCount} dirty" : "clean")}" +
               (p.Git.Ahead > 0 ? $" · ↑{p.Git.Ahead}" : "") + (p.Git.Behind > 0 ? $" · ↓{p.Git.Behind}" : "")
-            : "Git: Not initialized";
+            : "Git not initialized";
         DetLastCommit.Text = p.Git.IsGitRepo && !string.IsNullOrEmpty(p.Git.LastCommitMessage)
             ? $"Last commit ({p.Git.LastCommitDate}): {p.Git.LastCommitMessage}"
             : "";
 
         DetIdentityInfo.Text = p.Git.IsGitRepo
-            ? $"Identity: {p.Git.UserName} <{p.Git.UserEmail}>" + (string.IsNullOrEmpty(p.Git.IdentityWarning) ? "" : $"\n⚠ {p.Git.IdentityWarning}")
-            : "Identity: —";
+            ? $"{p.Git.UserName} <{p.Git.UserEmail}>" + (string.IsNullOrEmpty(p.Git.IdentityWarning) ? "" : $"\n⚠ {p.Git.IdentityWarning}")
+            : "No Git identity configured";
         DetIdentityInfo.Foreground = p.Git.IdentityStatus == GitIdentityStatus.Mismatch ? Res("Theme.Danger") : Res("Theme.TextSecondary");
 
         if (p.Git.ChangedFilesList.Count > 0)
@@ -416,18 +564,29 @@ public partial class MainWindow : Window
 
         DetMlRun.Text = p.LatestMlRun is not null
             ? $"mlbridge last {p.LatestMlRun.Action}: {p.LatestMlRun.Status} ({p.LatestMlRun.CreatedAtUtc}) → {p.LatestMlRun.KaggleRef}"
-            : p.Governance.HasMlBridgeToml ? "mlbridge configured (.mlbridge.toml)" : "";
+            : p.Governance.HasMlBridgeToml ? "mlbridge configured (.mlbridge.toml)" : "No .mlbridge.toml configured";
 
         BtnDocAgents.Visibility = p.Governance.HasAgentsMd ? Visibility.Visible : Visibility.Collapsed;
         BtnDocReadme.Visibility = File.Exists(Path.Combine(p.FullPath, "README.md")) ? Visibility.Visible : Visibility.Collapsed;
         BtnDocMl.Visibility = p.Governance.HasMlBridgeToml ? Visibility.Visible : Visibility.Collapsed;
 
         TxtProjectNote.Text = p.Note;
-        DetConvCount.Text = p.ConversationCount.ToString();
+        TabInspChats.Content = $"AG Chats ({p.ConversationCount})";
         LstProjectConvs.ItemsSource = p.Conversations.Select(c => new ConvVm(c)).ToList();
+        EmptyInspChats.Visibility = p.ConversationCount == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // ==================== COMMAND PALETTE & KEYBOARD ====================
+    // ==================== COMMAND PALETTE, MOUSE XY & KEYBOARD ====================
+
+    private void Window_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!ThemeManager.IsObservatoryActive || ActualWidth <= 0 || ActualHeight <= 0) return;
+        var pos = e.GetPosition(this);
+        var nx = Math.Clamp(pos.X / ActualWidth, 0, 1);
+        var ny = Math.Clamp(pos.Y / ActualHeight, 0, 1);
+        ObsBackdrop.SetCursor(nx, ny);
+        ObsTelemetryBar.UpdateCoords(nx, ny);
+    }
 
     private void OpenPalette_Click(object sender, RoutedEventArgs e) => OpenCommandPalette();
 
@@ -435,6 +594,7 @@ public partial class MainWindow : Window
     {
         var items = new List<PaletteItem>
         {
+            new() { Category = "Theme", Title = "Theme: KD // Observatory (Futuristic Mode)", Subtitle = "48px drafting grid, 3D ASCII universe & XY telemetry HUD", Keywords = "observatory futuristic portfolio theme", Execute = () => ApplyAndSaveTheme(ObservatoryTheme.Id) },
             new() { Category = "Action", Title = "New Project Wizard", Subtitle = "Scaffold a canonical repo under C:\\Users\\Hp\\dev", Keywords = "create scaffold init", Execute = OpenNewProjectWizard },
             new() { Category = "Action", Title = "Refresh Workspace & Health", Subtitle = "Re-scan Git repos, AG chats, and system gauges", Keywords = "reload sync scan", Execute = () => _ = RefreshAllAsync() },
             new() { Category = "Action", Title = "Open PowerShell 7 in dev\\", Subtitle = _config.DevRoot, Keywords = "terminal pwsh shell", Execute = () => HandleLaunch(AppLauncher.OpenInTerminal(_config.DevRoot, false)) },
@@ -445,7 +605,7 @@ public partial class MainWindow : Window
             new() { Category = "View", Title = "Go to Antigravity Chats", Subtitle = "Search conversation history", Keywords = "conversations ag 3", Execute = () => Navigate("Conversations") },
             new() { Category = "View", Title = "Go to MLBridge Runs", Subtitle = "Kaggle uploads & pulled model outputs", Keywords = "kaggle ml 4", Execute = () => Navigate("MlRuns") },
             new() { Category = "View", Title = "Go to Environment Doctor", Subtitle = "System, PATH, Python & Git diagnostics", Keywords = "health check 5", Execute = () => Navigate("Doctor") },
-            new() { Category = "View", Title = "Go to Settings & Themes", Subtitle = "Color themes, motion & archived projects", Keywords = "appearance prefs 6", Execute = () => Navigate("Settings") },
+            new() { Category = "View", Title = "Go to Settings & Themes", Subtitle = "Color themes, Observatory mode & archived projects", Keywords = "appearance prefs 6", Execute = () => Navigate("Settings") },
         };
 
         foreach (var p in _allProjects)
@@ -467,7 +627,7 @@ public partial class MainWindow : Window
             {
                 Category = "Launch AG",
                 Title = $"Open {proj.Name} in Antigravity",
-                Subtitle = proj.FullPath,
+                Subtitle = proj.ConversationCount > 0 ? $"Continue latest chat ({proj.ConversationCount} linked)" : "Start new prompt for project",
                 Keywords = $"agy open ide {proj.Name}",
                 Execute = () => LaunchProject(proj, "agy")
             });
@@ -517,8 +677,6 @@ public partial class MainWindow : Window
             CloseInspector();
             return;
         }
-
-        // Ignore single-letter shortcuts while typing inside a TextBox
         if (Keyboard.FocusedElement is TextBox) return;
 
         switch (e.Key)
@@ -546,12 +704,12 @@ public partial class MainWindow : Window
     {
         _sidebarCollapsed = !_sidebarCollapsed;
         _stateStore.SetSidebarCollapsed(_sidebarCollapsed);
-        ApplySidebarState(animate: true);
+        ApplySidebarState();
     }
 
-    private void ApplySidebarState(bool animate)
+    private void ApplySidebarState()
     {
-        SidebarCol.Width = new GridLength(_sidebarCollapsed ? 66 : 222);
+        SidebarCol.Width = new GridLength(_sidebarCollapsed ? 66 : 226);
         var vis = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         LblSidebarNew.Visibility = vis;
         LblOverview.Visibility = vis;
@@ -577,7 +735,7 @@ public partial class MainWindow : Window
             var createdName = dlg.CreatedName ?? Path.GetFileName(createdPath);
             await RefreshAllAsync(silent: true);
             Toasts.Show($"Created {createdName} at {createdPath}", ToastKind.Success, 5000,
-                "Open AG", () => HandleLaunch(AppLauncher.OpenInAntigravity(createdPath)));
+                "Start AG", () => HandleLaunch(AppLauncher.StartNewAntigravityChat(createdPath, createdName)));
         }
     }
 
@@ -587,8 +745,7 @@ public partial class MainWindow : Window
     {
         if (sender is not Button clicked || clicked.Tag is not string tag) return;
         _activeStackFilter = tag;
-        foreach (var child in PanelStackChips.Children.OfType<Button>())
-            child.Style = Application.Current.Resources[child == clicked ? "ChipButtonActive" : "ChipButton"] as Style;
+        RefreshChipStyles();
         RenderProjects();
     }
 
@@ -596,8 +753,7 @@ public partial class MainWindow : Window
     {
         if (sender is not Button clicked || clicked.Tag is not string tag) return;
         _activeConvFilter = tag;
-        foreach (var b in new[] { ConvChipAll, ConvChipLinked, ConvChipGlobal })
-            b.Style = Application.Current.Resources[b == clicked ? "ChipButtonActive" : "ChipButton"] as Style;
+        RefreshChipStyles();
         RenderConversations();
     }
 
@@ -615,6 +771,33 @@ public partial class MainWindow : Window
         }
     }
 
+    // Seamless click-again-to-close on Projects ListBoxItem!
+    private void ProjectListItem_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Let inner buttons (like the Pin star) handle their own click without toggling drawer
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+
+        if (sender is ListBoxItem item && item.DataContext is ProjectCardVm vm)
+        {
+            if (_inspectorOpen && _selectedProject is not null &&
+                _selectedProject.FullPath.Equals(vm.Model.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                CloseInspector();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private static bool IsInsideButton(DependencyObject? src)
+    {
+        while (src is not null)
+        {
+            if (src is Button) return true;
+            src = VisualTreeHelper.GetParent(src);
+        }
+        return false;
+    }
+
     private void LstProjects_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (LstProjects.SelectedItem is ProjectCardVm vm)
@@ -623,8 +806,9 @@ public partial class MainWindow : Window
 
     private void OverviewProjectCard_Click(object sender, MouseButtonEventArgs e)
     {
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
         if (sender is FrameworkElement { Tag: ProjectCardVm vm })
-            OpenInspector(vm.Model);
+            ToggleOrOpenInspector(vm.Model);
     }
 
     private void QuickCardOpenAg_Click(object sender, RoutedEventArgs e)
@@ -645,7 +829,8 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: ProjectCardVm vm })
         {
             var pinned = _stateStore.TogglePin(vm.Model.Name);
-            Toasts.Show(pinned ? $"Pinned ★ {vm.Model.Name}" : $"Unpinned {vm.Model.Name}", ToastKind.Info, 2000);
+            Toasts.Show(pinned ? $"★ Pinned {vm.Model.Name} to top" : $"Unpinned {vm.Model.Name}",
+                pinned ? ToastKind.Success : ToastKind.Info, 2200);
             await RefreshAllAsync(silent: true);
         }
     }
@@ -654,7 +839,8 @@ public partial class MainWindow : Window
     {
         if (_selectedProject is null) return;
         var pinned = _stateStore.TogglePin(_selectedProject.Name);
-        Toasts.Show(pinned ? $"Pinned ★ {_selectedProject.Name}" : $"Unpinned {_selectedProject.Name}", ToastKind.Info, 2000);
+        Toasts.Show(pinned ? $"★ Pinned {_selectedProject.Name} to top" : $"Unpinned {_selectedProject.Name}",
+            pinned ? ToastKind.Success : ToastKind.Info, 2200);
         await RefreshAllAsync(silent: true);
     }
 
@@ -662,7 +848,7 @@ public partial class MainWindow : Window
     {
         if (_selectedProject is null) return;
         var archived = _stateStore.ToggleArchive(_selectedProject.Name);
-        Toasts.Show(archived ? $"Archived {_selectedProject.Name} (hidden from active views)" : $"Restored {_selectedProject.Name}", ToastKind.Warning, 2600);
+        Toasts.Show(archived ? $"Archived {_selectedProject.Name}" : $"Restored {_selectedProject.Name}", ToastKind.Warning, 2400);
         await RefreshAllAsync(silent: true);
     }
 
@@ -670,24 +856,27 @@ public partial class MainWindow : Window
 
     private void LaunchProject(ProjectInfo p, string target)
     {
+        var latestConvId = p.Conversations.FirstOrDefault()?.ConversationId;
         var res = target switch
         {
+            "new-ag" => AppLauncher.StartNewAntigravityChat(p.FullPath, p.Name),
             "code" => AppLauncher.OpenInVsCode(p.FullPath),
             "pw7" => AppLauncher.OpenInTerminal(p.FullPath, false),
             "bash" => AppLauncher.OpenInTerminal(p.FullPath, true),
             "lazygit" => AppLauncher.OpenLazyGit(p.FullPath),
             "explorer" => AppLauncher.OpenInExplorer(p.FullPath),
             "github" => AppLauncher.OpenUrl(p.Git.WebRemoteUrl),
-            _ => AppLauncher.OpenInAntigravity(p.FullPath)
+            _ => AppLauncher.OpenInAntigravity(p.FullPath, latestConvId, p.Name)
         };
         if (res.Ok) _stateStore.RecordOpen(p.Name);
         HandleLaunch(res);
     }
 
     private void HandleLaunch((bool Ok, string Message) res)
-        => Toasts.Show(res.Message, res.Ok ? ToastKind.Success : ToastKind.Danger, 2400);
+        => Toasts.Show(res.Message, res.Ok ? ToastKind.Success : ToastKind.Danger, 2600);
 
     private void BtnLaunchAg_Click(object sender, RoutedEventArgs e) { if (_selectedProject is not null) LaunchProject(_selectedProject, "agy"); }
+    private void BtnNewAgChat_Click(object sender, RoutedEventArgs e) { if (_selectedProject is not null) LaunchProject(_selectedProject, "new-ag"); }
     private void BtnLaunchCode_Click(object sender, RoutedEventArgs e) { if (_selectedProject is not null) LaunchProject(_selectedProject, "code"); }
     private void BtnLaunchPw7_Click(object sender, RoutedEventArgs e) { if (_selectedProject is not null) LaunchProject(_selectedProject, "pw7"); }
     private void BtnLaunchBash_Click(object sender, RoutedEventArgs e) { if (_selectedProject is not null) LaunchProject(_selectedProject, "bash"); }
@@ -758,12 +947,18 @@ public partial class MainWindow : Window
     {
         var res = AppLauncher.OpenConversation(conv.NormalizedWorkspacePath, conv.ConversationId);
         try { Clipboard.SetText($"conversation://{conv.ConversationId}"); } catch { }
-        Toasts.Show($"{res.Message} · copied conversation ID", res.Ok ? ToastKind.Success : ToastKind.Warning);
+        Toasts.Show($"{res.Message} (ID copied)", res.Ok ? ToastKind.Success : ToastKind.Warning, 3000);
     }
 
     private void BtnOpenConvAg_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ConvVm vm }) OpenConversationItem(vm.Model);
+    }
+
+    private void BtnOpenConvArtifact_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ConvVm vm } && vm.LatestArtifactPath is not null)
+            HandleLaunch(AppLauncher.OpenFile(vm.LatestArtifactPath));
     }
 
     private void BtnOpenConvBrain_Click(object sender, RoutedEventArgs e)
@@ -807,8 +1002,8 @@ public partial class MainWindow : Window
     {
         ThemeManager.SetTheme(themeId);
         _stateStore.SetTheme(themeId);
-        var name = ThemeCatalog.GetOrDefault(themeId).DisplayName;
-        Toasts.Show($"Theme switched to {name}", ToastKind.Info, 2000);
+        var name = ThemeManager.ResolveThemeInfo(themeId).DisplayName;
+        Toasts.Show($"Theme switched to {name}", ToastKind.Info, 2200);
     }
 
     private void ChkAnimations_Click(object sender, RoutedEventArgs e)
@@ -817,6 +1012,7 @@ public partial class MainWindow : Window
         MotionService.Enabled = enabled;
         ThemeManager.AnimationsEnabled = enabled;
         _stateStore.SetAnimations(enabled);
+        ObsBackdrop.SetActive(ThemeManager.IsObservatoryActive);
         Toasts.Show(enabled ? "Smooth animations enabled" : "Reduced motion enabled", ToastKind.Info, 1800);
     }
 
@@ -871,14 +1067,23 @@ public partial class MainWindow : Window
 
     public sealed class ProjectCardVm
     {
+        private static readonly SolidColorBrush GoldSolid = new(Color.FromRgb(251, 191, 36));
+        private static readonly SolidColorBrush GoldSoft = new(Color.FromArgb(42, 251, 191, 36));
+        private static readonly SolidColorBrush GoldBorder = new(Color.FromArgb(140, 251, 191, 36));
+
         public ProjectInfo Model { get; }
         public string Name => Model.Name;
         public string StackLabel => Model.StackLabel;
         public string RelativePath { get; }
-        public string PinStar => Model.IsPinned ? "★" : "";
-        public string PinStarButton => Model.IsPinned ? "★" : "☆";
+        public Visibility PinnedVis => Model.IsPinned ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ArchivedBadgeVis => Model.IsArchived ? Visibility.Visible : Visibility.Collapsed;
         public string ConvBadge => $"{Model.ConversationCount} AG";
+
+        public Brush StarFill => Model.IsPinned ? GoldSolid : Brushes.Transparent;
+        public Brush StarStroke => Model.IsPinned ? GoldSolid : Res("Theme.TextMuted");
+        public Brush PinPillBg => Model.IsPinned ? GoldSoft : Brushes.Transparent;
+        public Brush PinPillBorder => Model.IsPinned ? GoldBorder : Res("Theme.BorderSubtle");
+        public Brush CardHighlightBorder => Model.IsPinned ? GoldBorder : Res("Theme.BorderSubtle");
 
         public Brush StackBg => Model.Stack switch
         {
@@ -950,7 +1155,21 @@ public partial class MainWindow : Window
             ? "global" : Path.GetFileName(Model.NormalizedWorkspacePath);
         public string MetaLine => $"{RelativeTime(Model.LastModifiedUtc)}  ·  {Model.StepCount} steps  ·  {Model.ConversationId[..Math.Min(8, Model.ConversationId.Length)]}";
         public string CompactMeta => $"{WorkspaceLabel} · {RelativeTime(Model.LastModifiedUtc)} · {Model.StepCount} steps";
-        public ConvVm(AntigravityConversation model) => Model = model;
+        public string PreviewShort => Model.Preview.Length > 130 ? Model.Preview[..130] + "…" : Model.Preview;
+        public Visibility HasPreviewVis => string.IsNullOrWhiteSpace(Model.Preview) ? Visibility.Collapsed : Visibility.Visible;
+
+        public string? LatestArtifactPath { get; }
+        public int ArtifactCount { get; }
+        public Visibility HasArtifactsVis => ArtifactCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        public string ArtifactsLabel => ArtifactCount == 1 ? "Artifact" : $"Artifacts ({ArtifactCount})";
+
+        public ConvVm(AntigravityConversation model)
+        {
+            Model = model;
+            var arts = AppLauncher.ListConversationArtifacts(model.BrainDirPath);
+            ArtifactCount = arts.Count;
+            LatestArtifactPath = arts.FirstOrDefault();
+        }
     }
 
     public sealed class MlRunVm

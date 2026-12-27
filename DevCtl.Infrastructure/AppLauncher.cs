@@ -4,17 +4,71 @@ namespace DevCtl.Infrastructure;
 
 public static class AppLauncher
 {
-    public static (bool Ok, string Message) OpenInAntigravity(string folderPath)
+    /// <summary>
+    /// Opens a project in Antigravity via the registered antigravity:// protocol.
+    /// If a recent conversation ID exists, deep-links to that conversation;
+    /// otherwise opens a fresh Antigravity prompt prefilled with project context.
+    /// </summary>
+    public static (bool Ok, string Message) OpenInAntigravity(
+        string folderPath,
+        string? latestConversationId = null,
+        string? projectName = null)
     {
-        var agyExe = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs", "antigravity", "Antigravity.exe");
+        if (!string.IsNullOrWhiteSpace(latestConversationId))
+            return OpenConversation(folderPath, latestConversationId);
 
+        return StartNewAntigravityChat(folderPath, projectName ?? Path.GetFileName(folderPath));
+    }
+
+    public static (bool Ok, string Message) StartNewAntigravityChat(string folderPath, string projectName)
+    {
+        var prompt = $"Work on project '{projectName}' located at {folderPath}. Check AGENTS.md first for project rules and setup.";
+        var uri = $"antigravity://open?prompt={Uri.EscapeDataString(prompt)}";
+        var (ok, _) = LaunchDetached(uri, "");
+        if (ok)
+            return (true, $"Started new Antigravity prompt for {projectName}");
+
+        // Fallback to executable if protocol handler is unavailable
+        var agyExe = GetAntigravityExe();
         if (File.Exists(agyExe))
-        {
             return LaunchDetached(agyExe, $"\"{folderPath}\"");
+        return (false, $"Antigravity not found at {agyExe}");
+    }
+
+    public static (bool Ok, string Message) OpenConversation(string? workspacePath, string conversationId)
+    {
+        if (!string.IsNullOrWhiteSpace(conversationId))
+        {
+            var uri = $"antigravity://conversation/{Uri.EscapeDataString(conversationId.Trim())}";
+            var (ok, _) = LaunchDetached(uri, "");
+            if (ok)
+                return (true, $"Routed antigravity://conversation/{conversationId[..Math.Min(8, conversationId.Length)]}");
         }
-        return (false, $"Antigravity.exe not found at {agyExe}");
+
+        var agyExe = GetAntigravityExe();
+        if (!File.Exists(agyExe))
+            return (false, "Antigravity.exe not found.");
+
+        if (!string.IsNullOrWhiteSpace(workspacePath) && Directory.Exists(workspacePath))
+            return LaunchDetached(agyExe, $"\"{workspacePath}\"");
+
+        return LaunchDetached(agyExe, "");
+    }
+
+    public static IReadOnlyList<string> ListConversationArtifacts(string brainDirPath)
+    {
+        if (string.IsNullOrWhiteSpace(brainDirPath) || !Directory.Exists(brainDirPath))
+            return Array.Empty<string>();
+        try
+        {
+            return Directory.EnumerateFiles(brainDirPath, "*.md", SearchOption.TopDirectoryOnly)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .ToList();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
     }
 
     public static (bool Ok, string Message) OpenInVsCode(string folderPath)
@@ -79,21 +133,10 @@ public static class AppLauncher
         return LaunchDetached(filePath, "");
     }
 
-    public static (bool Ok, string Message) OpenConversation(string? workspacePath, string conversationId)
-    {
-        // Try launching Antigravity in the conversation's project folder (or opening Antigravity directly)
-        var agyExe = Path.Combine(
+    private static string GetAntigravityExe()
+        => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "antigravity", "Antigravity.exe");
-
-        if (!File.Exists(agyExe))
-            return (false, "Antigravity.exe not found.");
-
-        if (!string.IsNullOrWhiteSpace(workspacePath) && Directory.Exists(workspacePath))
-            return LaunchDetached(agyExe, $"\"{workspacePath}\"");
-
-        return LaunchDetached(agyExe, "");
-    }
 
     private static (bool Ok, string Message) LaunchDetached(string fileName, string arguments)
     {
