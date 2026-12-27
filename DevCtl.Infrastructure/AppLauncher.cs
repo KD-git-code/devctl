@@ -51,6 +51,34 @@ public static class AppLauncher
         return LaunchDetached("explorer.exe", $"\"{path}\"");
     }
 
+    public static (bool Ok, string Message) OpenLazyGit(string folderPath)
+    {
+        var lazy = ProcessHelper.FindOnPath("lazygit");
+        if (lazy is null)
+            return (false, "lazygit not found on PATH.");
+        var wt = ProcessHelper.FindOnPath("wt");
+        if (wt is not null)
+            return LaunchDetached(wt, $"-d \"{folderPath}\" lazygit");
+        return LaunchDetached("pwsh.exe", $"-NoExit -Command \"Set-Location '{folderPath}'; lazygit\"");
+    }
+
+    public static (bool Ok, string Message) OpenUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            return (false, "No valid HTTP/HTTPS remote URL configured.");
+        return LaunchDetached(url, "");
+    }
+
+    public static (bool Ok, string Message) OpenFile(string filePath)
+    {
+        if (!File.Exists(filePath))
+            return (false, $"File not found: {Path.GetFileName(filePath)}");
+        var code = ProcessHelper.FindOnPath("code");
+        if (code is not null)
+            return LaunchDetached("cmd.exe", $"/c code \"{filePath}\"");
+        return LaunchDetached(filePath, "");
+    }
+
     public static (bool Ok, string Message) OpenConversation(string? workspacePath, string conversationId)
     {
         // Try launching Antigravity in the conversation's project folder (or opening Antigravity directly)

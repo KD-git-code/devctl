@@ -126,4 +126,78 @@ public sealed class DevCtlTests
             try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void ThemeCatalog_AllBuiltInThemesHaveValidHexAndUniqueIds()
+    {
+        Assert.True(ThemeCatalog.BuiltIn.Count >= 6);
+        var ids = ThemeCatalog.BuiltIn.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(ThemeCatalog.BuiltIn.Count, ids.Count);
+
+        foreach (var t in ThemeCatalog.BuiltIn)
+        {
+            Assert.True(ThemeCatalog.IsValidHex(t.BaseHex), $"Invalid BaseHex in {t.Id}");
+            Assert.True(ThemeCatalog.IsValidHex(t.SecondaryHex), $"Invalid SecondaryHex in {t.Id}");
+            Assert.True(ThemeCatalog.IsValidHex(t.AccentHex), $"Invalid AccentHex in {t.Id}");
+        }
+        Assert.Equal(ThemeCatalog.DefaultId, ThemeCatalog.GetOrDefault("non-existent").Id);
+    }
+
+    [Fact]
+    public void StateStore_SeedsArchivedDefaultsAndPersistsPinsNotesAndThemes()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), "devctl_state_" + Guid.NewGuid().ToString("N"), "state.json");
+        try
+        {
+            var store = new DevCtlStateStore(tempFile);
+            var seeded = store.Load();
+            Assert.Contains("emission-handler", seeded.ArchivedProjects);
+            Assert.Contains("verc-test", seeded.ArchivedProjects);
+
+            Assert.True(store.TogglePin("devctl"));
+            store.SetNote("devctl", "Finish v0.2 polish");
+            store.SetTheme("midnight-indigo");
+
+            var reloaded = new DevCtlStateStore(tempFile).Load();
+            Assert.Contains("devctl", reloaded.PinnedProjects);
+            Assert.Equal("Finish v0.2 polish", reloaded.ProjectNotes["devctl"]);
+            Assert.Equal("midnight-indigo", reloaded.ThemeId);
+        }
+        finally
+        {
+            var dir = Path.GetDirectoryName(tempFile);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GitRepoStatus_ConvertsRemotesToCleanGitHubWebUrl()
+    {
+        var https = new GitRepoStatus(true, RemoteUrl: "https://github.com/KD-git-code/devctl.git");
+        var ssh = new GitRepoStatus(true, RemoteUrl: "git@github.com:KD-git-code/devctl.git");
+        Assert.Equal("https://github.com/KD-git-code/devctl", https.WebRemoteUrl);
+        Assert.Equal("https://github.com/KD-git-code/devctl", ssh.WebRemoteUrl);
+    }
+
+    [Fact]
+    public async Task SystemHealthService_ExcludesArchivedReposFromGitMismatchFails()
+    {
+        var cfg = DevCtlConfig.CreateDefault();
+        var archivedMismatch = new ProjectInfo(
+            Name: "verc-test",
+            FullPath: @"C:\Users\Hp\dev\python\verc-test",
+            Category: "Python",
+            Stack: ProjectStack.Research,
+            Git: new GitRepoStatus(true, "main", "abc1234", IdentityStatus: GitIdentityStatus.Mismatch, IdentityWarning: "Mismatch"),
+            Governance: new ProjectGovernance(true, false, false, false, false, false),
+            Conversations: Array.Empty<AntigravityConversation>(),
+            LatestMlRun: null,
+            IsArchived: true);
+
+        var snap = await new SystemHealthService(cfg).CaptureAsync(new[] { archivedMismatch });
+        var gitCheck = snap.Checks.First(c => c.Name == "Git Account Consistency");
+        Assert.Equal(DoctorSeverity.Pass, gitCheck.Severity);
+        Assert.Contains("1 archived", gitCheck.Summary);
+    }
 }

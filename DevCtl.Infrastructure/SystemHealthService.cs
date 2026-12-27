@@ -209,27 +209,35 @@ public sealed class SystemHealthService
             geminiMd
         ));
 
-        // 9. Repo Governance Summary (if scanned)
+        // 9. Repo Governance Summary (excluding archived/retired projects)
         if (projects is { Count: > 0 })
         {
-            var mismatches = projects.Where(p => p.Git.IdentityStatus == GitIdentityStatus.Mismatch).Select(p => p.Name).ToList();
+            var active = projects.Where(p => !p.IsArchived).ToList();
+            var archivedCount = projects.Count - active.Count;
+            var archivedNote = archivedCount > 0 ? $" ({archivedCount} archived project(s) ignored)" : "";
+
+            var mismatches = active.Where(p => p.Git.IdentityStatus == GitIdentityStatus.Mismatch).Select(p => p.Name).ToList();
             checks.Add(new DoctorCheckResult(
                 "Git Hygiene",
                 "Git Account Consistency",
                 mismatches.Count == 0 ? DoctorSeverity.Pass : DoctorSeverity.Fail,
-                mismatches.Count == 0 ? "0 identity mismatches across scanned repos" : $"Mismatch in: {string.Join(", ", mismatches)}",
-                mismatches.Count > 0 ? "Use `gsw personal` or `gsw academic` (or click Switch ID in DevCtl)." : "All personal/academic repos match remotes."
+                mismatches.Count == 0
+                    ? $"0 identity mismatches across {active.Count} active repos{archivedNote}"
+                    : $"Mismatch in: {string.Join(", ", mismatches)}",
+                mismatches.Count > 0
+                    ? "Use `gsw personal` or `gsw academic` (or click Switch ID in DevCtl)."
+                    : "All active personal/academic repos match their remotes."
             ));
 
-            var noGit = projects.Where(p => !p.Git.IsGitRepo).Select(p => p.Name).ToList();
+            var noGit = active.Where(p => !p.Git.IsGitRepo).Select(p => p.Name).ToList();
             if (noGit.Count > 0)
             {
                 checks.Add(new DoctorCheckResult(
                     "Git Hygiene",
                     "Unversioned Projects",
                     DoctorSeverity.Warn,
-                    $"{noGit.Count} folder(s) without .git: {string.Join(", ", noGit)}",
-                    "Initialize Git when ready to back up research."
+                    $"{noGit.Count} active folder(s) without .git: {string.Join(", ", noGit)}",
+                    "Initialize Git when ready, or archive retired folders in DevCtl."
                 ));
             }
         }

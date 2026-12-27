@@ -32,8 +32,26 @@ public sealed record GitRepoStatus(
     string LastCommitDate = "",
     string LastCommitMessage = "",
     GitIdentityStatus IdentityStatus = GitIdentityStatus.NotGit,
-    string IdentityWarning = ""
-);
+    string IdentityWarning = "",
+    IReadOnlyList<string>? ChangedFiles = null
+)
+{
+    public IReadOnlyList<string> ChangedFilesList => ChangedFiles ?? Array.Empty<string>();
+
+    public string? WebRemoteUrl
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(RemoteUrl)) return null;
+            var u = RemoteUrl.Trim();
+            if (u.StartsWith("git@github.com:", StringComparison.OrdinalIgnoreCase))
+                u = "https://github.com/" + u["git@github.com:".Length..];
+            if (u.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                u = u[..^4];
+            return u.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? u : null;
+        }
+    }
+}
 
 public sealed record AntigravityConversation(
     string ConversationId,
@@ -70,7 +88,21 @@ public sealed record ProjectGovernance(
     bool HasMlBridgeToml,
     bool HasLocalVenv,
     bool HasTests
-);
+)
+{
+    public int ScorePercent
+    {
+        get
+        {
+            int hits = 0;
+            if (HasGitIgnore) hits++;
+            if (HasAgentsMd) hits++;
+            if (HasPreCommit) hits++;
+            if (HasTests || HasMlBridgeToml) hits++;
+            return (int)Math.Round(100.0 * hits / 4.0);
+        }
+    }
+}
 
 public sealed record ProjectInfo(
     string Name,
@@ -81,7 +113,11 @@ public sealed record ProjectInfo(
     ProjectGovernance Governance,
     IReadOnlyList<AntigravityConversation> Conversations,
     MlBridgeRunInfo? LatestMlRun,
-    string? AntigravityProjectId = null
+    string? AntigravityProjectId = null,
+    bool IsPinned = false,
+    bool IsArchived = false,
+    string Note = "",
+    DateTime? LastOpenedUtc = null
 )
 {
     public int ConversationCount => Conversations.Count;

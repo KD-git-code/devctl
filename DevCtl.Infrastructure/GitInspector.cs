@@ -12,25 +12,78 @@ public sealed class GitInspector
         if (!Directory.Exists(Path.Combine(repoPath, ".git")) && !File.Exists(Path.Combine(repoPath, ".git")))
             return new GitRepoStatus(IsGitRepo: false);
 
-        var branchTask = ProcessHelper.RunAsync("git", "rev-parse --abbrev-ref HEAD", repoPath, 4000, ct);
-        var shaTask = ProcessHelper.RunAsync("git", "rev-parse --short HEAD", repoPath, 4000, ct);
-        var statusTask = ProcessHelper.RunAsync("git", "status --porcelain", repoPath, 4000, ct);
-        var remoteTask = ProcessHelper.RunAsync("git", "remote get-url origin", repoPath, 4000, ct);
-        var nameTask = ProcessHelper.RunAsync("git", "config user.name", repoPath, 4000, ct);
-        var emailTask = ProcessHelper.RunAsync("git", "config user.email", repoPath, 4000, ct);
+        // 3 fast parallel git calls instead of 8:
+        // 1) status --porcelain=v2 --branch -> branch, oid/sha, ahead/behind, AND changed files
+        // 2) config --get-regexp -> user.name, user.email, remote.origin.url
+        // 3) log -1 -> last commit date & subject
+        var statusTask = ProcessHelper.RunAsync("git", "status --porcelain=v2 --branch", repoPath, 4000, ct);
+        var configTask = ProcessHelper.RunAsync("git", "config --get-regexp \"^(user\\.name|user\\.email|remote\\.origin\\.url)$\"", repoPath, 4000, ct);
         var logTask = ProcessHelper.RunAsync("git", "log -1 --format=%cs|%s", repoPath, 4000, ct);
-        var aheadBehindTask = ProcessHelper.RunAsync("git", "rev-list --left-right --count HEAD...@{u}", repoPath, 4000, ct);
 
-        await Task.WhenAll(branchTask, shaTask, statusTask, remoteTask, nameTask, emailTask, logTask, aheadBehindTask).ConfigureAwait(false);
+        await Task.WhenAll(statusTask, configTask, logTask).ConfigureAwait(false);
 
-        var branch = branchTask.Result.ExitCode == 0 ? branchTask.Result.StdOut : "unborn";
-        var sha = shaTask.Result.ExitCode == 0 ? shaTask.Result.StdOut : "";
-        var dirtyLines = statusTask.Result.ExitCode == 0 && !string.IsNullOrWhiteSpace(statusTask.Result.StdOut)
-            ? statusTask.Result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length
-            : 0;
-        var remote = remoteTask.Result.ExitCode == 0 ? remoteTask.Result.StdOut : "";
-        var userName = nameTask.Result.ExitCode == 0 ? nameTask.Result.StdOut : "";
-        var userEmail = emailTask.Result.ExitCode == 0 ? emailTask.Result.StdOut : "";
+        string branch = "unborn", sha = "";
+        int ahead = 0, behind = 0;
+        var changedFiles = new List<string>();
+
+        if (statusTask.Result.ExitCode == 0 && !string.IsNullOrWhiteSpace(statusTask.Result.StdOut))
+        {
+            foreach (var raw in statusTask.Result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = raw.TrimEnd('\r');
+                if (line.StartsWith("# branch.oid ", StringComparison.Ordinal))
+                {
+                    var oid = line["# branch.oid ".Length..].Trim();
+                    sha = oid == "(initial)" ? "" : (oid.Length > 7 ? oid[..7] : oid);
+                }
+                else if (line.StartsWith("# branch.head ", StringComparison.Ordinal))
+                {
+                    branch = line["# branch.head ".Length..].Trim();
+                }
+                else if (line.StartsWith("# branch.ab ", StringComparison.Ordinal))
+                {
+                    var ab = line["# branch.ab ".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (ab.Length >= 2)
+                    {
+                        int.TryParse(ab[0].TrimStart('+'), out ahead);
+                        int.TryParse(ab[1].TrimStart('-'), out behind);
+                    }
+                }
+                else if (!line.StartsWith("#", StringComparison.Ordinal))
+                {
+                    // Format nicely as short status + path
+                    if (line.StartsWith("? ", StringComparison.Ordinal))
+                        changedFiles.Add("?? " + line[2..]);
+                    else if (line.StartsWith("1 ", StringComparison.Ordinal) || line.StartsWith("2 ", StringComparison.Ordinal))
+                    {
+                        var parts = line.Split(' ');
+                        var xy = parts.Length > 1 ? parts[1].Replace(".", " ") : "M ";
+                        var pathPart = parts.Length > 8 ? string.Join(" ", parts.Skip(8)) : line;
+                        changedFiles.Add($"{xy} {pathPart}");
+                    }
+                    else
+                    {
+                        changedFiles.Add(line);
+                    }
+                }
+            }
+        }
+
+        string remote = "", userName = "", userEmail = "";
+        if (!string.IsNullOrWhiteSpace(configTask.Result.StdOut))
+        {
+            foreach (var raw in configTask.Result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = raw.TrimEnd('\r');
+                var sp = line.IndexOf(' ');
+                if (sp <= 0) continue;
+                var key = line[..sp].Trim().ToLowerInvariant();
+                var val = line[(sp + 1)..].Trim();
+                if (key == "user.name") userName = val;
+                else if (key == "user.email") userEmail = val;
+                else if (key == "remote.origin.url") remote = val;
+            }
+        }
 
         string lastDate = "", lastMsg = "";
         if (logTask.Result.ExitCode == 0 && logTask.Result.StdOut.Contains('|'))
@@ -40,24 +93,13 @@ public sealed class GitInspector
             lastMsg = logTask.Result.StdOut[(idx + 1)..];
         }
 
-        int ahead = 0, behind = 0;
-        if (aheadBehindTask.Result.ExitCode == 0)
-        {
-            var parts = aheadBehindTask.Result.StdOut.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 2)
-            {
-                int.TryParse(parts[0], out ahead);
-                int.TryParse(parts[1], out behind);
-            }
-        }
-
         var (idStatus, warning) = EvaluateIdentity(remote, userName, userEmail);
 
         return new GitRepoStatus(
             IsGitRepo: true,
             Branch: branch,
             ShortSha: sha,
-            DirtyCount: dirtyLines,
+            DirtyCount: changedFiles.Count,
             Ahead: ahead,
             Behind: behind,
             RemoteUrl: remote,
@@ -66,7 +108,8 @@ public sealed class GitInspector
             LastCommitDate: lastDate,
             LastCommitMessage: lastMsg,
             IdentityStatus: idStatus,
-            IdentityWarning: warning
+            IdentityWarning: warning,
+            ChangedFiles: changedFiles.Take(15).ToList()
         );
     }
 

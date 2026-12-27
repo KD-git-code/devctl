@@ -14,18 +14,31 @@ public sealed class WorkspaceScanner
     private readonly GitInspector _git;
     private readonly AntigravityReader _agReader;
     private readonly MlBridgeReader _mlReader;
+    private readonly DevCtlStateStore _stateStore;
 
-    public WorkspaceScanner(DevCtlConfig config)
+    public WorkspaceScanner(DevCtlConfig config, DevCtlStateStore? stateStore = null)
     {
         _config = config;
         _git = new GitInspector();
         _agReader = new AntigravityReader(config.AntigravityDataDir, config.AntigravityConfigDir);
         _mlReader = new MlBridgeReader(config.MlBridgeDbPath);
+        _stateStore = stateStore ?? new DevCtlStateStore();
     }
 
     public async Task<(IReadOnlyList<ProjectInfo> Projects, IReadOnlyList<AntigravityConversation> AllConversations)> ScanAsync(
         CancellationToken ct = default)
     {
+        var (projects, convs, _) = await ScanFullAsync(ct).ConfigureAwait(false);
+        return (projects, convs);
+    }
+
+    public async Task<(IReadOnlyList<ProjectInfo> Projects, IReadOnlyList<AntigravityConversation> AllConversations, IReadOnlyList<MlBridgeRunInfo> AllMlRuns)> ScanFullAsync(
+        CancellationToken ct = default)
+    {
+        var userState = _stateStore.Load();
+        var pinnedSet = new HashSet<string>(userState.PinnedProjects, StringComparer.OrdinalIgnoreCase);
+        var archivedSet = new HashSet<string>(userState.ArchivedProjects, StringComparer.OrdinalIgnoreCase);
+
         var candidatePaths = DiscoverProjectDirectories(_config.DevRoot, maxDepth: 4);
         var agProjectMap = _agReader.ReadProjectPathMap();
         var allConvs = _agReader.ReadAllConversations(topLevelOnly: true);
@@ -55,6 +68,9 @@ public sealed class WorkspaceScanner
                 var latestRun = mlRuns.FirstOrDefault(r =>
                     r.Project.Equals(name, StringComparison.OrdinalIgnoreCase));
 
+                userState.ProjectNotes.TryGetValue(name, out var note);
+                DateTime? lastOpened = userState.RecentOpenedUtc.TryGetValue(name, out var dt) ? dt : null;
+
                 return new ProjectInfo(
                     Name: name,
                     FullPath: normPath,
@@ -64,7 +80,11 @@ public sealed class WorkspaceScanner
                     Governance: gov,
                     Conversations: matchedConvs,
                     LatestMlRun: latestRun,
-                    AntigravityProjectId: agProjId
+                    AntigravityProjectId: agProjId,
+                    IsPinned: pinnedSet.Contains(name),
+                    IsArchived: archivedSet.Contains(name),
+                    Note: note ?? "",
+                    LastOpenedUtc: lastOpened
                 );
             }
             finally
@@ -74,12 +94,15 @@ public sealed class WorkspaceScanner
         });
 
         var projects = (await Task.WhenAll(tasks).ConfigureAwait(false))
-            .OrderByDescending(p => p.ConversationCount > 0 || p.Git.DirtyCount > 0)
+            .OrderBy(p => p.IsArchived)
+            .ThenByDescending(p => p.IsPinned)
+            .ThenByDescending(p => p.LastOpenedUtc ?? DateTime.MinValue)
+            .ThenByDescending(p => p.ConversationCount > 0 || p.Git.DirtyCount > 0)
             .ThenBy(p => p.Category, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return (projects, allConvs);
+        return (projects, allConvs, mlRuns);
     }
 
     public static List<string> DiscoverProjectDirectories(string devRoot, int maxDepth = 4)
