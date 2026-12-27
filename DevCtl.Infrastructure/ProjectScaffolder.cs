@@ -1,0 +1,109 @@
+namespace DevCtl.Infrastructure;
+
+public sealed class ProjectScaffolder
+{
+    public static string ResolveTargetDirectory(string devRoot, string name, string stack, string scope)
+    {
+        if (scope.Equals("academic", StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(devRoot, "academic", name);
+
+        return stack.ToLowerInvariant() switch
+        {
+            "python-ml" or "ml" or "python" => Path.Combine(devRoot, "python", "genai", name),
+            "web" or "node" or "next" => Path.Combine(devRoot, "web", name),
+            "dotnet" or "systems" or "tool" => Path.Combine(devRoot, "systems", name),
+            _ => Path.Combine(devRoot, "systems", name)
+        };
+    }
+
+    public async Task<(bool Ok, string TargetPath, string Message)> CreateProjectAsync(
+        string devRoot,
+        string name,
+        string stack,
+        string scope,
+        CancellationToken ct = default)
+    {
+        var target = ResolveTargetDirectory(devRoot, name, stack, scope);
+        if (Directory.Exists(target))
+            return (false, target, $"Directory already exists: {target}");
+
+        Directory.CreateDirectory(target);
+
+        var isPython = stack.ToLowerInvariant() is "python-ml" or "ml" or "python";
+        var isDotNet = stack.ToLowerInvariant() is "dotnet" or "systems";
+
+        // .gitignore
+        var gitignore = isPython
+            ? "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n.ruff_cache/\nmodels/\n*.pt\n*.ckpt\n*.parquet\n.env\n"
+            : isDotNet
+                ? "bin/\nobj/\ndist/\npublish/\n.vs/\n*.user\nTestResults/\n"
+                : "node_modules/\n.next/\ndist/\n.vercel/\n.env*\n";
+        await File.WriteAllTextAsync(Path.Combine(target, ".gitignore"), gitignore, ct).ConfigureAwait(false);
+
+        // AGENTS.md
+        var agentsMd = $"""
+            # {name} — Agent Instructions
+
+            - **Stack:** {stack} · **Scope:** {scope}
+            - **Canonical Location:** `{target}`
+            - **Git Identity:** {(scope.Equals("academic", StringComparison.OrdinalIgnoreCase) ? "Academic (`24f2009374@ds.study.iitm.ac.in`, automatic via `includeIf`)" : "Personal (`KD-git-code`, verify via `gsw status`)")}
+            - **Verification:** {(isPython ? "`ruff check .` + `uv run pytest` (shared venv at `C:\\Users\\Hp\\dev\\.venv`)" : isDotNet ? "`dotnet build` + `dotnet test`" : "`npm run lint` + `npm run build`")}
+            """;
+        await File.WriteAllTextAsync(Path.Combine(target, "AGENTS.md"), agentsMd + "\n", ct).ConfigureAwait(false);
+
+        // .pre-commit-config.yaml
+        var preCommit = isPython
+            ? """
+              repos:
+                - repo: builtin
+                  hooks:
+                    - id: trailing-whitespace
+                    - id: end-of-file-fixer
+                    - id: check-yaml
+                    - id: check-merge-conflict
+                    - id: detect-private-key
+                    - id: check-added-large-files
+                      args: ["--maxkb=5120"]
+                - repo: local
+                  hooks:
+                    - id: ruff-check
+                      name: ruff check
+                      entry: ruff check --fix
+                      language: system
+                      types: [python]
+                    - id: ruff-format
+                      name: ruff format
+                      entry: ruff format --check
+                      language: system
+                      types: [python]
+              """
+            : """
+              repos:
+                - repo: builtin
+                  hooks:
+                    - id: trailing-whitespace
+                    - id: end-of-file-fixer
+                    - id: check-yaml
+                    - id: check-merge-conflict
+                    - id: detect-private-key
+                    - id: check-added-large-files
+                      args: ["--maxkb=5120"]
+              """;
+        await File.WriteAllTextAsync(Path.Combine(target, ".pre-commit-config.yaml"), preCommit + "\n", ct).ConfigureAwait(false);
+
+        await File.WriteAllTextAsync(Path.Combine(target, "README.md"), $"# {name}\n", ct).ConfigureAwait(false);
+
+        if (isPython)
+        {
+            Directory.CreateDirectory(Path.Combine(target, "src"));
+            Directory.CreateDirectory(Path.Combine(target, "tests"));
+        }
+
+        await ProcessHelper.RunAsync("git", "init -b main", target, 5000, ct).ConfigureAwait(false);
+        var prek = ProcessHelper.FindOnPath("prek");
+        if (prek is not null)
+            await ProcessHelper.RunAsync(prek, "install", target, 5000, ct).ConfigureAwait(false);
+
+        return (true, target, $"Scaffolded clean {stack} repo at {target}");
+    }
+}
