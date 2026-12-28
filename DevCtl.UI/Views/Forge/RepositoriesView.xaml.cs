@@ -40,6 +40,7 @@ public partial class RepositoriesView : UserControl
             "ARCHIVED" => query.Where(p => p.IsArchived),
             "PINNED" => query.Where(p => !p.IsArchived && p.IsPinned),
             "SYSTEMS_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Systems", StringComparison.OrdinalIgnoreCase)),
+            "ACADEMIC_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Academic", StringComparison.OrdinalIgnoreCase)),
             "DIRTY" => query.Where(p => !p.IsArchived && p.Git.DirtyCount > 0),
             "TRUSTED" => query.Where(p => !p.IsArchived && p.TrustState == ProjectTrustState.Trusted),
             "ALL" => query.Where(p => !p.IsArchived),
@@ -101,6 +102,9 @@ public partial class RepositoriesView : UserControl
         if (sender is Button { Tag: ProjectRowVm vm })
             _state.RequestOpenProject(vm.Model);
     }
+
+    private void BtnCloneRepo_Click(object sender, RoutedEventArgs e)
+        => _state.RequestOpenCloneWizard(_filter == "ACADEMIC_CAT" ? "academic" : null);
 
     private void GridRepos_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {

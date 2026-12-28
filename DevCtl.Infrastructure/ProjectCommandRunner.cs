@@ -52,6 +52,7 @@ public static class ProjectCommandRunner
                 ProjectStack.WebNode => ResolveNpmAction("project.lint", new[] { "run", "lint" }, CommandRiskLevel.ReadOnly, "npm run lint"),
                 _ => new("project.lint", "", Array.Empty<string>(), CommandRiskLevel.ReadOnly, false, "", $"No default linter detected for stack '{p.StackLabel}'.")
             },
+            "ruff-fix" => ResolveRuffFixAction(p),
             "prek" => p.Governance.HasPreCommit
                 ? new("project.prek", "prek", new[] { "run", "--all-files" },
                     CommandRiskLevel.Mutating, ExecutesProjectCode: true, "prek run --all-files")
@@ -64,8 +65,21 @@ public static class ProjectCommandRunner
                 ? new("git.status", "git", new[] { "status", "-sb" },
                     CommandRiskLevel.ReadOnly, ExecutesProjectCode: false, "git status -sb")
                 : new("git.status", "", Array.Empty<string>(), CommandRiskLevel.ReadOnly, false, "", "Not a Git repository."),
-            _ => new("project.unknown", "", Array.Empty<string>(), CommandRiskLevel.ReadOnly, false, "", $"Unknown action '{action}'. Supported: test, lint, prek, fetch, status.")
+            _ => new("project.unknown", "", Array.Empty<string>(), CommandRiskLevel.ReadOnly, false, "", $"Unknown action '{action}'. Supported: test, lint, ruff-fix, prek, fetch, status.")
         };
+    }
+
+    /// <summary>
+    /// Strictly applies SAFE Ruff fixes only (`ruff check . --fix`, NEVER `--unsafe-fixes`).
+    /// Ruff parses Python ASTs statically without executing project code.
+    /// </summary>
+    private static ProjectActionSpec ResolveRuffFixAction(ProjectInfo p)
+    {
+        if (ProcessRunner.FindOnPath("ruff") is null)
+            return new("project.ruff-fix", "", Array.Empty<string>(), CommandRiskLevel.Mutating, false, "", "Ruff CLI not found on PATH.");
+
+        return new("project.ruff-fix", "ruff", new[] { "check", ".", "--fix" },
+            CommandRiskLevel.Mutating, ExecutesProjectCode: false, "ruff check . --fix");
     }
 
     public static async Task<ProjectCommandResult> RunActionAsync(

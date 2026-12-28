@@ -5,6 +5,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -47,6 +48,8 @@
 
                 <!-- Right: Remote Operations -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnLinkRemoteToggle" Content="+ Link .git" Visibility="Collapsed" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="11" Click="BtnLinkRemoteToggle_Click" Margin="0,0,5,0" ToolTip="Attach remote origin .git URL to this local repository"/>
+                    <Button Content="Clone ↓" Style="{StaticResource BtnSecondary}" Padding="9,4" FontSize="11" Click="BtnCloneRepo_Click" Margin="0,0,5,0" ToolTip="Clone a remote .git repository into canonical dev\"/>
                     <Button Content="Fetch" Style="{StaticResource BtnGhost}" Padding="9,4" FontSize="11" Click="BtnFetch_Click" Margin="0,0,5,0"/>
                     <Button Content="Pull" Style="{StaticResource BtnSubtle}" Padding="9,4" FontSize="11" Click="BtnPull_Click" Margin="0,0,5,0"/>
                     <Button Content="Push ↑" Style="{StaticResource BtnPrimary}" Padding="11,4" FontSize="11" Click="BtnPush_Click" Margin="0,0,5,0"/>
@@ -55,8 +58,24 @@
             </Grid>
         </Border>
 
+        <!-- INLINE LINK-REMOTE BAR (Shown when repo has no origin remote and user clicks "+ Link .git") -->
+        <Border x:Name="PanelLinkRemote" Grid.Row="1" Visibility="Collapsed"
+                Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="12,9" Margin="0,0,0,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <Button Content="Link &amp; Fetch" Style="{StaticResource BtnMeridian}" Padding="10,4" FontSize="11" Click="BtnLinkRemoteSubmit_Click" Margin="0,0,5,0"/>
+                    <Button Content="✕" Style="{StaticResource BtnGhost}" Padding="7,4" FontSize="11" Click="BtnLinkRemoteClose_Click"/>
+                </StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="ORIGIN .GIT URL" Style="{StaticResource Text.Section}" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBox x:Name="TxtLinkRemoteUrl" Tag="https://github.com/owner/SE-SEP2026.git or git@github.com:owner/repo.git"
+                             FontFamily="{StaticResource Font.Mono}" FontSize="11.5" Padding="8,4" KeyDown="TxtLinkRemoteUrl_KeyDown"/>
+                </DockPanel>
+            </DockPanel>
+        </Border>
+
         <!-- ==================== MAIN TWO-PANE GIT WORKBENCH ==================== -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.05*"/>
                 <ColumnDefinition Width="12"/>

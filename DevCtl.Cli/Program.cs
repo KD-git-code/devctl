@@ -39,6 +39,7 @@ return cmd switch
     "ignore" or "archive" => await RunToggleStateAsync(config, stateStore, db, args.Skip(1).ToArray(), isPin: false, value: true),
     "unignore" or "unarchive" => await RunToggleStateAsync(config, stateStore, db, args.Skip(1).ToArray(), isPin: false, value: false),
     "new" => await RunNewAsync(config, db, args.Skip(1).ToArray()),
+    "clone" => await RunCloneAsync(config, db, args.Skip(1).ToArray()),
     _ => PrintUnknown(cmd)
 };
 
@@ -51,7 +52,7 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.7.0");
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.7.2");
 
     var rows = new List<string[]>
     {
@@ -60,13 +61,14 @@ static int PrintHelp()
         new[] { ConsoleUi.Accent("devctl doctor"), "Run Meridian telemetry, PATH, Python, Vault & Git checks" },
         new[] { ConsoleUi.Accent("devctl commands [search]"), "List or search Universal Command Registry descriptors" },
         new[] { ConsoleUi.Accent("devctl sync"), "Morning Sync: fetch all active Git repos via Operations Engine" },
+        new[] { ConsoleUi.Accent("devctl clone <url> [--scope personal|academic] [--stack S] [--name N] [--branch B]"), "Securely clone HTTPS/SSH .git repo into canonical dev\\ (Untrusted)" },
         new[] { ConsoleUi.Accent("devctl roadmap <project>"), "Inspect ProjectStage.md implementation roadmap & progress" },
         new[] { ConsoleUi.Accent("devctl tasks <project> [add \"<text>\" [--group G]]"), "View or add lightweight project tasks (devctl.db)" },
         new[] { ConsoleUi.Accent("devctl convs [project] [--limit N]"), "Browse Antigravity conversations (all or per project)" },
         new[] { ConsoleUi.Accent("devctl runs [project] [--limit N]"), "Inspect recent mlbridge Kaggle & local experiment runs" },
         new[] { ConsoleUi.Accent("devctl audit [--limit N] [--search Q]"), "Inspect redacted SQLite operational audit history" },
         new[] { ConsoleUi.Accent("devctl open <project> [--ide agy|code|wt|bash|lazygit|explorer|github]"), "Fuzzy-match a project and open it securely" },
-        new[] { ConsoleUi.Accent("devctl run <project> <test|lint|prek|fetch|status>"), "Run audited verification command inside a trusted repo" },
+        new[] { ConsoleUi.Accent("devctl run <project> <test|lint|ruff-fix|prek|fetch|status>"), "Run audited verification or safe Ruff auto-fix command" },
         new[] { ConsoleUi.Accent("devctl trust|untrust <project>"), "Grant or revoke project execution trust boundary" },
         new[] { ConsoleUi.Accent("devctl pin|unpin <project>"), "Star or unstar a favorite project" },
         new[] { ConsoleUi.Accent("devctl ignore|unignore <project>"), "Archive or restore a retired project" },
@@ -617,7 +619,7 @@ static async Task<int> RunActionAsync(DevCtlConfig cfg, DevCtlStateStore store, 
 {
     if (rest.Length < 2)
     {
-        Console.WriteLine($"  Usage: {ConsoleUi.Accent("devctl run <project> <test|lint|prek|fetch|status>")}");
+        Console.WriteLine($"  Usage: {ConsoleUi.Accent("devctl run <project> <test|lint|ruff-fix|prek|fetch|status>")}");
         return 1;
     }
 
@@ -647,6 +649,12 @@ static async Task<int> RunActionAsync(DevCtlConfig cfg, DevCtlStateStore store, 
     Console.WriteLine(res.Ok
         ? $"  {ConsoleUi.Green("✓ Passed")} {ConsoleUi.Muted($"in {res.DurationSec:F2}s (logged to audit_log)")}\n"
         : $"  {ConsoleUi.Red("✕ Failed")} {ConsoleUi.Muted($"in {res.DurationSec:F2}s (logged to audit_log)")}\n");
+    if (!res.Ok && !action.Equals("ruff-fix", StringComparison.OrdinalIgnoreCase))
+    {
+        var ruff = RuffDiagnosticsHelper.Analyze(res.Output);
+        if (ruff.CanSafeAutoFix)
+            Console.WriteLine($"  {ConsoleUi.Yellow("⚡ Tip:")} Ruff can safely auto-fix {ruff.SafeFixableCount} issue(s) -> run: {ConsoleUi.Accent($"devctl run \"{match.Name}\" ruff-fix")}\n");
+    }
     return res.Ok ? 0 : 1;
 }
 
@@ -718,6 +726,59 @@ static async Task<int> RunNewAsync(DevCtlConfig cfg, DevCtlDb db, string[] rest)
     var scaffolder = new ProjectScaffolder();
     var (ok, _, msg) = await scaffolder.CreateProjectAsync(cfg.DevRoot, name, stack, scope, auditDb: db);
     Console.WriteLine(ok ? $"  {ConsoleUi.Green("✓")} {msg}" : $"  {ConsoleUi.Red("✕")} {msg}");
+    return ok ? 0 : 1;
+}
+
+static async Task<int> RunCloneAsync(DevCtlConfig cfg, DevCtlDb db, string[] rest)
+{
+    string? url = null;
+    string? scope = null;
+    string stack = "dotnet";
+    string? name = null;
+    string? branch = null;
+
+    for (int i = 0; i < rest.Length; i++)
+    {
+        if (rest[i] is "--scope" && i + 1 < rest.Length) scope = rest[++i];
+        else if (rest[i] is "--stack" or "-s" && i + 1 < rest.Length) stack = rest[++i];
+        else if (rest[i] is "--name" or "-n" && i + 1 < rest.Length) name = rest[++i];
+        else if (rest[i] is "--branch" or "-b" && i + 1 < rest.Length) branch = rest[++i];
+        else if (!rest[i].StartsWith('-')) url = rest[i];
+    }
+
+    if (string.IsNullOrWhiteSpace(url))
+    {
+        Console.WriteLine($"  Usage: {ConsoleUi.Accent("devctl clone <https-or-ssh-git-url> [--scope personal|academic] [--stack python-ml|dotnet|web] [--name <dir>] [--branch <br>]")}");
+        return 1;
+    }
+
+    var effectiveScope = string.IsNullOrWhiteSpace(scope) ? GitActionService.InferScopeFromUrl(url) : scope;
+    ConsoleUi.Banner("Clone Remote Repository", $"scope={effectiveScope} · Untrusted by default");
+    var actions = new GitActionService();
+    var (ok, targetPath, msg, _) = await actions.CloneAsync(
+        cfg.DevRoot,
+        url,
+        effectiveScope,
+        stack,
+        customFolderName: name,
+        branch: branch,
+        db: db,
+        onLine: line => Console.WriteLine("  " + line));
+
+    db.LogAudit(
+        commandId: "git.clone",
+        category: "Git",
+        target: name ?? GitActionService.ExtractRepoNameFromUrl(url) ?? "clone",
+        risk: CommandRiskLevel.Mutating,
+        argsRaw: $"url={url} scope={effectiveScope}",
+        outcome: ok ? "Success" : "Failed",
+        exitCode: ok ? 0 : 1,
+        durationSec: 0,
+        summaryRaw: msg);
+
+    Console.WriteLine(ok
+        ? $"\n  {ConsoleUi.Green("✓")} {msg}\n  {ConsoleUi.Muted("Path: " + targetPath)}\n"
+        : $"\n  {ConsoleUi.Red("✕")} {msg}\n");
     return ok ? 0 : 1;
 }
 

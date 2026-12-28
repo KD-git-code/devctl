@@ -99,6 +99,28 @@
                     </Border>
                 </Grid>
 
+                <!-- REACTIVE RUFF SAFE AUTO-FIX BANNER (Appears automatically when pre-push lint detects safe-fixable Ruff issues) -->
+                <Border x:Name="BannerRuffFix" Visibility="Collapsed" Style="{StaticResource Panel}"
+                        Background="{StaticResource Semantic.WarningSoft}" BorderBrush="{StaticResource Semantic.Warning}"
+                        Padding="12,10" Margin="0,0,0,12">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <Button x:Name="BtnRuffAutoFix" Content="⚡ Auto-Fix Safe (ruff --fix)" Style="{StaticResource BtnPrimary}"
+                                    Padding="11,5" FontSize="11" Click="BtnRuffAutoFix_Click" Margin="0,0,6,0"
+                                    ToolTip="Runs `ruff check . --fix` (safe fixes only — never --unsafe-fixes)"/>
+                            <Button Content="Re-run Dry Run" Style="{StaticResource BtnSecondary}" Padding="10,5" FontSize="11"
+                                    Click="BtnDryRun_Click" Margin="0,0,6,0"/>
+                            <Button Content="✕" Style="{StaticResource BtnGhost}" Padding="7,4" FontSize="11" Click="BtnDismissRuffBanner_Click"/>
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtRuffBannerTitle" Text="Ruff detected safe auto-fixable lint issues"
+                                       FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                            <TextBlock x:Name="TxtRuffBannerDetail" Text="Runs safe AST fixes only (never --unsafe-fixes)."
+                                       Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
                 <!-- Bottom Split: Included Local Assets | Project Runs History -->
                 <Grid>
                     <Grid.ColumnDefinitions>

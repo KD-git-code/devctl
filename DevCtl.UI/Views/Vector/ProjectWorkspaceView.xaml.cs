@@ -243,6 +243,7 @@ public partial class ProjectWorkspaceView : UserControl
         {
             "test" => "project.test",
             "lint" => "project.lint",
+            "ruff-fix" => "project.ruff-fix",
             "prek" => "project.prek",
             "fetch" => "git.fetch",
             "status" => "git.status",
@@ -284,6 +285,19 @@ public partial class ProjectWorkspaceView : UserControl
         TxtRunStatus.Foreground = result.Cancelled ? UiRes.Brush("Semantic.Warning") : result.Ok ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Semantic.Danger");
         if (string.IsNullOrWhiteSpace(TxtRunOutput.Text))
             TxtRunOutput.Text = string.IsNullOrWhiteSpace(result.Output) ? result.Summary : result.Output;
+
+        // Reveal reactive safe `ruff --fix` button whenever lint/prek/test output contains safe-fixable Ruff issues
+        var fullOut = string.IsNullOrWhiteSpace(result.Output) ? TxtRunOutput.Text : result.Output;
+        var ruffSummary = RuffDiagnosticsHelper.Analyze(fullOut);
+        if (!result.Ok && !result.Cancelled && !cmdId.Equals("project.ruff-fix", StringComparison.OrdinalIgnoreCase) && ruffSummary.CanSafeAutoFix)
+        {
+            BtnRuffFixReaction.Content = $"⚡ Fix Safe Ruff ({ruffSummary.SafeFixableCount})";
+            BtnRuffFixReaction.Visibility = Visibility.Visible;
+        }
+        else if (cmdId.Equals("project.ruff-fix", StringComparison.OrdinalIgnoreCase) || result.Ok)
+        {
+            BtnRuffFixReaction.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void BtnCancelRun_Click(object sender, RoutedEventArgs e)

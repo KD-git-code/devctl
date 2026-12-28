@@ -199,7 +199,7 @@ public sealed class OperationExecutor
         var decision = TrustPolicy.Evaluate(cmd.Risk, cmd.ExecutesProjectCode, trustState);
         var previewRaw = cmd.PreviewCommandLine?.Invoke(ctx) ?? FormatDefaultPreview(cmd, ctx);
         var previewSafe = SecretRedactor.Redact(previewRaw);
-        var target = project?.Name ?? ctx.GetParam("project", "Workstation");
+        var target = project?.Name ?? ctx.GetParam("project", ctx.GetParam("name", "Workstation"));
 
         if (decision == GuardrailDecision.Deny)
         {

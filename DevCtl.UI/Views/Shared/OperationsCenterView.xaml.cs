@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using DevCtl.Core.Models;
+using DevCtl.Core.Security;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
@@ -12,6 +13,7 @@ public partial class OperationsCenterView : UserControl
     private readonly WorkstationState _state;
     private string _filter = "All";
     private string? _selectedOpId;
+    private ProjectInfo? _ruffReactionProject;
 
     public OperationsCenterView(WorkstationState state)
     {
@@ -81,6 +83,8 @@ public partial class OperationsCenterView : UserControl
             TxtSelectedCmd.Text = "$ —";
             TxtOutput.Text = "";
             BtnCancelSelected.Visibility = Visibility.Collapsed;
+            BtnRuffFixOp.Visibility = Visibility.Collapsed;
+            _ruffReactionProject = null;
         }
     }
 
@@ -93,6 +97,23 @@ public partial class OperationsCenterView : UserControl
             ? string.Join("\n", op.OutputLines)
             : (string.IsNullOrWhiteSpace(op.Summary) ? "(awaiting output…)" : op.Summary);
         BtnCancelSelected.Visibility = op.IsActive ? Visibility.Visible : Visibility.Collapsed;
+
+        // Reactive safe `ruff --fix` button whenever a failed op contains safe-fixable Ruff output
+        _ruffReactionProject = null;
+        if (!op.IsActive && op.State == OperationState.Failed && !op.CommandId.Equals("project.ruff-fix", StringComparison.OrdinalIgnoreCase))
+        {
+            var ruff = RuffDiagnosticsHelper.AnalyzeLines(op.OutputLines);
+            if (ruff.CanSafeAutoFix)
+            {
+                var proj = _state.Projects.FirstOrDefault(p => p.Name.Equals(op.Target, StringComparison.OrdinalIgnoreCase));
+                if (proj is not null)
+                {
+                    _ruffReactionProject = proj;
+                    BtnRuffFixOp.Content = $"⚡ Fix Safe Ruff ({ruff.SafeFixableCount})";
+                }
+            }
+        }
+        BtnRuffFixOp.Visibility = _ruffReactionProject is not null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void LstOps_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -128,6 +149,17 @@ public partial class OperationsCenterView : UserControl
     {
         if (_selectedOpId is not null)
             _state.Operations.Cancel(_selectedOpId);
+    }
+
+    private async void BtnRuffFixOp_Click(object sender, RoutedEventArgs e)
+    {
+        if (_ruffReactionProject is null) return;
+        var (op, _) = await _state.ExecuteCommandAsync("project.ruff-fix", targetProject: _ruffReactionProject, revealDrawerOnTracked: false);
+        if (op is not null)
+        {
+            _selectedOpId = op.Id;
+            Render();
+        }
     }
 
     private async void BtnMorningSync_Click(object sender, RoutedEventArgs e)

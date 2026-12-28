@@ -198,6 +198,7 @@
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnDrawerRuffFix" Content="⚡ Fix Safe Ruff" Style="{StaticResource BtnPrimary}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerRuffFix_Click" Margin="0,0,6,0" ToolTip="Run safe-only `ruff check . --fix` on this repository"/>
                         <Button x:Name="BtnDrawerCancel" Content="Stop Job" Style="{StaticResource BtnDanger}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerCancel_Click" Margin="0,0,6,0"/>
                         <Button Content="Operations Center →" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5" Click="NavOperations_Click" Margin="0,0,6,0"/>
                         <Button Content="✕" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Click="BtnCloseDrawer_Click" ToolTip="Collapse drawer (Ctrl+J)"/>

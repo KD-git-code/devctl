@@ -21,7 +21,8 @@ public sealed record CommandHostHooks(
     Action<ProjectInfo> TogglePin,
     Action<ProjectInfo> ToggleArchive,
     Func<int> CancelAllOperations,
-    Func<int> ClearCompletedOperations
+    Func<int> ClearCompletedOperations,
+    Action? OpenCloneRepoWizard = null
 );
 
 /// <summary>
@@ -86,6 +87,26 @@ public static class BuiltInCommands
             {
                 host.OpenNewProjectWizard();
                 return Task.FromResult(new CommandExecutionResult(true, "Opened New Project Wizard"));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.clone-wizard",
+            DisplayName: "Clone Git Repository (Wizard)",
+            Description: "Paste a .git HTTPS or SSH URL to clone into canonical dev\\ (personal or academic)",
+            Category: "Git",
+            Aliases: new[] { "clone", "git clone", "clone repo", "pull online repo" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                if (host.OpenCloneRepoWizard is null)
+                    return Task.FromResult(new CommandExecutionResult(false, "Clone wizard is only available in UI mode. Use `devctl clone <url>` in CLI."));
+                host.OpenCloneRepoWizard();
+                return Task.FromResult(new CommandExecutionResult(true, "Opened Clone Repository Wizard"));
             }));
 
         registry.Register(new DevCommandDescriptor(
@@ -228,6 +249,51 @@ public static class BuiltInCommands
         // ==================== VECTOR PROJECT COMMANDS ====================
         RegisterProjectRunnerCmd(registry, "project.test", "Run Project Tests", "Execute repository test suite (dotnet test / uv run pytest / npm build)", "Project", new[] { "test", "pytest", "dotnet test", "run tests" }, "test", CommandRiskLevel.ReadOnly, executesCode: true);
         RegisterProjectRunnerCmd(registry, "project.lint", "Run Linter / Build Check", "Execute stack linter or build check (ruff / dotnet build / npm lint)", "Project", new[] { "lint", "ruff", "build", "check" }, "lint", CommandRiskLevel.Mutating, executesCode: true);
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.ruff-fix",
+            DisplayName: "Ruff Auto-Fix (Safe Fixes Only)",
+            Description: "Run `ruff check . --fix` to cleanly repair safe Python lint issues (never --unsafe-fixes)",
+            Category: "Project",
+            Aliases: new[] { "ruff fix", "ruff --fix", "auto fix", "fix lint" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "ruff check . --fix (safe fixes only)",
+            Handler: async (ctx, ct) =>
+            {
+                var proj = ctx.ActiveProject!;
+                var res = await ProjectCommandRunner.RunActionAsync(
+                    proj,
+                    "ruff-fix",
+                    auditDb: null,
+                    onOutputLine: line => ctx.EmitLine?.Invoke(line),
+                    ct: ct).ConfigureAwait(false);
+
+                var (fixedCount, remainingCount) = RuffDiagnosticsHelper.ParseFixOutcome(res.Output);
+                if (res.Ok)
+                {
+                    var okMsg = fixedCount > 0
+                        ? $"Ruff applied {fixedCount} safe fix(es) — lint clean!"
+                        : "Ruff check clean — no safe fixes needed.";
+                    return new CommandExecutionResult(true, okMsg, res.Output, ExitCode: 0, DurationSec: res.DurationSec, RequestGitRefresh: true);
+                }
+
+                if (fixedCount > 0)
+                {
+                    var partialMsg = remainingCount > 0
+                        ? $"Applied {fixedCount} safe Ruff fix(es) ({remainingCount} manual/unsafe issue(s) remain)"
+                        : $"Applied {fixedCount} safe Ruff fix(es) (manual issues remain)";
+                    return new CommandExecutionResult(true, partialMsg, res.Output, ExitCode: res.ExitCode, DurationSec: res.DurationSec, RequestGitRefresh: true);
+                }
+
+                var firstLine = res.Output.Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "Ruff --fix exited with remaining errors";
+                if (firstLine.Length > 140) firstLine = firstLine[..140] + "…";
+                return new CommandExecutionResult(false, firstLine, res.Output, ExitCode: res.ExitCode, DurationSec: res.DurationSec, Cancelled: res.Cancelled, RequestGitRefresh: true);
+            }));
         RegisterProjectRunnerCmd(registry, "project.prek", "Run Pre-Commit Hooks (prek)", "Run `prek run --all-files` in the active repository", "Project", new[] { "prek", "hooks", "pre-commit" }, "prek", CommandRiskLevel.Mutating, executesCode: true);
         RegisterProjectRunnerCmd(registry, "git.fetch", "Git Fetch (--all --prune)", "Fetch remote tracking branches and prune stale refs", "Git", new[] { "fetch", "git fetch", "remote sync" }, "fetch", CommandRiskLevel.Mutating, executesCode: false);
         RegisterProjectRunnerCmd(registry, "git.status", "Git Status (-sb)", "Inspect short branch and working-tree status", "Git", new[] { "status", "git status" }, "status", CommandRiskLevel.ReadOnly, executesCode: false);
@@ -259,6 +325,80 @@ public static class BuiltInCommands
             }));
 
         var gitActions = new GitActionService();
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.clone",
+            DisplayName: "Clone Repository from .git URL",
+            Description: "Securely clone an HTTPS/SSH repository into C:\\Users\\Hp\\dev (Untrusted by default + GCM aligned)",
+            Category: "Git",
+            Aliases: new[] { "clone url", "git clone url" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("url", "Repository .git URL", "https://github.com/owner/repo.git", Required: true)
+            },
+            PreviewCommandLine: ctx =>
+            {
+                var url = ctx.GetParam("url");
+                var scope = ctx.GetParam("scope", GitActionService.InferScopeFromUrl(url));
+                var stack = ctx.GetParam("stack", "systems");
+                var name = ctx.GetParam("name", GitActionService.ExtractRepoNameFromUrl(url) ?? "<repo>");
+                var dest = ProjectScaffolder.ResolveTargetDirectory(config.DevRoot, name, stack, scope);
+                return $"git clone --progress -- {url} \"{dest}\"";
+            },
+            Handler: async (ctx, ct) =>
+            {
+                var url = ctx.GetParam("url");
+                var scope = ctx.GetParam("scope", GitActionService.InferScopeFromUrl(url));
+                var stack = ctx.GetParam("stack", "systems");
+                var name = ctx.GetParam("name");
+                var branch = ctx.GetParam("branch");
+
+                var (ok, targetPath, msg, output) = await gitActions.CloneAsync(
+                    config.DevRoot,
+                    url,
+                    scope,
+                    stack,
+                    customFolderName: string.IsNullOrWhiteSpace(name) ? null : name,
+                    branch: string.IsNullOrWhiteSpace(branch) ? null : branch,
+                    db: db,
+                    onLine: l => ctx.EmitLine?.Invoke(l),
+                    ct: ct).ConfigureAwait(false);
+
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestFullRefresh: ok);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.remote-add",
+            DisplayName: "Link Remote Origin (.git URL)",
+            Description: "Attach origin remote to a local repository without one and fetch remote branches",
+            Category: "Git",
+            Aliases: new[] { "add remote", "link remote", "set origin" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("url", "Remote .git URL", "https://github.com/owner/repo.git", Required: true)
+            },
+            PreviewCommandLine: ctx => $"git remote add origin {ctx.GetParam("url")} && git fetch --prune origin",
+            Handler: async (ctx, ct) =>
+            {
+                var proj = ctx.ActiveProject!;
+                var (ok, msg, output) = await gitActions.AddRemoteOriginAsync(
+                    proj.FullPath,
+                    ctx.GetParam("url"),
+                    scope: ctx.GetParam("scope"),
+                    onLine: l => ctx.EmitLine?.Invoke(l),
+                    ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
 
         registry.Register(new DevCommandDescriptor(
             Id: "git.stage-all",

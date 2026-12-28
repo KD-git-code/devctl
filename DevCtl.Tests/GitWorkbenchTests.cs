@@ -119,4 +119,91 @@ public sealed class GitWorkbenchTests
             }
         }
     }
+
+    [Fact]
+    public void GitActionService_ValidatesCloneUrlsAndBlocksUnsafeTransportsAndInjections()
+    {
+        // Valid HTTPS and SSH .git links
+        Assert.True(GitActionService.IsSafeCloneUrl("https://github.com/24f2009374/SE-SEP2026.git"));
+        Assert.True(GitActionService.IsSafeCloneUrl("https://github.com/KD-git-code/devctl"));
+        Assert.True(GitActionService.IsSafeCloneUrl("git@github.com:24f2009374/SE-SEP2026.git"));
+        Assert.True(GitActionService.IsSafeCloneUrl("ssh://git@github.com/KD-git-code/devctl.git"));
+
+        // Blocked dangerous transports, option injection, embedded creds, loopback, shell metachars
+        Assert.False(GitActionService.IsSafeCloneUrl("file:///C:/Windows/System32"));
+        Assert.False(GitActionService.IsSafeCloneUrl("ext::sh -c calc.exe"));
+        Assert.False(GitActionService.IsSafeCloneUrl("--upload-pack=calc.exe"));
+        Assert.False(GitActionService.IsSafeCloneUrl("https://user:ghp_secret@github.com/owner/repo.git"));
+        Assert.False(GitActionService.IsSafeCloneUrl("http://github.com/owner/repo.git"));
+        Assert.False(GitActionService.IsSafeCloneUrl("https://127.0.0.1/owner/repo.git"));
+        Assert.False(GitActionService.IsSafeCloneUrl("https://localhost/owner/repo.git"));
+        Assert.False(GitActionService.IsSafeCloneUrl("https://github.com/owner/repo.git;calc"));
+        Assert.False(GitActionService.IsSafeCloneUrl("https://github.com/owner/../escape.git"));
+
+        // Name extraction & scope auto-inference
+        Assert.Equal("SE-SEP2026", GitActionService.ExtractRepoNameFromUrl("https://github.com/team-org/SE-SEP2026.git"));
+        Assert.Equal("SE-SEP2026", GitActionService.ExtractRepoNameFromUrl("git@github.com:24f2009374/SE-SEP2026.git"));
+        Assert.Equal("devctl", GitActionService.ExtractRepoNameFromUrl("https://github.com/KD-git-code/devctl/"));
+        Assert.Null(GitActionService.ExtractRepoNameFromUrl("file:///C:/repo"));
+
+        Assert.Equal("academic", GitActionService.InferScopeFromUrl("https://github.com/24f2009374/project.git"));
+        Assert.Equal("academic", GitActionService.InferScopeFromUrl("https://github.com/team/SE-SEP2026.git"));
+        Assert.Equal("personal", GitActionService.InferScopeFromUrl("https://github.com/KD-git-code/devctl.git"));
+    }
+
+    [Fact]
+    public void GitActionService_BuildCloneArgumentsHardensProtocolsPinsGcmAndUsesSeparator()
+    {
+        var args = GitActionService.BuildCloneArguments(
+            "https://github.com/team/SE-SEP2026.git",
+            @"C:\Users\Hp\dev\academic\SE-SEP2026",
+            scope: "academic",
+            branch: "main");
+
+        Assert.Contains("protocol.file.allow=never", args);
+        Assert.Contains("protocol.ext.allow=never", args);
+        Assert.Contains("credential.https://github.com.username=24f2009374", args);
+        Assert.Contains("--branch", args);
+        Assert.Contains("main", args);
+        var sepIdx = args.ToList().IndexOf("--");
+        Assert.True(sepIdx > 0);
+        Assert.Equal("https://github.com/team/SE-SEP2026.git", args[sepIdx + 1]);
+        Assert.Equal(@"C:\Users\Hp\dev\academic\SE-SEP2026", args[sepIdx + 2]);
+    }
+
+    [Fact]
+    public async Task GitActionService_CloneAsyncBlocksTraversalNonEmptyDirAndBadUrl()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "devctl_clone_sec_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var actions = new GitActionService();
+
+            var (okBadUrl, _, errBadUrl, _) = await actions.CloneAsync(tempRoot, "ext::calc", "academic", "dotnet");
+            Assert.False(okBadUrl);
+            Assert.Contains("Blocked", errBadUrl);
+
+            var (okTrav, _, errTrav, _) = await actions.CloneAsync(tempRoot, "https://github.com/team/SE-SEP2026.git", "academic", "dotnet", customFolderName: @"..\escape");
+            Assert.False(okTrav);
+            Assert.Contains("Invalid target folder", errTrav);
+
+            var (okBadBr, _, errBadBr, _) = await actions.CloneAsync(tempRoot, "https://github.com/team/SE-SEP2026.git", "academic", "dotnet", branch: "--orphan");
+            Assert.False(okBadBr);
+            Assert.Contains("Rejected invalid branch", errBadBr);
+
+            var existingDir = Path.Combine(tempRoot, "academic", "SE-SEP2026");
+            Directory.CreateDirectory(existingDir);
+            await File.WriteAllTextAsync(Path.Combine(existingDir, "README.md"), "existing");
+
+            var (okExists, _, errExists, _) = await actions.CloneAsync(tempRoot, "https://github.com/team/SE-SEP2026.git", "academic", "dotnet");
+            Assert.False(okExists);
+            Assert.Contains("not empty", errExists);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

@@ -1,5 +1,6 @@
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
+using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Persistence;
 using Xunit;
@@ -168,5 +169,107 @@ public sealed class SecurityTests
         Assert.Contains("cls_token = hidden[:, 0]", redacted);
         Assert.DoesNotContain("super_secret_gh_val_99", redacted);
         Assert.Contains("GITHUB_TOKEN=[REDACTED]", redacted);
+    }
+
+    [Fact]
+    public void RuffDiagnosticsHelper_DetectsSafeFixesAndNeverRecommendsUnsafeFixes()
+    {
+        var rsnaOutput = """
+            Pre-push lint check failed (exit 1):
+            I001 [*] Import block is un-sorted or un-formatted
+             --> src\config.py:3:1
+            F401 [*] `src.dataset._subsample_slices` imported but unused
+             --> src\infer.py:28:74
+            RUF046 Value being cast to `int` is already an integer
+             --> src\dataset.py:66:13
+            Found 38 errors.
+            [*] 12 fixable with `--fix` (15 unsafe fixes available with `--fix --unsafe-fixes`).
+            """;
+
+        var summary = RuffDiagnosticsHelper.Analyze(rsnaOutput);
+        Assert.True(summary.Detected);
+        Assert.True(summary.CanSafeAutoFix);
+        Assert.Equal(38, summary.TotalErrors);
+        Assert.Equal(12, summary.SafeFixableCount);
+        Assert.Equal(15, summary.UnsafeFixableCount);
+
+        // Truncated log still detects [*] safe markers
+        var truncated = "I001 [*] Import block is un-sorted\nPLR0402 [*] Use `from torch import nn`";
+        var truncSummary = RuffDiagnosticsHelper.Analyze(truncated);
+        Assert.True(truncSummary.CanSafeAutoFix);
+        Assert.Equal(2, truncSummary.SafeFixableCount);
+
+        // Non-Ruff output must NOT trigger
+        Assert.False(RuffDiagnosticsHelper.HasSafeFixableIssues("Build succeeded. 0 Warning(s) 0 Error(s)"));
+
+        // Fix outcome parser handles Ruff's "(F fixed, R remaining)" summary
+        var (fixedCount, remaining) = RuffDiagnosticsHelper.ParseFixOutcome("Found 38 errors (12 fixed, 26 remaining).");
+        Assert.Equal(12, fixedCount);
+        Assert.Equal(26, remaining);
+    }
+
+    [Fact]
+    public void ProjectCommandRunner_RuffFixUsesSafeFixOnlyNeverUnsafeFixes()
+    {
+        var proj = new ProjectInfo(
+            Name: "RSNA",
+            FullPath: @"C:\Users\Hp\dev\python\genai\RSNA",
+            Category: "ML & Research",
+            Stack: ProjectStack.PythonMl,
+            Git: new GitRepoStatus(true),
+            Governance: new ProjectGovernance(true, true, true, true, false, true),
+            Conversations: Array.Empty<AntigravityConversation>(),
+            LatestMlRun: null);
+
+        var spec = ProjectCommandRunner.ResolveSpec(proj, "ruff-fix");
+        if (spec.IsSupported)
+        {
+            Assert.Equal("project.ruff-fix", spec.ActionId);
+            Assert.Equal(CommandRiskLevel.Mutating, spec.RiskLevel);
+            Assert.False(spec.ExecutesProjectCode);
+            Assert.Contains("--fix", spec.Arguments);
+            Assert.DoesNotContain("--unsafe-fixes", spec.Arguments);
+        }
+    }
+
+    [Fact]
+    public async Task ProjectCommandRunner_RuffFixRepairsSafeIssuesInTempPythonRepo()
+    {
+        if (DevCtl.Infrastructure.Execution.ProcessRunner.FindOnPath("ruff") is null)
+            return;
+
+        var temp = Path.Combine(Path.GetTempPath(), "devctl_ruff_fix_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var pyFile = Path.Combine(temp, "sample.py");
+            await File.WriteAllTextAsync(pyFile, "import os\nimport sys\n\nprint(sys.version)\n");
+
+            var proj = new ProjectInfo(
+                Name: "TempPy",
+                FullPath: temp,
+                Category: "Python",
+                Stack: ProjectStack.PythonMl,
+                Git: new GitRepoStatus(false),
+                Governance: new ProjectGovernance(false, false, false, false, false, false),
+                Conversations: Array.Empty<AntigravityConversation>(),
+                LatestMlRun: null);
+
+            var lintBefore = await ProjectCommandRunner.RunActionAsync(proj, "lint");
+            Assert.False(lintBefore.Ok);
+            var diag = RuffDiagnosticsHelper.Analyze(lintBefore.Output);
+            Assert.True(diag.CanSafeAutoFix);
+
+            var fixRes = await ProjectCommandRunner.RunActionAsync(proj, "ruff-fix");
+            Assert.True(fixRes.Ok);
+            var cleaned = await File.ReadAllTextAsync(pyFile);
+            Assert.DoesNotContain("import os", cleaned);
+            Assert.Contains("import sys", cleaned);
+        }
+        finally
+        {
+            if (Directory.Exists(temp))
+                try { Directory.Delete(temp, recursive: true); } catch { }
+        }
     }
 }

@@ -10,8 +10,9 @@
 
         <DockPanel Grid.Row="0" Margin="0,0,0,12">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBox x:Name="TxtSearch" Width="250" Tag="Filter repos, paths, notes… (F)" TextChanged="TxtSearch_TextChanged" Margin="0,0,8,0"/>
-                <ComboBox x:Name="CmbSort" Width="145" SelectionChanged="CmbSort_SelectionChanged">
+                <Button Content="Clone Repo ↓" Style="{StaticResource BtnSecondary}" Padding="11,6" Click="BtnCloneRepo_Click" Margin="0,0,8,0" ToolTip="Clone an HTTPS or SSH .git repository into C:\Users\Hp\dev"/>
+                <TextBox x:Name="TxtSearch" Width="240" Tag="Filter repos, paths, notes… (F)" TextChanged="TxtSearch_TextChanged" Margin="0,0,8,0"/>
+                <ComboBox x:Name="CmbSort" Width="140" SelectionChanged="CmbSort_SelectionChanged">
                     <ComboBoxItem Content="Smart Order" Tag="smart" IsSelected="True"/>
                     <ComboBoxItem Content="Name A–Z" Tag="name"/>
                     <ComboBoxItem Content="Dirty First" Tag="dirty"/>
@@ -28,6 +29,7 @@
             <Button Content="All Active" Style="{StaticResource ChipButtonActive}" Tag="ALL" Click="Chip_Click" Margin="0,0,6,6"/>
             <Button Content="★ Pinned" Style="{StaticResource ChipButton}" Tag="PINNED" Click="Chip_Click" Margin="0,0,6,6"/>
             <Button Content="Systems" Style="{StaticResource ChipButton}" Tag="SYSTEMS_CAT" Click="Chip_Click" Margin="0,0,6,6"/>
+            <Button Content="Academic" Style="{StaticResource ChipButton}" Tag="ACADEMIC_CAT" Click="Chip_Click" Margin="0,0,6,6"/>
             <Button Content="Python / ML" Style="{StaticResource ChipButton}" Tag="PythonMl" Click="Chip_Click" Margin="0,0,6,6"/>
             <Button Content=".NET 8" Style="{StaticResource ChipButton}" Tag="DotNet" Click="Chip_Click" Margin="0,0,6,6"/>
             <Button Content="Web / Node" Style="{StaticResource ChipButton}" Tag="WebNode" Click="Chip_Click" Margin="0,0,6,6"/>

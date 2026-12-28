@@ -173,6 +173,9 @@ public partial class GitWorkbenchView : UserControl
 
         BtnQuickGswFix.Content = !ok ? "Fix gsw" : "Pin GCM";
         BtnQuickGswFix.Visibility = !ok || warnOnly ? Visibility.Visible : Visibility.Collapsed;
+        BtnLinkRemoteToggle.Visibility = string.IsNullOrWhiteSpace(rep.OriginRemoteUrl) ? Visibility.Visible : Visibility.Collapsed;
+        if (!string.IsNullOrWhiteSpace(rep.OriginRemoteUrl))
+            PanelLinkRemote.Visibility = Visibility.Collapsed;
         TxtCommitAuthorMini.Text = $"{rep.EffectiveUserName} <{rep.EffectiveUserEmail}>";
     }
 
@@ -442,6 +445,54 @@ public partial class GitWorkbenchView : UserControl
     }
 
     private async void BtnRefreshGit_Click(object sender, RoutedEventArgs e) => await ReloadAllAsync(preserveDiff: true);
+
+    private void BtnCloneRepo_Click(object sender, RoutedEventArgs e)
+    {
+        var defaultScope = _project.FullPath.Contains("\\academic\\", StringComparison.OrdinalIgnoreCase)
+            ? "academic" : null;
+        _state.RequestOpenCloneWizard(defaultScope);
+    }
+
+    private void BtnLinkRemoteToggle_Click(object sender, RoutedEventArgs e)
+    {
+        PanelLinkRemote.Visibility = PanelLinkRemote.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (PanelLinkRemote.Visibility == Visibility.Visible)
+            TxtLinkRemoteUrl.Focus();
+    }
+
+    private void BtnLinkRemoteClose_Click(object sender, RoutedEventArgs e) => PanelLinkRemote.Visibility = Visibility.Collapsed;
+
+    private async void TxtLinkRemoteUrl_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) await SubmitLinkRemoteAsync();
+        else if (e.Key == Key.Escape) PanelLinkRemote.Visibility = Visibility.Collapsed;
+    }
+
+    private async void BtnLinkRemoteSubmit_Click(object sender, RoutedEventArgs e) => await SubmitLinkRemoteAsync();
+
+    private async Task SubmitLinkRemoteAsync()
+    {
+        var url = (TxtLinkRemoteUrl.Text ?? "").Trim();
+        var (valid, err, _) = GitActionService.ValidateCloneUrl(url);
+        if (!valid)
+        {
+            _state.NotifyToast(err ?? "Invalid .git URL.", ToastKind.Danger, 3200);
+            TxtLinkRemoteUrl.Focus();
+            return;
+        }
+
+        var scope = _project.FullPath.Contains("\\academic\\", StringComparison.OrdinalIgnoreCase)
+            ? "academic" : GitActionService.InferScopeFromUrl(url);
+        var (_, res) = await _state.ExecuteCommandAsync("git.remote-add",
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["url"] = url, ["scope"] = scope },
+            targetProject: _project);
+        if (res.Ok)
+        {
+            TxtLinkRemoteUrl.Text = "";
+            PanelLinkRemote.Visibility = Visibility.Collapsed;
+            await ReloadAllAsync();
+        }
+    }
 
     // ==================== CLICK-AND-DRAG VERTICAL GRAPH PANNING ====================
 

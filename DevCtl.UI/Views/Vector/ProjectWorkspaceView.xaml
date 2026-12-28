@@ -213,6 +213,9 @@
                             <WrapPanel>
                                 <Button Content="▶ Run Tests" Style="{StaticResource BtnPrimary}" Padding="12,6" Tag="test" Click="BtnRunAction_Click" Margin="0,0,8,0"/>
                                 <Button Content="Lint / Build" Style="{StaticResource BtnSecondary}" Padding="11,6" Tag="lint" Click="BtnRunAction_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="BtnRuffFixReaction" Content="⚡ Fix Safe Ruff" Style="{StaticResource BtnPrimary}" Visibility="Collapsed"
+                                        Padding="11,6" Tag="ruff-fix" Click="BtnRunAction_Click" Margin="0,0,8,0"
+                                        ToolTip="Reactive safe-only Ruff auto-fix (`ruff check . --fix`, never --unsafe-fixes)"/>
                                 <Button Content="Run prek" Style="{StaticResource BtnSubtle}" Padding="11,6" Tag="prek" Click="BtnRunAction_Click" Margin="0,0,8,0"/>
                                 <Button Content="Git Fetch" Style="{StaticResource BtnGhost}" Padding="11,6" Tag="fetch" Click="BtnRunAction_Click" Margin="0,0,8,0"/>
                                 <Button Content="Git Status" Style="{StaticResource BtnGhost}" Padding="11,6" Tag="status" Click="BtnRunAction_Click"/>

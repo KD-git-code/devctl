@@ -44,6 +44,7 @@ public sealed class WorkstationState
     public event Action<ProjectInfo>? OpenProjectWorkspaceRequested;
     public event Action<string>? NavigateRequested;
     public event Action? OpenNewProjectWizardRequested;
+    public event Action<string?>? OpenCloneRepoWizardRequested;
     public event Action<string>? OperationDrawerRevealRequested;
 
     public Func<PermissionPromptRequest, PermissionPromptOutcome>? PermissionPrompter
@@ -84,7 +85,8 @@ public sealed class WorkstationState
             TogglePin: proj => TogglePin(proj),
             ToggleArchive: proj => ToggleArchive(proj),
             CancelAllOperations: () => Operations.CancelAllRunning(),
-            ClearCompletedOperations: () => Operations.ClearCompleted()
+            ClearCompletedOperations: () => Operations.ClearCompleted(),
+            OpenCloneRepoWizard: () => OpenCloneRepoWizardRequested?.Invoke(null)
         ));
     }
 
@@ -104,6 +106,8 @@ public sealed class WorkstationState
     }
 
     public void RequestNavigate(string route) => NavigateRequested?.Invoke(route);
+
+    public void RequestOpenCloneWizard(string? defaultScope = null) => OpenCloneRepoWizardRequested?.Invoke(defaultScope);
 
     public PermissionPromptOutcome AskPermission(PermissionPromptRequest req)
         => Operations.PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;

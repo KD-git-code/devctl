@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using DevCtl.Core.Models;
+using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Integrations;
 using DevCtl.UI.Controls;
@@ -76,6 +77,40 @@ public partial class VectorMlBridgeView : UserControl
 
         LstAssets.ItemsSource = _config.LocalAssets.Select(a => new AssetRowVm(a)).ToList();
         RenderRuns();
+        RefreshRuffBannerFromHistory();
+    }
+
+    private void RefreshRuffBannerFromHistory()
+    {
+        var latestOp = _state.Operations.GetOperations()
+            .FirstOrDefault(o => o.Target.Equals(_project.Name, StringComparison.OrdinalIgnoreCase) &&
+                                 (o.CommandId.StartsWith("mlbridge.", StringComparison.OrdinalIgnoreCase) ||
+                                  o.CommandId is "project.lint" or "project.ruff-fix"));
+
+        if (latestOp is null || latestOp.IsActive || latestOp.CommandId.Equals("project.ruff-fix", StringComparison.OrdinalIgnoreCase) || latestOp.IsOk)
+        {
+            BannerRuffFix.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        UpdateRuffBanner(RuffDiagnosticsHelper.AnalyzeLines(latestOp.OutputLines));
+    }
+
+    private void UpdateRuffBanner(RuffDiagnosticsSummary summary)
+    {
+        if (!summary.CanSafeAutoFix)
+        {
+            BannerRuffFix.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        TxtRuffBannerTitle.Text = $"Pre-push lint failed · Ruff can safely auto-fix {summary.SafeFixableCount} of {summary.TotalErrors} issue(s)";
+        var unsafeNote = summary.UnsafeFixableCount > 0
+            ? $" ({summary.UnsafeFixableCount} unsafe fix(es) skipped intentionally — safe fixes only)"
+            : " (safe fixes only — never modifies runtime behavior)";
+        TxtRuffBannerDetail.Text = $"Command: ruff check . --fix{unsafeNote}";
+        BtnRuffAutoFix.Content = $"⚡ Auto-Fix Safe ({summary.SafeFixableCount})";
+        BannerRuffFix.Visibility = Visibility.Visible;
     }
 
     private void RenderRuns()
@@ -99,20 +134,40 @@ public partial class VectorMlBridgeView : UserControl
     {
         var msg = (TxtPushMessage.Text ?? "Sync code & notebooks").Trim();
         var skip = ChkSkipChecks.IsChecked == true ? "true" : "false";
-        await _state.ExecuteCommandAsync("mlbridge.push-dry",
+        var (_, res) = await _state.ExecuteCommandAsync("mlbridge.push-dry",
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["message"] = msg, ["skip_checks"] = skip },
             targetProject: _project);
+        if (res.Ok) BannerRuffFix.Visibility = Visibility.Collapsed;
+        else UpdateRuffBanner(RuffDiagnosticsHelper.Analyze(res.Output));
     }
 
     private async void BtnPushDataset_Click(object sender, RoutedEventArgs e)
     {
         var msg = (TxtPushMessage.Text ?? "Sync code & notebooks").Trim();
         var skip = ChkSkipChecks.IsChecked == true ? "true" : "false";
-        await _state.ExecuteCommandAsync("mlbridge.push",
+        var (_, res) = await _state.ExecuteCommandAsync("mlbridge.push",
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["message"] = msg, ["skip_checks"] = skip },
             targetProject: _project);
+        if (res.Ok) BannerRuffFix.Visibility = Visibility.Collapsed;
+        else UpdateRuffBanner(RuffDiagnosticsHelper.Analyze(res.Output));
         await ReloadAsync();
     }
+
+    private async void BtnRuffAutoFix_Click(object sender, RoutedEventArgs e)
+    {
+        var (_, res) = await _state.ExecuteCommandAsync("project.ruff-fix", targetProject: _project);
+        if (!res.Cancelled)
+        {
+            var remaining = RuffDiagnosticsHelper.Analyze(res.Output);
+            if (!remaining.CanSafeAutoFix)
+                BannerRuffFix.Visibility = Visibility.Collapsed;
+            else
+                UpdateRuffBanner(remaining);
+        }
+    }
+
+    private void BtnDismissRuffBanner_Click(object sender, RoutedEventArgs e)
+        => BannerRuffFix.Visibility = Visibility.Collapsed;
 
     private async void BtnPushKernel_Click(object sender, RoutedEventArgs e)
     {

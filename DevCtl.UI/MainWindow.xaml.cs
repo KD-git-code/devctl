@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private string? _initialProject;
     private string? _initialTab;
     private string? _drawerOpId;
+    private ProjectInfo? _drawerRuffTarget;
 
     public MainWindow(WorkstationState state)
     {
@@ -40,6 +41,7 @@ public partial class MainWindow : Window
         _state.OpenProjectWorkspaceRequested += proj => Dispatcher.Invoke(() => OpenVectorWorkspace(proj));
         _state.NavigateRequested += route => Dispatcher.Invoke(() => Navigate(route));
         _state.OpenNewProjectWizardRequested += () => Dispatcher.Invoke(OpenNewProjectWizard);
+        _state.OpenCloneRepoWizardRequested += scope => Dispatcher.Invoke(() => OpenCloneRepoWizard(scope));
         _state.OperationDrawerRevealRequested += _ => Dispatcher.Invoke(() =>
         {
             if (_activeRoute != "Operations")
@@ -321,6 +323,23 @@ public partial class MainWindow : Window
             ? string.Join("\n", latest.OutputLines.TakeLast(120))
             : latest.Summary;
         DrawerScroll.ScrollToEnd();
+
+        // Reactive safe Ruff --fix button when latest failed op has safe-fixable Ruff diagnostics
+        _drawerRuffTarget = null;
+        if (!latest.IsActive && latest.State == OperationState.Failed && !latest.CommandId.Equals("project.ruff-fix", StringComparison.OrdinalIgnoreCase))
+        {
+            var ruff = RuffDiagnosticsHelper.AnalyzeLines(latest.OutputLines);
+            if (ruff.CanSafeAutoFix)
+            {
+                var proj = _state.Projects.FirstOrDefault(p => p.Name.Equals(latest.Target, StringComparison.OrdinalIgnoreCase));
+                if (proj is not null)
+                {
+                    _drawerRuffTarget = proj;
+                    BtnDrawerRuffFix.Content = $"⚡ Fix Safe Ruff ({ruff.SafeFixableCount})";
+                }
+            }
+        }
+        BtnDrawerRuffFix.Visibility = _drawerRuffTarget is not null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void AppendDrawerLine(string opId, string line)
@@ -407,6 +426,12 @@ public partial class MainWindow : Window
             _state.Operations.Cancel(_drawerOpId);
     }
 
+    private async void BtnDrawerRuffFix_Click(object sender, RoutedEventArgs e)
+    {
+        if (_drawerRuffTarget is null) return;
+        await _state.ExecuteCommandAsync("project.ruff-fix", targetProject: _drawerRuffTarget);
+    }
+
     private void ToggleOpsDrawer()
     {
         OpsDrawer.Visibility = OpsDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
@@ -423,6 +448,36 @@ public partial class MainWindow : Window
             await _state.RefreshAllAsync(silent: true);
             _state.NotifyToast($"Scaffolded & trusted {createdName}", ToastKind.Success, 4500,
                 "Open Vector", () => { if (_state.FindProject(createdPath) is { } p) OpenVectorWorkspace(p); });
+        }
+    }
+
+    private async void OpenCloneRepoWizard(string? defaultScope = null)
+    {
+        var dlg = new CloneRepoWindow(_state.Config.DevRoot, defaultScope) { Owner = this };
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.CloneUrl))
+        {
+            var targetPath = dlg.ResolvedTargetPath;
+            var folderName = dlg.FolderName;
+            var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["url"] = dlg.CloneUrl,
+                ["scope"] = dlg.SelectedScopeValue,
+                ["stack"] = dlg.SelectedStackValue,
+                ["name"] = folderName
+            };
+            if (!string.IsNullOrWhiteSpace(dlg.Branch))
+                parameters["branch"] = dlg.Branch;
+
+            var (_, result) = await _state.ExecuteCommandAsync("git.clone", parameters, silentToast: true);
+            if (result.Ok)
+            {
+                _state.NotifyToast($"Cloned {folderName} (Untrusted)", ToastKind.Success, 5500,
+                    "Open Vector →", () => { if (_state.FindProject(targetPath) is { } p) OpenVectorWorkspace(p); });
+            }
+            else if (!result.Cancelled)
+            {
+                _state.NotifyToast(result.Summary, ToastKind.Danger, 4000);
+            }
         }
     }
 

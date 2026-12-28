@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
+using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.Infrastructure.Git;
 
@@ -173,14 +174,39 @@ public sealed partial class GitActionService
         Action<string>? onLine = null,
         CancellationToken ct = default)
     {
+        // Check if current branch has an upstream configured; if not (e.g. right after linking origin),
+        // safely target origin/<branch> when that remote-tracking ref exists.
+        string[] pullArgs = new[] { "pull", "--ff-only" };
+        var upstreamCheck = await ProcessRunner.RunAsync("git", new[] { "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        string? autoBranch = null;
+        if (!upstreamCheck.Ok)
+        {
+            var curBranchRes = await ProcessRunner.RunAsync("git", new[] { "symbolic-ref", "--short", "HEAD" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            var curBranch = curBranchRes.Ok ? curBranchRes.StdOut.Trim() : "";
+            if (!string.IsNullOrWhiteSpace(curBranch) && IsValidBranchName(curBranch))
+            {
+                var remoteRef = await ProcessRunner.RunAsync("git", new[] { "rev-parse", "--verify", $"refs/remotes/origin/{curBranch}" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+                if (remoteRef.Ok)
+                {
+                    autoBranch = curBranch;
+                    pullArgs = new[] { "pull", "--ff-only", "origin", curBranch };
+                }
+            }
+        }
+
         var res = await ProcessRunner.RunAsync(
             "git",
-            new[] { "pull", "--ff-only" },
+            pullArgs,
             repoPath,
             timeoutMs: 45_000,
             redactOutput: true,
             onLine: onLine,
             ct: ct).ConfigureAwait(false);
+
+        if (res.Ok && autoBranch is not null)
+        {
+            await ProcessRunner.RunAsync("git", new[] { "branch", $"--set-upstream-to=origin/{autoBranch}", autoBranch }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        }
 
         var combined = Combine(res);
         return (res.Ok, res.Ok ? FirstLine(combined, "Pulled latest changes") : FirstErr(res), combined);
@@ -210,6 +236,262 @@ public sealed partial class GitActionService
 
         var res = await ProcessRunner.RunAsync("git", new[] { "switch", "-c", newBranchName }, repoPath, 12_000, ct: ct).ConfigureAwait(false);
         return (res.Ok, res.Ok ? $"Created and switched to '{newBranchName}'" : FirstErr(res));
+    }
+
+    // ==================== ISOLATED CLONE & REMOTE BOUNDARY ====================
+
+    public static (bool Valid, string? Error, string Transport) ValidateCloneUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return (false, "Paste a repository .git URL (HTTPS or SSH).", "");
+
+        var url = rawUrl.Trim();
+
+        // Block flag/option injection, control chars, whitespace, shell metachars, and traversal
+        if (url.StartsWith('-'))
+            return (false, "Blocked: URL cannot start with '-' (flag injection guard).", "");
+        if (url.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return (false, "Blocked: URL cannot contain spaces or control characters.", "");
+        if (url.IndexOfAny(new[] { ';', '|', '&', '`', '$', '<', '>', '"', '\'', '\\' }) >= 0)
+            return (false, "Blocked: URL contains disallowed shell metacharacters.", "");
+        if (url.Contains("..", StringComparison.Ordinal))
+            return (false, "Blocked: URL cannot contain '..' traversal segments.", "");
+
+        // Explicitly block dangerous git transports
+        if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("fd:", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("git:", StringComparison.OrdinalIgnoreCase))
+            return (false, "Blocked: unsafe Git transport scheme (only HTTPS and SSH are allowed).", "");
+
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return (false, "Blocked: cleartext http:// is disallowed; use https:// or SSH.", "");
+
+        // 1. Strict HTTPS remote URL
+        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                return (false, "Invalid HTTPS repository URL.", "");
+
+            if (!string.IsNullOrEmpty(uri.UserInfo))
+                return (false, "Blocked: remove embedded username/token credentials from URL (GCM handles auth safely).", "");
+
+            if (string.IsNullOrWhiteSpace(uri.Host) || uri.IsLoopback ||
+                uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.StartsWith("127.", StringComparison.Ordinal) ||
+                uri.Host.Equals("0.0.0.0", StringComparison.Ordinal) ||
+                !uri.Host.Contains('.'))
+                return (false, "Blocked: clone host must be a valid external domain.", "");
+
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length < 2)
+                return (false, "HTTPS URL must include owner and repository name (e.g. https://github.com/owner/repo.git).", "");
+
+            return (true, null, "HTTPS");
+        }
+
+        // 2. SCP-style SSH (git@github.com:owner/repo.git)
+        if (ScpSshCloneRegex().IsMatch(url))
+            return (true, null, "SSH");
+
+        // 3. Explicit ssh://git@host[:port]/owner/repo(.git)
+        if (ExplicitSshCloneRegex().IsMatch(url))
+            return (true, null, "SSH");
+
+        return (false, "Unsupported URL format. Use https://<host>/<owner>/<repo>.git or git@<host>:<owner>/<repo>.git.", "");
+    }
+
+    public static bool IsSafeCloneUrl(string? rawUrl) => ValidateCloneUrl(rawUrl).Valid;
+
+    public static string? ExtractRepoNameFromUrl(string? rawUrl)
+    {
+        if (!IsSafeCloneUrl(rawUrl)) return null;
+        var url = rawUrl!.Trim().TrimEnd('/');
+        if (url.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+            url = url[..^4];
+
+        var lastSlash = url.LastIndexOf('/');
+        var lastColon = url.LastIndexOf(':');
+        var cut = Math.Max(lastSlash, lastColon);
+        if (cut < 0 || cut >= url.Length - 1) return null;
+
+        var candidate = url[(cut + 1)..].Trim();
+        return PathGuard.IsValidProjectName(candidate) ? candidate : null;
+    }
+
+    public static string InferScopeFromUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl)) return "personal";
+        var u = rawUrl.Trim();
+        if (u.Contains(GswService.AcademicGhAccount, StringComparison.OrdinalIgnoreCase) ||
+            u.Contains("se-sep", StringComparison.OrdinalIgnoreCase) ||
+            u.Contains("iitm", StringComparison.OrdinalIgnoreCase))
+            return "academic";
+        return "personal";
+    }
+
+    public static IReadOnlyList<string> BuildCloneArguments(
+        string cloneUrl,
+        string targetDir,
+        string scope,
+        string? branch = null)
+    {
+        var args = new List<string>
+        {
+            // Harden transport protocols even for nested redirects or hooks
+            "-c", "protocol.file.allow=never",
+            "-c", "protocol.ext.allow=never"
+        };
+
+        // Hint Windows Git Credential Manager with the exact GitHub account matching scope
+        if (cloneUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            var gcmUser = scope.Equals("academic", StringComparison.OrdinalIgnoreCase)
+                ? GswService.AcademicGhAccount
+                : GswService.PersonalGhAccount;
+            args.Add("-c");
+            args.Add($"credential.https://github.com.username={gcmUser}");
+        }
+
+        args.Add("clone");
+        args.Add("--progress");
+
+        if (!string.IsNullOrWhiteSpace(branch))
+        {
+            args.Add("--branch");
+            args.Add(branch.Trim());
+        }
+
+        args.Add("--");
+        args.Add(cloneUrl.Trim());
+        args.Add(targetDir);
+        return args;
+    }
+
+    public async Task<(bool Ok, string TargetPath, string Message, string Output)> CloneAsync(
+        string devRoot,
+        string cloneUrl,
+        string scope,
+        string stack,
+        string? customFolderName = null,
+        string? branch = null,
+        DevCtlDb? db = null,
+        Action<string>? onLine = null,
+        CancellationToken ct = default)
+    {
+        var (urlValid, urlErr, transport) = ValidateCloneUrl(cloneUrl);
+        if (!urlValid)
+            return (false, "", urlErr ?? "Blocked invalid clone URL.", urlErr ?? "");
+
+        var cleanUrl = cloneUrl.Trim();
+        var folderName = string.IsNullOrWhiteSpace(customFolderName)
+            ? ExtractRepoNameFromUrl(cleanUrl)
+            : customFolderName.Trim();
+
+        if (string.IsNullOrWhiteSpace(folderName) || !PathGuard.IsValidProjectName(folderName))
+            return (false, "", $"Invalid target folder name '{folderName}'.", "");
+
+        var cleanBranch = string.IsNullOrWhiteSpace(branch) ? null : branch.Trim();
+        if (cleanBranch is not null && !IsValidBranchName(cleanBranch))
+            return (false, "", $"Rejected invalid branch name '{cleanBranch}'.", "");
+
+        var normalizedScope = scope.Equals("academic", StringComparison.OrdinalIgnoreCase) ? "academic" : "personal";
+        var targetDir = ProjectScaffolder.ResolveTargetDirectory(devRoot, folderName, stack, normalizedScope);
+        if (!PathGuard.IsWithinRoot(devRoot, targetDir))
+            return (false, targetDir, "Blocked: resolved clone destination escapes canonical dev root.", "");
+
+        if (Directory.Exists(targetDir) && Directory.EnumerateFileSystemEntries(targetDir).Any())
+            return (false, targetDir, $"Target directory already exists and is not empty: {targetDir}", "");
+
+        var parentDir = Path.GetDirectoryName(targetDir);
+        if (!string.IsNullOrWhiteSpace(parentDir))
+            Directory.CreateDirectory(parentDir);
+
+        onLine?.Invoke($"Cloning ({transport}) -> {targetDir} (scope: {normalizedScope})…");
+        var gitArgs = BuildCloneArguments(cleanUrl, targetDir, normalizedScope, cleanBranch);
+        var res = await ProcessRunner.RunAsync(
+            "git",
+            gitArgs,
+            parentDir ?? devRoot,
+            timeoutMs: 180_000,
+            redactOutput: true,
+            onLine: onLine,
+            ct: ct).ConfigureAwait(false);
+
+        var combined = Combine(res);
+        if (!res.Ok)
+            return (false, targetDir, FirstErr(res), combined);
+
+        // External cloned code MUST start Untrusted until user explicitly approves
+        db?.SetTrustState(folderName, targetDir, ProjectTrustState.Untrusted);
+
+        // Pin local GitHub GCM username so future push/pull matches selected personal/academic identity
+        if (cleanUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            var gcmUser = normalizedScope == "academic" ? GswService.AcademicGhAccount : GswService.PersonalGhAccount;
+            await ProcessRunner.RunAsync(
+                "git",
+                new[] { "config", "--local", "credential.https://github.com.username", gcmUser },
+                targetDir,
+                4000,
+                ct: ct).ConfigureAwait(false);
+            onLine?.Invoke($"Pinned local GitHub GCM username -> {gcmUser} (Untrusted until reviewed).");
+        }
+
+        return (true, targetDir, $"Cloned {folderName} into {Path.GetRelativePath(devRoot, targetDir)} (Untrusted)", combined);
+    }
+
+    public async Task<(bool Ok, string Message, string Output)> AddRemoteOriginAsync(
+        string repoPath,
+        string remoteUrl,
+        string? scope = null,
+        Action<string>? onLine = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath))
+            return (false, "Repository directory does not exist.", "");
+
+        var (urlValid, urlErr, _) = ValidateCloneUrl(remoteUrl);
+        if (!urlValid)
+            return (false, urlErr ?? "Invalid remote URL.", urlErr ?? "");
+
+        var existing = await ProcessRunner.RunAsync("git", new[] { "remote", "get-url", "origin" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        if (existing.Ok && !string.IsNullOrWhiteSpace(existing.StdOut))
+            return (false, "Remote 'origin' is already configured for this repository.", existing.StdOut);
+
+        var cleanUrl = remoteUrl.Trim();
+        var addRes = await ProcessRunner.RunAsync("git", new[] { "remote", "add", "origin", cleanUrl }, repoPath, 6000, ct: ct).ConfigureAwait(false);
+        if (!addRes.Ok)
+            return (false, FirstErr(addRes), Combine(addRes));
+
+        var effectiveScope = string.IsNullOrWhiteSpace(scope)
+            ? (repoPath.Contains("\\academic\\", StringComparison.OrdinalIgnoreCase) ? "academic" : InferScopeFromUrl(cleanUrl))
+            : scope;
+
+        if (cleanUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            var gcmUser = effectiveScope.Equals("academic", StringComparison.OrdinalIgnoreCase)
+                ? GswService.AcademicGhAccount
+                : GswService.PersonalGhAccount;
+            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "credential.https://github.com.username", gcmUser }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            onLine?.Invoke($"Pinned local GCM username -> {gcmUser}");
+        }
+
+        onLine?.Invoke("Linked remote 'origin'. Fetching remote refs…");
+        var fetchRes = await ProcessRunner.RunAsync(
+            "git",
+            new[] { "-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never", "fetch", "--prune", "origin" },
+            repoPath,
+            timeoutMs: 60_000,
+            redactOutput: true,
+            onLine: onLine,
+            ct: ct).ConfigureAwait(false);
+
+        var combined = Combine(fetchRes);
+        return (fetchRes.Ok,
+            fetchRes.Ok ? "Linked origin & fetched remote branches" : $"Linked origin, but fetch failed: {FirstErr(fetchRes)}",
+            combined);
     }
 
     public static bool IsValidBranchName(string? name)
@@ -256,4 +538,10 @@ public sealed partial class GitActionService
 
     [GeneratedRegex(@"^[A-Za-z0-9._/\-]+$", RegexOptions.Compiled)]
     private static partial Regex SafeBranchRegex();
+
+    [GeneratedRegex(@"^git@([A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+):([A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+?)(?:\.git)?$", RegexOptions.Compiled)]
+    private static partial Regex ScpSshCloneRegex();
+
+    [GeneratedRegex(@"^ssh://git@([A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+)(?::\d{1,5})?/([A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+?)(?:\.git)?$", RegexOptions.Compiled)]
+    private static partial Regex ExplicitSshCloneRegex();
 }
