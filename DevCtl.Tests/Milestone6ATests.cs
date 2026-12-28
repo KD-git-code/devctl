@@ -232,6 +232,45 @@ public sealed class Milestone6ATests
     }
 
     [Fact]
+    public void BuildCacheService_NeverScansOrDeletes_ProtectedRuntimeBinDirectory()
+    {
+        var repoDir = CreateTempDir("cache_protected");
+        try
+        {
+            var activeBin = Path.Combine(repoDir, "App.UI", "bin", "Release", "net8.0-windows");
+            var safeObj = Path.Combine(repoDir, "App.UI", "obj");
+            var safeTestsBin = Path.Combine(repoDir, "App.Tests", "bin");
+            Directory.CreateDirectory(activeBin);
+            Directory.CreateDirectory(safeObj);
+            Directory.CreateDirectory(safeTestsBin);
+
+            File.WriteAllBytes(Path.Combine(activeBin, "SkiaSharp.Views.Desktop.Common.dll"), new byte[12000]);
+            File.WriteAllBytes(Path.Combine(safeObj, "intermediate.cache"), new byte[4096]);
+            File.WriteAllBytes(Path.Combine(safeTestsBin, "tests.dll"), new byte[4096]);
+
+            var svc = new BuildCacheService();
+            var protectedList = new[] { activeBin };
+
+            var fp = svc.ScanProject("self-host", repoDir, protectedList);
+            Assert.Equal(2, fp.DirectoryCount);
+            Assert.DoesNotContain(fp.Directories, d => d.RelativePath.Contains("App.UI\\bin", StringComparison.OrdinalIgnoreCase));
+
+            var (ok, _, deleted, _, _) = svc.CleanProjectCaches(repoDir, extraProtectedPaths: protectedList);
+            Assert.True(ok);
+            Assert.Equal(2, deleted);
+
+            // Active runtime bin/ MUST remain 100% intact!
+            Assert.True(File.Exists(Path.Combine(activeBin, "SkiaSharp.Views.Desktop.Common.dll")));
+            Assert.False(Directory.Exists(safeObj));
+            Assert.False(Directory.Exists(safeTestsBin));
+        }
+        finally
+        {
+            SafeCleanup(repoDir);
+        }
+    }
+
+    [Fact]
     public void DevCtlDb_GetTotalOpenTaskCount_ExcludesCompletedTasks()
     {
         var tempDir = CreateTempDir("tasks");

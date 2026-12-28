@@ -55,7 +55,8 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.8.0");
+    var ver = typeof(DevCtlConfig).Assembly.GetName().Version?.ToString(3) ?? "0.8.5";
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", $"v{ver}");
 
     var rows = new List<string[]>
     {
