@@ -168,11 +168,7 @@
                                     <TextBlock x:Name="TxtGswWarn" FontSize="11.5" Foreground="{StaticResource Semantic.Warning}" TextWrapping="Wrap"/>
                                 </Border>
 
-                                <WrapPanel>
-                                    <Button Content="gsw personal (+pin GCM)" Style="{StaticResource BtnSecondary}" Padding="10,5" FontSize="11.5" Tag="personal" Click="BtnGswSwitch_Click" Margin="0,0,8,0"/>
-                                    <Button Content="gsw academic (+pin GCM)" Style="{StaticResource BtnGhost}" Padding="10,5" FontSize="11.5" Tag="academic" Click="BtnGswSwitch_Click" Margin="0,0,8,0"/>
-                                    <Button Content="gsw reset" Style="{StaticResource BtnGhost}" Padding="10,5" FontSize="11.5" Tag="reset" Click="BtnGswSwitch_Click"/>
-                                </WrapPanel>
+                                <WrapPanel x:Name="PanelGswButtons"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

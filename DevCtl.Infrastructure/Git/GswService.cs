@@ -21,16 +21,13 @@ public sealed partial class GswService
     public const string AcademicEmail = "24f2009374@ds.study.iitm.ac.in";
     public const string AcademicGhAccount = "24f2009374";
 
-    private static readonly HashSet<string> AllowedProfiles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "personal", "academic", "reset"
-    };
-
     private readonly DevCtlDb? _db;
+    public GswProfileStore Profiles { get; }
 
-    public GswService(DevCtlDb? db = null)
+    public GswService(DevCtlDb? db = null, GswProfileStore? profileStore = null)
     {
         _db = db;
+        Profiles = profileStore ?? new GswProfileStore();
     }
 
     public async Task<GswIdentityReport> InspectAsync(string repoPath, CancellationToken ct = default)
@@ -126,8 +123,17 @@ public sealed partial class GswService
             return (false, "Rejected: target repository directory does not exist.");
 
         var normalized = (profile ?? "").Trim().ToLowerInvariant();
-        if (!AllowedProfiles.Contains(normalized))
-            return (false, $"Rejected profile '{profile}'. Allowed: personal, academic, reset.");
+        GswProfile? matchedProfile = null;
+        if (normalized != "reset")
+        {
+            matchedProfile = Profiles.FindByIdOrAlias(normalized);
+            if (matchedProfile is null)
+            {
+                var avail = string.Join(", ", Profiles.LoadAll().Select(p => p.Id));
+                return (false, $"Rejected profile '{profile}'. Allowed: {avail}, reset.");
+            }
+            normalized = matchedProfile.Id;
+        }
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var gswScript = Path.Combine(home, ".local", "bin", "gsw.ps1");
@@ -150,9 +156,8 @@ public sealed partial class GswService
         }
         else
         {
-            var (name, email) = normalized == "academic" ? (AcademicName, AcademicEmail) : (PersonalName, PersonalEmail);
-            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.name", name }, repoPath, 4000, ct: ct).ConfigureAwait(false);
-            res = await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.email", email }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.name", matchedProfile!.UserName }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            res = await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.email", matchedProfile.UserEmail }, repoPath, 4000, ct: ct).ConfigureAwait(false);
         }
 
         // Also pin/clear local GCM username so HTTPS push authentication matches author + gh account
@@ -162,10 +167,9 @@ public sealed partial class GswService
             {
                 await ProcessRunner.RunAsync("git", new[] { "config", "--local", "--unset-all", "credential.https://github.com.username" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
             }
-            else
+            else if (matchedProfile is not null)
             {
-                var ghUser = normalized == "academic" ? AcademicGhAccount : PersonalGhAccount;
-                await ProcessRunner.RunAsync("git", new[] { "config", "--local", "credential.https://github.com.username", ghUser }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+                await ProcessRunner.RunAsync("git", new[] { "config", "--local", "credential.https://github.com.username", matchedProfile.GhAccount }, repoPath, 4000, ct: ct).ConfigureAwait(false);
             }
         }
 
@@ -211,19 +215,11 @@ public sealed partial class GswService
         return m.Success ? m.Groups[1].Value : null;
     }
 
-    private static string? ExpectedEmailForOwner(string owner)
-    {
-        if (owner.Equals(PersonalGhAccount, StringComparison.OrdinalIgnoreCase)) return PersonalEmail;
-        if (owner.Equals(AcademicGhAccount, StringComparison.OrdinalIgnoreCase) || owner.Contains("se-sep", StringComparison.OrdinalIgnoreCase)) return AcademicEmail;
-        return null;
-    }
+    private string? ExpectedEmailForOwner(string owner)
+        => Profiles.FindByRemoteOwner(owner)?.UserEmail;
 
-    private static string? ExpectedGhForOwner(string owner)
-    {
-        if (owner.Equals(PersonalGhAccount, StringComparison.OrdinalIgnoreCase)) return PersonalGhAccount;
-        if (owner.Equals(AcademicGhAccount, StringComparison.OrdinalIgnoreCase) || owner.Contains("se-sep", StringComparison.OrdinalIgnoreCase)) return AcademicGhAccount;
-        return null;
-    }
+    private string? ExpectedGhForOwner(string owner)
+        => Profiles.FindByRemoteOwner(owner)?.GhAccount;
 
     [GeneratedRegex(@"Logged in to github\.com account ([^\s(]+)", RegexOptions.IgnoreCase)]
     private static partial Regex GhUserRegex();

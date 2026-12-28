@@ -13,6 +13,7 @@ namespace DevCtl.UI.Windows;
 public partial class CloneRepoWindow : Window
 {
     private readonly string _devRoot;
+    private readonly GswProfileStore _profileStore = new();
     private bool _userEditedFolderName;
     private bool _userEditedScope;
     private bool _suppressAutoEvents;
@@ -29,6 +30,20 @@ public partial class CloneRepoWindow : Window
         _devRoot = devRoot;
         InitializeComponent();
         DialogCard.Opacity = 0;
+
+        // Dynamically load all configured gsw accounts (personal, academic, plus any user-added profiles)
+        CmbScope.Items.Clear();
+        foreach (var prof in _profileStore.LoadAll())
+        {
+            CmbScope.Items.Add(new ComboBoxItem
+            {
+                Content = prof.DisplaySummary,
+                Tag = prof.Id,
+                IsSelected = prof.Id.Equals("personal", StringComparison.OrdinalIgnoreCase)
+            });
+        }
+        if (CmbScope.SelectedIndex < 0 && CmbScope.Items.Count > 0)
+            CmbScope.SelectedIndex = 0;
 
         if (!string.IsNullOrWhiteSpace(defaultScope))
         {
@@ -132,7 +147,8 @@ public partial class CloneRepoWindow : Window
         var resolved = ProjectScaffolder.ResolveTargetDirectory(_devRoot, folder, CurrentStack, CurrentScope);
         TxtPreviewPath.Text = resolved;
 
-        var gcmAcc = isAcademic ? GswService.AcademicGhAccount : GswService.PersonalGhAccount;
+        var matchedProf = _profileStore.FindByIdOrAlias(CurrentScope);
+        var gcmAcc = matchedProf?.GhAccount ?? (isAcademic ? GswService.AcademicGhAccount : GswService.PersonalGhAccount);
         TxtSecurityHint.Text = $"Auth hint: {gcmAcc} (GCM pinned on GitHub HTTPS) · file:// & ext:: blocked · Cloned repo starts UNTRUSTED.";
 
         if (string.IsNullOrEmpty(url))

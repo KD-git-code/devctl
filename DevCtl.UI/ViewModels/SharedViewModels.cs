@@ -18,7 +18,19 @@ public sealed class SignalVm
     public string Title { get; }
     public string Detail { get; }
     public Brush DotBrush { get; }
-    public SignalVm(string title, string detail, Brush dot) { Title = title; Detail = detail; DotBrush = dot; }
+    public string TargetRoute { get; }
+    public string? TargetTab { get; }
+    public string? TargetRepoFilter { get; }
+
+    public SignalVm(string title, string detail, Brush dot, string targetRoute = "Doctor", string? targetTab = null, string? targetRepoFilter = null)
+    {
+        Title = title;
+        Detail = detail;
+        DotBrush = dot;
+        TargetRoute = targetRoute;
+        TargetTab = targetTab;
+        TargetRepoFilter = targetRepoFilter;
+    }
 }
 
 public sealed class ProjectRowVm

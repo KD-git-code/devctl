@@ -196,6 +196,9 @@ public partial class VectorMlBridgeView : UserControl
         await ReloadAsync();
     }
 
+    private void BtnKaggleBridge_Click(object sender, RoutedEventArgs e)
+        => _state.RequestNavigate("Doctor", "Ml");
+
     private void BtnOpenToml_Click(object sender, RoutedEventArgs e)
     {
         if (_config is not null)

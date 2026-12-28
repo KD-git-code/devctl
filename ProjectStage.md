@@ -30,12 +30,18 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] Kaggle Live Bridge (`kaggle kernels list/status/logs -f` + `mlbridge watch`) & lightweight Dynamic Auto-Updater
 - [x] Toolchain Matrix & Masked Environment Variable Vault (`SecretRedactor` + User PATH integrity)
 
-## Stage 6: Dependency Intelligence & Impact Graph [upcoming]
-- [ ] Direct `.dist-info/METADATA` + `pyproject.toml`/`.csproj`/`package.json` dependency graph (`QuikGraph`)
-- [ ] Cross-project reverse impact preview before modifying shared `dev\.venv` packages
-- [ ] Interactive zoom/pan progressive dependency canvas + cached OSV.dev advisory checks
+## Stage 6A: Caching, Persistent State, Customizable gsw & UI Modernization [done]
+- [x] Native `.NET 8` 2-tier cache (L1 RAM + L2 SQLite `cache_entries` in `devctl.db`) & zero-reset MSO view-state persistence
+- [x] Per-repository allowlisted Build-Cache Sweeper (`bin/`, `obj/`, `__pycache__/`, `.ruff_cache/`, `.next/`) with guarded cleanup
+- [x] Customizable multi-account `gsw` profile registry (`~/.config/gsw/accounts.json`) shared across CLI & DevCtl UI
+- [x] Concept A ("Aperture Dial") multi-res `.ico` + animated titlebar emblem, full-bleed Forge Dashboard + 5-pill KPI strip & animated resizable `Ctrl+J` drawer
 
-## Stage 7: Optional Ecosystem Bridges [upcoming]
+## Stage 6B: Intelligence — Draggable Dependency & Impact Canvas [upcoming]
+- [ ] Dedicated unobstructed `Intelligence` view with free-form draggable nodes, pan/zoom & seamless click-focus animations
+- [ ] Animated directional "depends on" pulse edges & floating interactive Probe Widgets
+- [ ] Direct `.dist-info/METADATA` + `pyproject.toml`/`.csproj`/`package.json` dependency graph (`QuikGraph`) with dynamic `uv` tooling
+- [ ] Cross-project reverse impact preview before modifying shared `dev\.venv` packages & cached OSV.dev advisory badges
+
+## Stage 7: Optional Ecosystem Bridges [optional]
 - [ ] `TaskDash.Plugin.DevCtlBridge` bi-directional task sync
-- [ ] System tray & global `Win+Alt+D` quick-summon palette
-- [ ] Per-project build-cache footprint inspector & guarded cleanup
+- [ ] Optional shadow system tray & OS toast notifications (deferred until needed)

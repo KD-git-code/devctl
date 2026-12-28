@@ -76,6 +76,35 @@ public static class MotionService
             AnimateDouble(translate, TranslateTransform.YProperty, 10.0, 0.0, dur));
     }
 
+    public static Task AnimateHeightAsync(FrameworkElement element, double fromHeight, double toHeight, int? ms = null)
+    {
+        if (element is null) return Task.CompletedTask;
+        int dur = ClampDuration(ms ?? Math.Min(TransitionDurationMs, 260));
+        if (!EffectiveEnabled)
+        {
+            element.BeginAnimation(FrameworkElement.HeightProperty, null);
+            element.Height = toHeight;
+            return Task.CompletedTask;
+        }
+        var tcs = new TaskCompletionSource();
+        element.Height = fromHeight;
+        var anim = new DoubleAnimation
+        {
+            From = fromHeight,
+            To = toHeight,
+            Duration = TimeSpan.FromMilliseconds(dur),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        };
+        anim.Completed += (_, _) =>
+        {
+            element.Height = toHeight;
+            tcs.TrySetResult();
+        };
+        element.BeginAnimation(FrameworkElement.HeightProperty, anim);
+        return tcs.Task;
+    }
+
     public static void AnimateHeight(FrameworkElement element, double toHeight, int? ms = null)
     {
         if (element is null) return;

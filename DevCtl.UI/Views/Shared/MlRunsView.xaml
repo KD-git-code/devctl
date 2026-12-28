@@ -9,8 +9,12 @@
         </Grid.RowDefinitions>
 
         <DockPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBox x:Name="TxtSearch" DockPanel.Dock="Right" Width="260" Tag="Filter project, action, Kaggle ref…"
-                     TextChanged="TxtSearch_TextChanged" VerticalAlignment="Center"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Kaggle Live Bridge →" Style="{StaticResource BtnMeridian}" Padding="11,6" FontSize="11.5" Click="BtnKaggleBridge_Click" Margin="0,0,8,0"
+                        ToolTip="Open Meridian Deck 03 to monitor running Kaggle notebooks &amp; live logs"/>
+                <TextBox x:Name="TxtSearch" Width="240" Tag="Filter project, action, Kaggle ref…"
+                         TextChanged="TxtSearch_TextChanged" VerticalAlignment="Center"/>
+            </StackPanel>
             <StackPanel>
                 <TextBlock Text="MLBridge Experiment Ledger" Style="{StaticResource Text.PageTitle}"/>
                 <TextBlock Text="Read-only synchronization &amp; run ledger (~/.local/share/mlbridge/runs.db)" Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>

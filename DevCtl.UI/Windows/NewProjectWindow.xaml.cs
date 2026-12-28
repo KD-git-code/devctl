@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Persistence;
 using DevCtl.UI.Motion;
 
@@ -12,6 +13,7 @@ public partial class NewProjectWindow : Window
 {
     private readonly string _devRoot;
     private readonly DevCtlDb? _db;
+    private readonly GswProfileStore _profileStore = new();
     public string? CreatedPath { get; private set; }
     public string? CreatedName { get; private set; }
 
@@ -21,6 +23,20 @@ public partial class NewProjectWindow : Window
         _db = db;
         InitializeComponent();
         DialogCard.Opacity = 0;
+
+        CmbScope.Items.Clear();
+        foreach (var prof in _profileStore.LoadAll())
+        {
+            CmbScope.Items.Add(new ComboBoxItem
+            {
+                Content = prof.DisplaySummary,
+                Tag = prof.Id,
+                IsSelected = prof.Id.Equals("personal", StringComparison.OrdinalIgnoreCase)
+            });
+        }
+        if (CmbScope.SelectedIndex < 0 && CmbScope.Items.Count > 0)
+            CmbScope.SelectedIndex = 0;
+
         Loaded += async (_, _) =>
         {
             UpdatePreview();

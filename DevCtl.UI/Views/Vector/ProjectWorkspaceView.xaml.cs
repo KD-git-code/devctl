@@ -41,6 +41,9 @@ public partial class ProjectWorkspaceView : UserControl
         _ = LoadGswAsync();
         if (!string.IsNullOrWhiteSpace(initialTab))
             SwitchTab(initialTab);
+        else if (_state.ViewState.LastVectorTabByProject.TryGetValue(_project.FullPath, out var remembered) &&
+                 !string.IsNullOrWhiteSpace(remembered))
+            SwitchTab(remembered);
     }
 
     private void OnStateChanged()
@@ -117,6 +120,42 @@ public partial class ProjectWorkspaceView : UserControl
 
         LstChats.ItemsSource = _project.Conversations.Select(c => new ConvRowVm(c, scanArtifacts: true)).ToList();
         EmptyChats.Visibility = _project.ConversationCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RenderGswButtons();
+    }
+
+    private void RenderGswButtons()
+    {
+        PanelGswButtons.Children.Clear();
+        var profiles = _state.Gsw.Profiles.LoadAll();
+        for (int i = 0; i < profiles.Count; i++)
+        {
+            var p = profiles[i];
+            var btn = new Button
+            {
+                Content = $"gsw {p.Id} (+pin GCM)",
+                Style = Application.Current.Resources[i == 0 ? "BtnSecondary" : "BtnGhost"] as Style,
+                Padding = new Thickness(10, 5, 10, 5),
+                FontSize = 11.5,
+                Tag = p.Id,
+                Margin = new Thickness(0, 0, 8, 6),
+                ToolTip = $"{p.UserName} <{p.UserEmail}> · gh:{p.GhAccount}"
+            };
+            btn.Click += BtnGswSwitch_Click;
+            PanelGswButtons.Children.Add(btn);
+        }
+
+        var resetBtn = new Button
+        {
+            Content = "gsw reset",
+            Style = Application.Current.Resources["BtnGhost"] as Style,
+            Padding = new Thickness(10, 5, 10, 5),
+            FontSize = 11.5,
+            Tag = "reset",
+            Margin = new Thickness(0, 0, 0, 6),
+            ToolTip = "Clear local user.name/email/GCM overrides and fall back to ~/.gitconfig"
+        };
+        resetBtn.Click += BtnGswSwitch_Click;
+        PanelGswButtons.Children.Add(resetBtn);
     }
 
     private async Task LoadGswAsync()
@@ -161,6 +200,7 @@ public partial class ProjectWorkspaceView : UserControl
     public void SwitchTab(string tab)
     {
         _activeTab = tab;
+        _state.ViewState.LastVectorTabByProject[_project.FullPath] = tab;
         TabOverview.Style = Application.Current.Resources[tab == "Overview" ? "VectorTabActive" : "VectorTab"] as Style;
         TabGit.Style = Application.Current.Resources[tab == "Git" ? "VectorTabActive" : "VectorTab"] as Style;
         TabRoadmap.Style = Application.Current.Resources[tab == "Roadmap" ? "VectorTabActive" : "VectorTab"] as Style;

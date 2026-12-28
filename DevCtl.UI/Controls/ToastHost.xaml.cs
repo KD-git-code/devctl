@@ -28,34 +28,34 @@ public partial class ToastHost : UserControl
 
         var accentKey = kind switch
         {
-            ToastKind.Success => "Theme.Success",
-            ToastKind.Warning => "Theme.Warning",
-            ToastKind.Danger => "Theme.Danger",
-            _ => "Theme.Accent"
+            ToastKind.Success => "Semantic.Success",
+            ToastKind.Warning => "Semantic.Warning",
+            ToastKind.Danger => "Semantic.Danger",
+            _ => "Accent.Forge"
         };
 
         var card = new Border
         {
-            Background = Res("Theme.SurfaceElevated", Brushes.DimGray),
-            BorderBrush = Res("Theme.Border", Brushes.Gray),
+            Background = Res("Surface.Raised", Brushes.DimGray),
+            BorderBrush = Res("Border.Strong", Brushes.Gray),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(6),
             Margin = new Thickness(0, 0, 0, 8),
-            MinWidth = 260,
-            MaxWidth = 380,
+            MinWidth = 270,
+            MaxWidth = 400,
             Opacity = 0,
-            RenderTransform = new TranslateTransform(0, 12),
-            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 4, Opacity = 0.34, Color = Colors.Black }
+            RenderTransform = new TranslateTransform(0, 10),
+            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 4, Opacity = 0.38, Color = Colors.Black }
         };
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3.5) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var stripe = new Border
         {
             Background = Res(accentKey, Brushes.Teal),
-            CornerRadius = new CornerRadius(10, 0, 0, 10)
+            CornerRadius = new CornerRadius(6, 0, 0, 6)
         };
         Grid.SetColumn(stripe, 0);
         grid.Children.Add(stripe);
@@ -72,16 +72,33 @@ public partial class ToastHost : UserControl
             ToastList.Items.Remove(card);
         }
 
-        var dock = new DockPanel { Margin = new Thickness(12, 10, 12, 10) };
+        var dock = new DockPanel { Margin = new Thickness(11, 9, 8, 9) };
+
+        var closeBtn = new Button
+        {
+            Content = "✕",
+            Style = Application.Current?.Resources["BtnGhost"] as Style,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(6, 2, 6, 2),
+            FontSize = 10.5,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+            ToolTip = "Dismiss notification"
+        };
+        DockPanel.SetDock(closeBtn, Dock.Right);
+        closeBtn.Click += async (_, _) => await DismissAsync();
+        dock.Children.Add(closeBtn);
+
         if (!string.IsNullOrEmpty(actionLabel) && action is not null)
         {
             var btn = new Button
             {
                 Content = actionLabel,
                 Style = Application.Current?.Resources["BtnSecondary"] as Style,
-                Padding = new Thickness(10, 4, 10, 4),
-                FontSize = 11.5,
-                Margin = new Thickness(10, 0, 0, 0)
+                Padding = new Thickness(9, 3, 9, 3),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0)
             };
             DockPanel.SetDock(btn, Dock.Right);
             btn.Click += async (_, _) =>
@@ -96,8 +113,8 @@ public partial class ToastHost : UserControl
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Res("Theme.TextPrimary", Brushes.White),
-            FontSize = 12.5,
+            Foreground = Res("Text.Primary", Brushes.White),
+            FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center
         });
 

@@ -320,10 +320,15 @@ public sealed partial class GitActionService
         return PathGuard.IsValidProjectName(candidate) ? candidate : null;
     }
 
-    public static string InferScopeFromUrl(string? rawUrl)
+    public static string InferScopeFromUrl(string? rawUrl, GswProfileStore? store = null)
     {
         if (string.IsNullOrWhiteSpace(rawUrl)) return "personal";
         var u = rawUrl.Trim();
+        if (store is not null)
+        {
+            var matched = store.InferFromUrl(u);
+            if (matched is not null) return matched.Id;
+        }
         if (u.Contains(GswService.AcademicGhAccount, StringComparison.OrdinalIgnoreCase) ||
             u.Contains("se-sep", StringComparison.OrdinalIgnoreCase) ||
             u.Contains("iitm", StringComparison.OrdinalIgnoreCase))
@@ -335,7 +340,8 @@ public sealed partial class GitActionService
         string cloneUrl,
         string targetDir,
         string scope,
-        string? branch = null)
+        string? branch = null,
+        string? explicitGcmUsername = null)
     {
         var args = new List<string>
         {
@@ -344,12 +350,14 @@ public sealed partial class GitActionService
             "-c", "protocol.ext.allow=never"
         };
 
-        // Hint Windows Git Credential Manager with the exact GitHub account matching scope
+        // Hint Windows Git Credential Manager with the exact GitHub account matching scope/profile
         if (cloneUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
         {
-            var gcmUser = scope.Equals("academic", StringComparison.OrdinalIgnoreCase)
-                ? GswService.AcademicGhAccount
-                : GswService.PersonalGhAccount;
+            var gcmUser = !string.IsNullOrWhiteSpace(explicitGcmUsername)
+                ? explicitGcmUsername.Trim()
+                : scope.Equals("academic", StringComparison.OrdinalIgnoreCase)
+                    ? GswService.AcademicGhAccount
+                    : GswService.PersonalGhAccount;
             args.Add("-c");
             args.Add($"credential.https://github.com.username={gcmUser}");
         }
@@ -396,8 +404,11 @@ public sealed partial class GitActionService
         if (cleanBranch is not null && !IsValidBranchName(cleanBranch))
             return (false, "", $"Rejected invalid branch name '{cleanBranch}'.", "");
 
-        var normalizedScope = scope.Equals("academic", StringComparison.OrdinalIgnoreCase) ? "academic" : "personal";
-        var targetDir = ProjectScaffolder.ResolveTargetDirectory(devRoot, folderName, stack, normalizedScope);
+        var profileStore = new GswProfileStore();
+        var matchedProfile = profileStore.FindByIdOrAlias(scope);
+        var normalizedScope = matchedProfile?.Id ?? (scope.Equals("academic", StringComparison.OrdinalIgnoreCase) ? "academic" : "personal");
+        var folderScope = normalizedScope.Equals("academic", StringComparison.OrdinalIgnoreCase) ? "academic" : "personal";
+        var targetDir = ProjectScaffolder.ResolveTargetDirectory(devRoot, folderName, stack, folderScope);
         if (!PathGuard.IsWithinRoot(devRoot, targetDir))
             return (false, targetDir, "Blocked: resolved clone destination escapes canonical dev root.", "");
 
@@ -408,8 +419,9 @@ public sealed partial class GitActionService
         if (!string.IsNullOrWhiteSpace(parentDir))
             Directory.CreateDirectory(parentDir);
 
-        onLine?.Invoke($"Cloning ({transport}) -> {targetDir} (scope: {normalizedScope})…");
-        var gitArgs = BuildCloneArguments(cleanUrl, targetDir, normalizedScope, cleanBranch);
+        var gcmUser = matchedProfile?.GhAccount ?? (normalizedScope == "academic" ? GswService.AcademicGhAccount : GswService.PersonalGhAccount);
+        onLine?.Invoke($"Cloning ({transport}) -> {targetDir} (account: {normalizedScope} / {gcmUser})…");
+        var gitArgs = BuildCloneArguments(cleanUrl, targetDir, normalizedScope, cleanBranch, gcmUser);
         var res = await ProcessRunner.RunAsync(
             "git",
             gitArgs,
@@ -426,10 +438,16 @@ public sealed partial class GitActionService
         // External cloned code MUST start Untrusted until user explicitly approves
         db?.SetTrustState(folderName, targetDir, ProjectTrustState.Untrusted);
 
-        // Pin local GitHub GCM username so future push/pull matches selected personal/academic identity
+        // If a custom non-default account profile was chosen, set local author identity automatically
+        if (matchedProfile is not null && !matchedProfile.Id.Equals("personal", StringComparison.OrdinalIgnoreCase) && !matchedProfile.Id.Equals("academic", StringComparison.OrdinalIgnoreCase))
+        {
+            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.name", matchedProfile.UserName }, targetDir, 4000, ct: ct).ConfigureAwait(false);
+            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.email", matchedProfile.UserEmail }, targetDir, 4000, ct: ct).ConfigureAwait(false);
+        }
+
+        // Pin local GitHub GCM username so future push/pull matches selected account
         if (cleanUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
         {
-            var gcmUser = normalizedScope == "academic" ? GswService.AcademicGhAccount : GswService.PersonalGhAccount;
             await ProcessRunner.RunAsync(
                 "git",
                 new[] { "config", "--local", "credential.https://github.com.username", gcmUser },

@@ -21,8 +21,6 @@ namespace DevCtl.UI.Views.Meridian;
 public partial class MeridianDoctorView : UserControl
 {
     private readonly WorkstationState _state;
-    private readonly List<TelemetrySample> _samples = new();
-    private readonly List<KaggleLogEntry> _kaggleEntries = new();
     private readonly DispatcherTimer _autoCycleTimer;
     private readonly DispatcherTimer _kaggleWatchTimer;
 
@@ -32,6 +30,7 @@ public partial class MeridianDoctorView : UserControl
     private bool _hoveringStage;
     private string _docFilter = "ALL";
     private string _pkgCategoryFilter = "ALL";
+    private string _deck4BottomTab = "PATH";
 
     private IReadOnlyList<PythonEnvInfo> _envs = Array.Empty<PythonEnvInfo>();
     private PythonEnvInfo? _selectedEnv;
@@ -41,8 +40,10 @@ public partial class MeridianDoctorView : UserControl
     private string? _activeKaggleSlug;
     private CancellationTokenSource? _kaggleStreamCts;
     private bool _watchingActiveKernel;
+    private bool _suppressKaggleSelect;
 
     private IReadOnlyList<MaskedEnvVarEntry> _allEnvVars = Array.Empty<MaskedEnvVarEntry>();
+    private IReadOnlyList<PathEntryStatus> _pathEntries = Array.Empty<PathEntryStatus>();
     private bool _envsLoaded;
     private bool _kaggleLoaded;
     private bool _toolchainLoaded;
@@ -54,15 +55,48 @@ public partial class MeridianDoctorView : UserControl
         ("Systems Observatory", "Telemetry & Doctor"),
         ("Python Environment Manager", "Python Envs"),
         ("Kaggle Live Bridge", "Kaggle Live"),
-        ("Toolchain & Masked Vault", "Toolchain")
+        ("Toolchain, Vault & Cache", "Toolchain")
     };
 
-    public MeridianDoctorView(WorkstationState state, int initialDeckIndex = 0)
+    public MeridianDoctorView(WorkstationState state, int? explicitDeckIndex = null, bool focusCacheSweeper = false)
     {
         _state = state;
         InitializeComponent();
 
+        // Restore persistent MSO ViewState (0ms tab-switch continuity!)
+        var vs = _state.ViewState;
+        _activeDeckIndex = explicitDeckIndex is >= 0 and <= 3 ? explicitDeckIndex.Value : vs.MeridianActiveDeck;
+        vs.MeridianActiveDeck = _activeDeckIndex;
+        _windowSamples = vs.MeridianWindowSamples;
+        _autoCycleEnabled = vs.MeridianAutoCycle;
+        _docFilter = vs.MeridianDocFilter;
+        _pkgCategoryFilter = vs.MeridianPkgFilter;
+        _activeKaggleSlug = vs.MeridianActiveKaggleSlug;
+        _deck4BottomTab = focusCacheSweeper ? "CACHE" : "PATH";
+
+        ChkGpuWake.IsChecked = _state.AutoUpdater.AllowGpuWake;
+        ChkHidePydevd.IsChecked = vs.MeridianHidePydevd;
+
+        // Sync restored filter & window chip visual states immediately
+        foreach (var b in new[] { BtnWin2m, BtnWin5m, BtnWin15m })
+            b.Style = Application.Current.Resources[(string)b.Tag == _windowSamples.ToString() ? "ChipButtonActive" : "ChipButton"] as Style;
+        foreach (var b in new[] { DocChipAll, DocChipAttn, DocChipPy, DocChipGit })
+            b.Style = Application.Current.Resources[(string)b.Tag == _docFilter ? "ChipButtonActive" : "ChipButton"] as Style;
+        foreach (var b in new[] { PkgChipAll, PkgChipMl, PkgChipSci, PkgChipTool })
+            b.Style = Application.Current.Resources[(string)b.Tag == _pkgCategoryFilter ? "ChipButtonActive" : "ChipButton"] as Style;
+
+        if (_autoCycleEnabled)
+        {
+            BtnAutoCycle.Style = Application.Current.Resources["BtnPrimary"] as Style;
+            BtnAutoCycle.Content = "Auto-Cycle ON";
+        }
+
         ConfigurePlots();
+        MountInitialDeckImmediate(_activeDeckIndex);
+        ApplyDeck4BottomTab();
+
+        // Hydrate cached telemetry curves immediately before first tick (zero empty oscilloscope flash!)
+        HydrateTelemetryFromViewState();
 
         _autoCycleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
         _autoCycleTimer.Tick += (_, _) =>
@@ -70,6 +104,7 @@ public partial class MeridianDoctorView : UserControl
             if (_autoCycleEnabled && !_hoveringStage)
                 _ = SwitchDeckAsync((_activeDeckIndex + 1) % 4, direction: +1);
         };
+        if (_autoCycleEnabled) _autoCycleTimer.Start();
 
         _kaggleWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _kaggleWatchTimer.Tick += async (_, _) => await PollWatchedKaggleKernelAsync();
@@ -83,9 +118,19 @@ public partial class MeridianDoctorView : UserControl
             _state.AutoUpdater.SetMeridianVisibility(true);
             SyncLiveToggleVisuals();
             RenderDoctor();
-            await _state.AutoUpdater.SampleNowAsync();
-            if (initialDeckIndex is >= 1 and <= 3)
-                await SwitchDeckAsync(initialDeckIndex, direction: +1);
+
+            // Only sample immediately if we have no recent sample (< 2.5s old)
+            var existing = _state.ViewState.GetTelemetrySnapshot();
+            if (existing.Count == 0 || (DateTime.Now - existing[^1].TimestampLocal).TotalSeconds > 2.5)
+                await _state.AutoUpdater.SampleNowAsync();
+
+            // Hydrate active secondary deck instantly from L1/L2 cache
+            if (_activeDeckIndex == 1 && !_envsLoaded)
+                await LoadPythonEnvsAsync(forceRescan: false);
+            else if (_activeDeckIndex == 2 && !_kaggleLoaded)
+                await LoadKaggleRadarAsync(forceRefresh: false);
+            else if (_activeDeckIndex == 3 && !_toolchainLoaded)
+                await LoadToolchainAndVaultAsync(forceRefresh: false);
         };
 
         Unloaded += (_, _) =>
@@ -98,6 +143,27 @@ public partial class MeridianDoctorView : UserControl
             _kaggleWatchTimer.Stop();
             _kaggleStreamCts?.Cancel();
         };
+    }
+
+    private void MountInitialDeckImmediate(int idx)
+    {
+        for (int i = 0; i < 4; i++)
+            GetDeckElement(i).Visibility = i == idx ? Visibility.Visible : Visibility.Collapsed;
+        CompassNeedleRotate.Angle = idx * 90.0;
+        UpdateDeckChrome();
+    }
+
+    private void HydrateTelemetryFromViewState()
+    {
+        var snap = _state.ViewState.GetTelemetrySnapshot();
+        if (snap.Count == 0) return;
+        var latest = snap[^1];
+        TxtHudRam.Text = $"RAM {latest.RamPercent:F1}%";
+        TxtHudCommit.Text = $"CMT {latest.CommitPercent:F1}%";
+        TxtHudCpu.Text = $"CPU {latest.CpuPercent:F1}%";
+        TxtSampleCount.Text = $"{snap.Count} sample(s) · {latest.RamUsedGb:F1}/{latest.RamTotalGb:F1} GB RAM · {latest.TimestampLocal:HH:mm:ss}";
+        UpdateMemoryPlot();
+        UpdateGpuPlot(latest);
     }
 
     // ==================== 4-DECK ANIMATED CAROUSEL ====================
@@ -118,18 +184,19 @@ public partial class MeridianDoctorView : UserControl
         var outgoing = GetDeckElement(_activeDeckIndex);
         var incoming = GetDeckElement(targetIndex);
         _activeDeckIndex = targetIndex;
+        _state.ViewState.MeridianActiveDeck = targetIndex;
 
         UpdateDeckChrome();
         MotionService.RotateTo(CompassNeedleRotate, targetIndex * 90.0);
         await MotionService.CarouselSlideAsync(outgoing, incoming, direction);
 
-        // Lazy-load secondary decks cleanly off the UI thread on first visit
+        // Lazy-load secondary decks cleanly via 2-tier cache (0ms hit when warm!)
         if (targetIndex == 1 && !_envsLoaded)
-            await LoadPythonEnvsAsync();
+            await LoadPythonEnvsAsync(forceRescan: false);
         else if (targetIndex == 2 && !_kaggleLoaded)
-            await LoadKaggleRadarAsync();
+            await LoadKaggleRadarAsync(forceRefresh: false);
         else if (targetIndex == 3 && !_toolchainLoaded)
-            await LoadToolchainAndVaultAsync();
+            await LoadToolchainAndVaultAsync(forceRefresh: false);
     }
 
     private void UpdateDeckChrome()
@@ -169,6 +236,7 @@ public partial class MeridianDoctorView : UserControl
     private void BtnAutoCycle_Click(object sender, RoutedEventArgs e)
     {
         _autoCycleEnabled = !_autoCycleEnabled;
+        _state.ViewState.MeridianAutoCycle = _autoCycleEnabled;
         BtnAutoCycle.Style = Application.Current.Resources[_autoCycleEnabled ? "BtnPrimary" : "BtnGhost"] as Style;
         BtnAutoCycle.Content = _autoCycleEnabled ? "Auto-Cycle ON" : "Auto-Cycle";
         if (_autoCycleEnabled) _autoCycleTimer.Start();
@@ -205,13 +273,11 @@ public partial class MeridianDoctorView : UserControl
     {
         Dispatcher.InvokeAsync(() =>
         {
-            _samples.Add(sample);
-            if (_samples.Count > 360) _samples.RemoveAt(0);
-
+            var snap = _state.ViewState.GetTelemetrySnapshot();
             TxtHudRam.Text = $"RAM {sample.RamPercent:F1}%";
             TxtHudCommit.Text = $"CMT {sample.CommitPercent:F1}%";
             TxtHudCpu.Text = $"CPU {sample.CpuPercent:F1}%";
-            TxtSampleCount.Text = $"{_samples.Count} sample(s) · {sample.RamUsedGb:F1}/{sample.RamTotalGb:F1} GB RAM · {sample.TimestampLocal:HH:mm:ss}";
+            TxtSampleCount.Text = $"{snap.Count} sample(s) · {sample.RamUsedGb:F1}/{sample.RamTotalGb:F1} GB RAM · {sample.TimestampLocal:HH:mm:ss}";
 
             UpdateMemoryPlot();
             UpdateGpuPlot(sample);
@@ -220,7 +286,7 @@ public partial class MeridianDoctorView : UserControl
 
     private void UpdateMemoryPlot()
     {
-        var slice = _samples.TakeLast(_windowSamples).ToList();
+        var slice = _state.ViewState.GetTelemetrySnapshot().TakeLast(_windowSamples).ToList();
         if (slice.Count == 0) return;
 
         var plt = PlotMemCpu.Plot;
@@ -288,7 +354,7 @@ public partial class MeridianDoctorView : UserControl
         OverlayGpuIdle.Visibility = Visibility.Collapsed;
         TxtGpuMeta.Text = $"Active CUDA · {latest.GpuVramUsedMb}/{latest.GpuVramTotalMb} MiB · {latest.GpuTempC}°C · {latest.GpuUtilPercent}% util";
 
-        var slice = _samples.TakeLast(_windowSamples).ToList();
+        var slice = _state.ViewState.GetTelemetrySnapshot().TakeLast(_windowSamples).ToList();
         var plt = PlotGpu.Plot;
         plt.Clear();
 
@@ -315,7 +381,7 @@ public partial class MeridianDoctorView : UserControl
 
     private void PlotMemCpu_MouseMove(object sender, MouseEventArgs e)
     {
-        var slice = _samples.TakeLast(_windowSamples).ToList();
+        var slice = _state.ViewState.GetTelemetrySnapshot().TakeLast(_windowSamples).ToList();
         if (slice.Count < 2 || _memCrosshair is null) return;
 
         var pos = e.GetPosition(PlotMemCpu);
@@ -346,6 +412,7 @@ public partial class MeridianDoctorView : UserControl
     {
         if (sender is not Button { Tag: string s } || !int.TryParse(s, out int n)) return;
         _windowSamples = n;
+        _state.ViewState.MeridianWindowSamples = n;
         foreach (var b in new[] { BtnWin2m, BtnWin5m, BtnWin15m })
             b.Style = Application.Current.Resources[b == sender ? "ChipButtonActive" : "ChipButton"] as Style;
         UpdateMemoryPlot();
@@ -354,7 +421,11 @@ public partial class MeridianDoctorView : UserControl
     private void ChkGpuWake_Click(object sender, RoutedEventArgs e)
         => _state.AutoUpdater.SetAllowGpuWake(ChkGpuWake.IsChecked == true);
 
-    private void OnStateChanged() => Dispatcher.Invoke(RenderDoctor);
+    private void OnStateChanged() => Dispatcher.Invoke(() =>
+    {
+        RenderDoctor();
+        if (_toolchainLoaded) RenderBuildCaches();
+    });
     private void OnUpdaterStatusChanged() => Dispatcher.Invoke(SyncLiveToggleVisuals);
 
     private void SyncLiveToggleVisuals()
@@ -421,6 +492,7 @@ public partial class MeridianDoctorView : UserControl
     {
         if (sender is not Button { Tag: string tag }) return;
         _docFilter = tag;
+        _state.ViewState.MeridianDocFilter = tag;
         foreach (var b in new[] { DocChipAll, DocChipAttn, DocChipPy, DocChipGit })
             b.Style = Application.Current.Resources[(string)b.Tag == tag ? "ChipButtonActive" : "ChipButton"] as Style;
         RenderDoctor();
@@ -484,16 +556,36 @@ public partial class MeridianDoctorView : UserControl
 
     private async Task LoadPythonEnvsAsync(bool forceRescan = false)
     {
-        if (forceRescan) _state.PythonEnvs.InvalidateCache();
+        if (forceRescan)
+        {
+            _state.PythonEnvs.InvalidateCache();
+            _state.Cache.InvalidatePrefix("meridian.pyenvs");
+        }
+
+        if (!forceRescan && _state.Cache.TryGet<List<PythonEnvInfo>>("meridian.pyenvs", out var cached, out var stale) &&
+            cached is not null && cached.Count > 0)
+        {
+            _envs = cached;
+            _envsLoaded = true;
+            BindPythonEnvsUi();
+            if (!stale) return;
+        }
+
         TxtEnvScanMeta.Text = "Scanning Python environments (.dist-info/METADATA)…";
         _envs = await Task.Run(() => _state.PythonEnvs.DiscoverEnvironments(_state.Config.DevRoot, _state.Projects));
         _envsLoaded = true;
+        _state.Cache.Set("meridian.pyenvs", _envs.ToList(), TimeSpan.FromMinutes(10), persistToDisk: false);
+        BindPythonEnvsUi();
+    }
 
+    private void BindPythonEnvsUi()
+    {
         var vms = _envs.Select(e => new EnvItemVm(e)).ToList();
         LstEnvs.ItemsSource = vms;
         if (vms.Count > 0)
         {
-            var prevIdx = _selectedEnv is null ? 0 : Math.Max(0, vms.FindIndex(v => v.Model.Id == _selectedEnv.Id));
+            var wantedId = _selectedEnv?.Id ?? _state.ViewState.MeridianSelectedEnvId;
+            var prevIdx = string.IsNullOrEmpty(wantedId) ? 0 : Math.Max(0, vms.FindIndex(v => v.Model.Id == wantedId));
             LstEnvs.SelectedIndex = prevIdx;
         }
     }
@@ -502,6 +594,7 @@ public partial class MeridianDoctorView : UserControl
     {
         if (LstEnvs.SelectedItem is not EnvItemVm vm) return;
         _selectedEnv = vm.Model;
+        _state.ViewState.MeridianSelectedEnvId = _selectedEnv.Id;
         TxtEnvHeader.Text = $"{_selectedEnv.DisplayName.ToUpperInvariant()}  ·  {_selectedEnv.PackageCount} PACKAGES";
         TxtEnvScanMeta.Text = $"Python {_selectedEnv.PythonVersion}  ·  {_selectedEnv.PythonExePath}  ·  parsed in {_selectedEnv.ScanMs:F1} ms";
         RenderPackageGrid();
@@ -529,6 +622,7 @@ public partial class MeridianDoctorView : UserControl
     {
         if (sender is not Button { Tag: string tag }) return;
         _pkgCategoryFilter = tag;
+        _state.ViewState.MeridianPkgFilter = tag;
         foreach (var b in new[] { PkgChipAll, PkgChipMl, PkgChipSci, PkgChipTool })
             b.Style = Application.Current.Resources[(string)b.Tag == tag ? "ChipButtonActive" : "ChipButton"] as Style;
         RenderPackageGrid();
@@ -621,21 +715,32 @@ public partial class MeridianDoctorView : UserControl
 
     // ==================== DECK 03: KAGGLE LIVE BRIDGE ====================
 
-    private async Task LoadKaggleRadarAsync()
+    private async Task LoadKaggleRadarAsync(bool forceRefresh = false)
     {
+        if (forceRefresh) _state.Cache.InvalidatePrefix("meridian.kaggle");
+
+        // Instant L1/L2 cache hydration (0ms return on tab switch!)
+        if (!forceRefresh && _state.Cache.TryGet<List<KaggleKernelSummary>>("meridian.kaggle.kernels", out var cached, out var stale) &&
+            cached is not null)
+        {
+            _kernels = cached;
+            _kaggleLoaded = true;
+            BindKaggleRadarUi(fromCache: true);
+            RestorePersistedKaggleLogs();
+            if (!stale) return;
+        }
+
         TxtKaggleRadarMeta.Text = "Querying `kaggle kernels list --mine --format json`…";
         // Phase 1: fast list (~1.5s) so notebooks render immediately
         _kernels = await Task.Run(() => _state.Kaggle.ListMyKernelsAsync(limit: 15, probeTopStatuses: false));
         _kaggleLoaded = true;
+        _state.Cache.Set("meridian.kaggle.kernels", _kernels.ToList(), TimeSpan.FromMinutes(3));
+        BindKaggleRadarUi(fromCache: false);
 
-        var vms = _kernels.Select(k => new KaggleKernelRowVm(k)).ToList();
-        LstKaggleKernels.ItemsSource = vms;
-        TxtKaggleRadarMeta.Text = vms.Count > 0
-            ? $"{vms.Count} Kaggle notebook(s) · probing live worker statuses…"
-            : "No Kaggle notebooks returned (verify `kaggle` CLI authentication).";
-
-        if (vms.Count > 0 && LstKaggleKernels.SelectedItem is null)
+        if (_kernels.Count > 0 && string.IsNullOrEmpty(_activeKaggleSlug))
+        {
             LstKaggleKernels.SelectedIndex = 0;
+        }
 
         // Phase 2: enrich top 4 statuses in background without blocking initial UI render
         if (_kernels.Count > 0)
@@ -651,23 +756,55 @@ public partial class MeridianDoctorView : UserControl
                 mutable[idx] = mutable[idx] with { Status = st, StatusDetail = detail };
 
             _kernels = mutable;
-            var prevSlug = _activeKaggleSlug;
-            var enriched = _kernels.Select(k => new KaggleKernelRowVm(k)).ToList();
-            LstKaggleKernels.ItemsSource = enriched;
-            TxtKaggleRadarMeta.Text = $"{enriched.Count} Kaggle notebook(s) discovered · click any row to inspect or stream live (-f)";
-            if (!string.IsNullOrEmpty(prevSlug))
-            {
-                var match = enriched.FirstOrDefault(v => v.Model.Ref.Equals(prevSlug, StringComparison.OrdinalIgnoreCase));
-                if (match is not null)
-                    UpdateKaggleStatusPill(match.Model.Status);
-            }
+            _state.Cache.Set("meridian.kaggle.kernels", _kernels.ToList(), TimeSpan.FromMinutes(3));
+            BindKaggleRadarUi(fromCache: false);
+            TxtKaggleRadarMeta.Text = $"{_kernels.Count} Kaggle notebook(s) discovered · click any row to inspect or stream live (-f)";
         }
     }
 
-    private async void BtnRefreshKaggle_Click(object sender, RoutedEventArgs e) => await LoadKaggleRadarAsync();
+    private void BindKaggleRadarUi(bool fromCache)
+    {
+        var prevSlug = _activeKaggleSlug;
+        var vms = _kernels.Select(k => new KaggleKernelRowVm(k)).ToList();
+        _suppressKaggleSelect = true;
+        try
+        {
+            LstKaggleKernels.ItemsSource = vms;
+            if (!string.IsNullOrEmpty(prevSlug))
+            {
+                var idx = vms.FindIndex(v => v.Model.Ref.Equals(prevSlug, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) LstKaggleKernels.SelectedIndex = idx;
+                var match = vms.FirstOrDefault(v => v.Model.Ref.Equals(prevSlug, StringComparison.OrdinalIgnoreCase));
+                if (match is not null) UpdateKaggleStatusPill(match.Model.Status);
+            }
+        }
+        finally
+        {
+            _suppressKaggleSelect = false;
+        }
+
+        TxtKaggleRadarMeta.Text = vms.Count > 0
+            ? (fromCache ? $"{vms.Count} Kaggle notebook(s) (cached · click ↻ to refresh)" : $"{vms.Count} Kaggle notebook(s) · probing live worker statuses…")
+            : "No Kaggle notebooks returned (verify `kaggle` CLI authentication).";
+    }
+
+    private void RestorePersistedKaggleLogs()
+    {
+        var vs = _state.ViewState;
+        if (string.IsNullOrWhiteSpace(vs.MeridianActiveKaggleSlug)) return;
+        _activeKaggleSlug = vs.MeridianActiveKaggleSlug;
+        TxtKagActiveSlug.Text = _activeKaggleSlug;
+        TxtKagCmdPreview.Text = $"$ kaggle kernels logs {_activeKaggleSlug}";
+        UpdateKaggleStatusPill(vs.MeridianActiveKaggleStatus);
+        if (vs.MeridianKaggleLogs.Count > 0)
+            RenderKaggleLogText();
+    }
+
+    private async void BtnRefreshKaggle_Click(object sender, RoutedEventArgs e) => await LoadKaggleRadarAsync(forceRefresh: true);
 
     private async void LstKaggleKernels_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_suppressKaggleSelect) return;
         if (LstKaggleKernels.SelectedItem is not KaggleKernelRowVm vm) return;
         await SelectAndFetchKaggleKernelAsync(vm.Model.Ref, vm.Model.Status);
     }
@@ -694,11 +831,12 @@ public partial class MeridianDoctorView : UserControl
     {
         _kaggleStreamCts?.Cancel();
         _activeKaggleSlug = slug;
+        _state.ViewState.MeridianActiveKaggleSlug = slug;
         TxtKagActiveSlug.Text = slug;
         TxtKagCmdPreview.Text = $"$ kaggle kernels logs {slug}";
         UpdateKaggleStatusPill(initialStatus);
 
-        _kaggleEntries.Clear();
+        lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Clear();
         TxtKaggleLogs.Text = "Fetching latest status & execution logs from Kaggle…";
 
         var cts = new CancellationTokenSource();
@@ -721,7 +859,7 @@ public partial class MeridianDoctorView : UserControl
 
         await Task.Run(() => _state.Kaggle.StreamKernelLogsAsync(slug, follow: false, entry =>
         {
-            lock (_kaggleEntries) _kaggleEntries.Add(entry);
+            lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Add(entry);
         }, cts.Token));
 
         if (!cts.IsCancellationRequested)
@@ -741,7 +879,7 @@ public partial class MeridianDoctorView : UserControl
         _kaggleStreamCts = cts;
 
         var slug = _activeKaggleSlug;
-        _kaggleEntries.Clear();
+        lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Clear();
         TxtKaggleLogs.Text = $"Streaming live logs via `kaggle kernels logs -f {slug}`…\n";
         TxtKagCmdPreview.Text = $"$ kaggle kernels logs -f {slug}";
         BtnStreamLogs.Visibility = Visibility.Collapsed;
@@ -751,7 +889,7 @@ public partial class MeridianDoctorView : UserControl
 
         var (_, msg) = await Task.Run(() => _state.Kaggle.StreamKernelLogsAsync(slug, follow: true, entry =>
         {
-            lock (_kaggleEntries) _kaggleEntries.Add(entry);
+            lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Add(entry);
             if (!(ChkHidePydevd.IsChecked == true && entry.IsNoise))
             {
                 Dispatcher.InvokeAsync(() =>
@@ -833,13 +971,17 @@ public partial class MeridianDoctorView : UserControl
             targetProject: target);
     }
 
-    private void ChkHidePydevd_Click(object sender, RoutedEventArgs e) => RenderKaggleLogText();
+    private void ChkHidePydevd_Click(object sender, RoutedEventArgs e)
+    {
+        _state.ViewState.MeridianHidePydevd = ChkHidePydevd.IsChecked == true;
+        RenderKaggleLogText();
+    }
 
     private void RenderKaggleLogText()
     {
         bool hideNoise = ChkHidePydevd.IsChecked == true;
         List<KaggleLogEntry> snapshot;
-        lock (_kaggleEntries) snapshot = _kaggleEntries.ToList();
+        lock (_state.ViewState.Sync) snapshot = _state.ViewState.MeridianKaggleLogs.ToList();
 
         var visible = snapshot.Where(e => !hideNoise || !e.IsNoise).Select(e => e.Formatted).ToList();
         TxtKaggleLogs.Text = visible.Count > 0
@@ -851,6 +993,7 @@ public partial class MeridianDoctorView : UserControl
     private void UpdateKaggleStatusPill(string status)
     {
         var st = (status ?? "UNKNOWN").ToUpperInvariant();
+        _state.ViewState.MeridianActiveKaggleStatus = st;
         TxtKagStatus.Text = st == "RUNNING" ? "● RUNNING" : st == "COMPLETE" ? "✓ COMPLETE" : st;
         (KagStatusBadge.Background, TxtKagStatus.Foreground) = st switch
         {
@@ -862,30 +1005,129 @@ public partial class MeridianDoctorView : UserControl
         };
     }
 
-    // ==================== DECK 04: TOOLCHAIN & MASKED ENV VAULT ====================
+    // ==================== DECK 04: TOOLCHAIN, MASKED VAULT & BUILD-CACHE SWEEPER ====================
 
     private async Task LoadToolchainAndVaultAsync(bool forceRefresh = false)
     {
+        if (forceRefresh) _state.Cache.InvalidatePrefix("meridian.toolchain");
+
+        IReadOnlyList<ToolchainToolInfo> tools;
+        if (!forceRefresh && _state.Cache.TryGet<List<ToolchainToolInfo>>("meridian.toolchain.tools", out var cachedTools, out var stale) &&
+            cachedTools is not null)
+        {
+            tools = cachedTools;
+            BindToolchainUi(tools);
+            if (!stale)
+            {
+                _allEnvVars = await Task.Run(() => ToolchainInspectorService.InspectEnvironmentVault());
+                RenderEnvVault();
+                _pathEntries = await Task.Run(() => ToolchainInspectorService.InspectUserPath());
+                _toolchainLoaded = true;
+                RenderDeck4BottomPanel();
+                if (_state.CacheReport is null) _ = _state.RefreshBuildCacheReportAsync(force: false);
+                return;
+            }
+        }
+
         var toolsTask = Task.Run(() => _state.Toolchain.InspectToolchainAsync(forceRefresh));
         var envTask = Task.Run(() => ToolchainInspectorService.InspectEnvironmentVault());
         var pathTask = Task.Run(() => ToolchainInspectorService.InspectUserPath());
 
         await Task.WhenAll(toolsTask, envTask, pathTask);
 
-        var tools = toolsTask.Result;
-        var okCount = tools.Count(t => t.Installed);
-        TxtToolCount.Text = $"{okCount} / {tools.Count} Installed";
-        LstToolchain.ItemsSource = tools.Select(t => new ToolRowVm(t)).ToList();
+        tools = toolsTask.Result;
+        _state.Cache.Set("meridian.toolchain.tools", tools.ToList(), TimeSpan.FromMinutes(15));
+        BindToolchainUi(tools);
 
         _allEnvVars = envTask.Result;
         RenderEnvVault();
 
-        var paths = pathTask.Result;
-        var dead = paths.Count(p => !p.Exists);
-        TxtPathSummary.Text = dead == 0 ? $"{paths.Count} entries · 0 dead" : $"{paths.Count} entries · {dead} DEAD";
-        TxtPathSummary.Foreground = dead == 0 ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Semantic.Warning");
-        GridPathEntries.ItemsSource = paths.Select(p => new PathRowVm(p)).ToList();
+        _pathEntries = pathTask.Result;
         _toolchainLoaded = true;
+        RenderDeck4BottomPanel();
+
+        if (forceRefresh || _state.CacheReport is null)
+            await _state.RefreshBuildCacheReportAsync(force: forceRefresh);
+        RenderBuildCaches();
+    }
+
+    private void BindToolchainUi(IReadOnlyList<ToolchainToolInfo> tools)
+    {
+        var okCount = tools.Count(t => t.Installed);
+        TxtToolCount.Text = $"{okCount} / {tools.Count} Installed";
+        LstToolchain.ItemsSource = tools.Select(t => new ToolRowVm(t)).ToList();
+    }
+
+    private void BtnDeck4SubTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag }) return;
+        _deck4BottomTab = tag;
+        ApplyDeck4BottomTab();
+        RenderDeck4BottomPanel();
+    }
+
+    private void ApplyDeck4BottomTab()
+    {
+        bool isCache = _deck4BottomTab == "CACHE";
+        BtnSubTabCache.Style = Application.Current.Resources[isCache ? "ChipButtonActive" : "ChipButton"] as Style;
+        BtnSubTabPath.Style = Application.Current.Resources[!isCache ? "ChipButtonActive" : "ChipButton"] as Style;
+        GridBuildCaches.Visibility = isCache ? Visibility.Visible : Visibility.Collapsed;
+        GridPathEntries.Visibility = !isCache ? Visibility.Visible : Visibility.Collapsed;
+        BtnRescanCache.Visibility = isCache ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderDeck4BottomPanel()
+    {
+        if (_deck4BottomTab == "CACHE")
+        {
+            RenderBuildCaches();
+        }
+        else
+        {
+            var dead = _pathEntries.Count(p => !p.Exists);
+            TxtBottomRightSummary.Text = dead == 0 ? $"{_pathEntries.Count} entries · 0 dead" : $"{_pathEntries.Count} entries · {dead} DEAD";
+            TxtBottomRightSummary.Foreground = dead == 0 ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Semantic.Warning");
+            GridPathEntries.ItemsSource = _pathEntries.Select(p => new PathRowVm(p)).ToList();
+        }
+    }
+
+    private void RenderBuildCaches()
+    {
+        var report = _state.CacheReport;
+        if (report is null)
+        {
+            if (_deck4BottomTab == "CACHE")
+            {
+                TxtBottomRightSummary.Text = "Scanning caches…";
+                TxtBottomRightSummary.Foreground = UiRes.Brush("Text.Muted");
+            }
+            return;
+        }
+
+        GridBuildCaches.ItemsSource = report.Projects.Select(p => new RepoCacheRowVm(p)).ToList();
+        if (_deck4BottomTab == "CACHE")
+        {
+            TxtBottomRightSummary.Text = report.Projects.Count == 0
+                ? "0 MB reclaimable · Clean"
+                : $"{report.TotalLabel} across {report.Projects.Count} repo(s)";
+            TxtBottomRightSummary.Foreground = report.TotalMb >= 100 ? UiRes.Brush("Accent.Forge") : UiRes.Brush("Semantic.Success");
+        }
+    }
+
+    private async void BtnRescanCache_Click(object sender, RoutedEventArgs e)
+    {
+        TxtBottomRightSummary.Text = "Rescanning…";
+        await _state.RefreshBuildCacheReportAsync(force: true);
+        RenderBuildCaches();
+        _state.NotifyToast("Build-cache footprint rescanned.", ToastKind.Info, 1800);
+    }
+
+    private async void BtnSweepRepoCache_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: RepoCacheRowVm vm }) return;
+        var proj = _state.FindProject(vm.Model.ProjectPath);
+        if (proj is null) return;
+        await _state.ExecuteCommandAsync("cache.clean-repo", targetProject: proj);
     }
 
     private void RenderEnvVault()
@@ -912,7 +1154,7 @@ public partial class MeridianDoctorView : UserControl
         await _state.RefreshAllAsync();
         await _state.AutoUpdater.SampleNowAsync();
         if (_activeDeckIndex == 1) await LoadPythonEnvsAsync(forceRescan: true);
-        else if (_activeDeckIndex == 2) await LoadKaggleRadarAsync();
+        else if (_activeDeckIndex == 2) await LoadKaggleRadarAsync(forceRefresh: true);
         else if (_activeDeckIndex == 3) await LoadToolchainAndVaultAsync(forceRefresh: true);
     }
 
@@ -1009,5 +1251,14 @@ public partial class MeridianDoctorView : UserControl
         public string StateLabel => Model.Exists ? "OK" : "DEAD";
         public WpfBrush StateFg => Model.Exists ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Semantic.Danger");
         public PathRowVm(PathEntryStatus m) => Model = m;
+    }
+
+    public sealed class RepoCacheRowVm
+    {
+        public RepoCacheFootprint Model { get; }
+        public string ProjectName => Model.ProjectName;
+        public string SizeLabel => Model.SizeLabel;
+        public string FoldersSummary => string.Join(", ", Model.Directories.Select(d => d.CacheType).Distinct(StringComparer.OrdinalIgnoreCase)) + $" ({Model.DirectoryCount})";
+        public RepoCacheRowVm(RepoCacheFootprint m) => Model = m;
     }
 }

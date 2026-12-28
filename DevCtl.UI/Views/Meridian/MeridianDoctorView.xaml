@@ -591,10 +591,10 @@
                     <Border Grid.Row="0" Style="{StaticResource Panel}" Padding="11">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                                <TextBox x:Name="TxtEnvFilter" DockPanel.Dock="Right" Width="190" Tag="Filter env vars…" FontSize="11" Padding="7,3" TextChanged="TxtEnvFilter_TextChanged"/>
+                                <TextBox x:Name="TxtEnvFilter" DockPanel.Dock="Right" Width="180" Tag="Filter env vars…" FontSize="11" Padding="7,3" Margin="10,0,0,0" TextChanged="TxtEnvFilter_TextChanged"/>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="MASKED ENVIRONMENT VARIABLE VAULT" Style="{StaticResource Text.Section}" FontSize="9.5"/>
-                                    <TextBlock Text="All KEY / TOKEN / SECRET / PASS / AUTH values auto-masked · Zero copy-secret exposure" Style="{StaticResource Text.Meta}" FontSize="10"/>
+                                    <TextBlock Text="KEY / TOKEN / SECRET / PASS / AUTH auto-masked · Zero secret exposure" Style="{StaticResource Text.Meta}" FontSize="10" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                             </DockPanel>
 
@@ -616,22 +616,47 @@
 
                     <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="11">
                         <DockPanel>
-                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                                <TextBlock x:Name="TxtPathSummary" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}"/>
-                                <TextBlock Text="USER PATH INTEGRITY" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtBottomRightSummary" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <Button x:Name="BtnRescanCache" Content="↻" Style="{StaticResource BtnGhost}" Padding="6,1" FontSize="10.5" Click="BtnRescanCache_Click" ToolTip="Rescan regenerable repo caches" Visibility="Collapsed"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnSubTabCache" Content="Build-Cache Sweeper" Style="{StaticResource ChipButton}" Padding="8,2" FontSize="10" Click="BtnDeck4SubTab_Click" Tag="CACHE" Margin="0,0,5,0"/>
+                                    <Button x:Name="BtnSubTabPath" Content="User PATH Integrity" Style="{StaticResource ChipButtonActive}" Padding="8,2" FontSize="10" Click="BtnDeck4SubTab_Click" Tag="PATH"/>
+                                </StackPanel>
                             </DockPanel>
-                            <DataGrid x:Name="GridPathEntries">
-                                <DataGrid.Columns>
-                                    <DataGridTemplateColumn Header="STATE" Width="64">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding StateLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{Binding StateFg}"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-                                    <DataGridTextColumn Header="DIRECTORY" Binding="{Binding DirectoryPath}" Width="*" FontFamily="{StaticResource Font.Mono}"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
+
+                            <Grid>
+                                <DataGrid x:Name="GridPathEntries" Visibility="Visible">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="STATE" Width="64">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding StateLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{Binding StateFg}"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="DIRECTORY" Binding="{Binding DirectoryPath}" Width="*" FontFamily="{StaticResource Font.Mono}"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <DataGrid x:Name="GridBuildCaches" Visibility="Collapsed">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="REPOSITORY" Binding="{Binding ProjectName}" Width="1.1*" FontWeight="SemiBold"/>
+                                        <DataGridTextColumn Header="RECLAIMABLE" Binding="{Binding SizeLabel}" Width="106" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Forge}"/>
+                                        <DataGridTextColumn Header="CACHE FOLDERS" Binding="{Binding FoldersSummary}" Width="1.35*" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
+                                        <DataGridTemplateColumn Header="CLEAN" Width="76">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="Sweep" Style="{StaticResource BtnSecondary}" Padding="7,2" FontSize="10"
+                                                            Click="BtnSweepRepoCache_Click" Tag="{Binding}" ToolTip="Safely remove allowlisted bin/obj/__pycache__/.ruff_cache/.next folders"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
                         </DockPanel>
                     </Border>
                 </Grid>

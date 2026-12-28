@@ -47,6 +47,9 @@ public partial class MlRunsView : UserControl
 
     private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => Render();
 
+    private void BtnKaggleBridge_Click(object sender, RoutedEventArgs e)
+        => _state.RequestNavigate("Doctor", "Ml");
+
     private void BtnArtifact_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: MlRunRowVm vm })

@@ -6,6 +6,7 @@ using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Persistence;
 using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
@@ -42,6 +43,8 @@ public partial class App : Application
         sc.AddSingleton(_ => DevCtlConfig.CreateDefault());
         sc.AddSingleton<DevCtlStateStore>();
         sc.AddSingleton<DevCtlDb>();
+        sc.AddSingleton<DevCtlCacheService>();
+        sc.AddSingleton<BuildCacheService>();
         sc.AddSingleton<GswService>();
         sc.AddSingleton<ICommandRegistry, CommandRegistry>();
         sc.AddSingleton<OperationExecutor>();

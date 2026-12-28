@@ -42,6 +42,21 @@ public partial class AuditLogView : UserControl
         GridAudit.ItemsSource = list;
         TxtSubtitle.Text = $"{list.Count} audited entry(ies) · SecretRedactor active · {_state.Db.DbPath}";
 
+        if (_state.ViewState.PendingAuditFocus is { } focus)
+        {
+            _state.ViewState.PendingAuditFocus = null;
+            var match = list.FirstOrDefault(r =>
+                r.CommandId.Equals(focus.CommandId, StringComparison.OrdinalIgnoreCase) &&
+                r.Target.Equals(focus.Target, StringComparison.OrdinalIgnoreCase) &&
+                Math.Abs((r.Model.TimestampUtc - focus.TimestampUtc).TotalSeconds) <= 2);
+            if (match is not null)
+            {
+                GridAudit.SelectedItem = match;
+                GridAudit.ScrollIntoView(match);
+                return;
+            }
+        }
+
         if (list.Count > 0 && GridAudit.SelectedItem is null)
             GridAudit.SelectedIndex = 0;
     }

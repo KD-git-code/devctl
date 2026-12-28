@@ -19,6 +19,24 @@ public partial class RepositoriesView : UserControl
     {
         _state = state;
         InitializeComponent();
+
+        // Restore persisted filter, sort, and search query from ViewState
+        _filter = _state.ViewState.ReposFilter;
+        _sort = _state.ViewState.ReposSort;
+        TxtSearch.Text = _state.ViewState.ReposSearch;
+
+        foreach (var b in PanelChips.Children.OfType<Button>())
+            b.Style = Application.Current.Resources[string.Equals(b.Tag as string, _filter, StringComparison.OrdinalIgnoreCase) ? "ChipButtonActive" : "ChipButton"] as Style;
+
+        foreach (var item in CmbSort.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag as string, _sort, StringComparison.OrdinalIgnoreCase))
+            {
+                CmbSort.SelectedItem = item;
+                break;
+            }
+        }
+
         _ready = true;
         _state.StateChanged += OnStateChanged;
         Unloaded += (_, _) => _state.StateChanged -= OnStateChanged;
@@ -73,12 +91,18 @@ public partial class RepositoriesView : UserControl
     {
         if (sender is not Button clicked || clicked.Tag is not string tag) return;
         _filter = tag;
+        _state.ViewState.ReposFilter = tag;
         foreach (var b in PanelChips.Children.OfType<Button>())
             b.Style = Application.Current.Resources[b == clicked ? "ChipButtonActive" : "ChipButton"] as Style;
         Render();
     }
 
-    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => Render();
+    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_ready) return;
+        _state.ViewState.ReposSearch = TxtSearch.Text ?? "";
+        Render();
+    }
 
     private void CmbSort_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -86,6 +110,7 @@ public partial class RepositoriesView : UserControl
         if (CmbSort.SelectedItem is ComboBoxItem { Tag: string s })
         {
             _sort = s;
+            _state.ViewState.ReposSort = s;
             Render();
         }
     }

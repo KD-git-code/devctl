@@ -46,9 +46,12 @@ public partial class SettingsView : UserControl
         LstArchived.ItemsSource = st.ArchivedProjects.ToList();
         TxtNoArchived.Visibility = st.ArchivedProjects.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        LstGswProfiles.ItemsSource = _state.Gsw.Profiles.LoadAll().Select(p => new GswProfileVm(p)).ToList();
+
         TxtPaths.Text =
             $"Dev Root:     {_state.Config.DevRoot}\n" +
             $"Vaults Root:  {_state.Config.VaultsRoot}\n" +
+            $"gsw Accounts: {_state.Gsw.Profiles.ConfigPath}\n" +
             $"DevCtl DB:    {_state.Db.DbPath}\n" +
             $"MLBridge DB:  {_state.Config.MlBridgeDbPath}";
     }
@@ -66,6 +69,56 @@ public partial class SettingsView : UserControl
     {
         if (sender is Button { Tag: string name })
             _state.RestoreArchivedByName(name);
+    }
+
+    private void BtnToggleAddGsw_Click(object sender, RoutedEventArgs e)
+    {
+        PanelAddGsw.Visibility = PanelAddGsw.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        TxtGswErr.Text = "";
+        if (PanelAddGsw.Visibility == Visibility.Visible) TxtGswId.Focus();
+    }
+
+    private void BtnSaveGsw_Click(object sender, RoutedEventArgs e)
+    {
+        var id = (TxtGswId.Text ?? "").Trim().ToLowerInvariant();
+        var name = (TxtGswName.Text ?? "").Trim();
+        var email = (TxtGswEmail.Text ?? "").Trim();
+        var gh = (TxtGswGh.Text ?? "").Trim();
+
+        var profile = new GswProfile(
+            Id: id,
+            Label: string.IsNullOrEmpty(id) ? "" : char.ToUpperInvariant(id[0]) + id[1..],
+            UserName: name,
+            UserEmail: email,
+            GhAccount: gh,
+            Aliases: new[] { id },
+            AutoMatchOwners: new[] { gh },
+            AutoMatchPathFragments: Array.Empty<string>(),
+            IsBuiltIn: false);
+
+        var (ok, msg) = _state.Gsw.Profiles.Upsert(profile);
+        if (!ok)
+        {
+            TxtGswErr.Text = msg;
+            return;
+        }
+
+        TxtGswId.Text = "";
+        TxtGswName.Text = "";
+        TxtGswEmail.Text = "";
+        TxtGswGh.Text = "";
+        TxtGswErr.Text = "";
+        PanelAddGsw.Visibility = Visibility.Collapsed;
+        Render();
+        _state.NotifyToast(msg, ToastKind.Success, 2600);
+    }
+
+    private void BtnRemoveGsw_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: GswProfileVm vm }) return;
+        var (ok, msg) = _state.Gsw.Profiles.Remove(vm.Id);
+        Render();
+        _state.NotifyToast(msg, ok ? ToastKind.Warning : ToastKind.Danger, 2400);
     }
 
     private void ChkMotion_Click(object sender, RoutedEventArgs e)
@@ -104,5 +157,15 @@ public partial class SettingsView : UserControl
         public Brush TrustBg => IsTrusted ? UiRes.Brush("Semantic.SuccessSoft") : UiRes.Brush("Surface.Raised");
         public Brush TrustFg => IsTrusted ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Text.Muted");
         public TrustItemVm(ProjectInfo model) => Model = model;
+    }
+
+    public sealed class GswProfileVm
+    {
+        public GswProfile Model { get; }
+        public string Id => Model.Id;
+        public string HeaderLine => $"{Model.UserName}  ·  gh:{Model.GhAccount}";
+        public string SubLine => Model.UserEmail + (Model.Aliases.Count > 1 ? $"  ·  aliases: {string.Join(", ", Model.Aliases)}" : "");
+        public Visibility RemoveVis => Model.IsBuiltIn ? Visibility.Collapsed : Visibility.Visible;
+        public GswProfileVm(GswProfile m) => Model = m;
     }
 }

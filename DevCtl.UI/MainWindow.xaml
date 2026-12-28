@@ -4,6 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:ctrl="clr-namespace:DevCtl.UI.Controls"
         Title="DevCtl — Engineering Control Center"
+        Icon="pack://application:,,,/Assets/devctl.ico"
         Height="860" Width="1420" MinHeight="660" MinWidth="1060"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource Surface.Canvas}"
@@ -42,11 +43,25 @@
                         <Path Data="{StaticResource Icon.Sidebar}" Width="14" Height="14" Stretch="Uniform"
                               Stroke="{StaticResource Text.Secondary}" StrokeThickness="1.6" Fill="Transparent"/>
                     </Button>
-                    <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource Accent.ForgeSoft}"
-                            BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1.4" Margin="0,0,9,0">
-                        <Path Data="M6,8 L9.5,11 L6,14 M11.5,14 L16,14" Stroke="{StaticResource Accent.Forge}" StrokeThickness="1.7"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                    </Border>
+                    <!-- Animated Vector Concept A: Aperture Dial Emblem (0% idle CPU, rotates on action) -->
+                    <Grid Width="26" Height="26" Margin="0,0,9,0" VerticalAlignment="Center" ToolTip="DevCtl Aperture Dial">
+                        <Path Data="M7,1 L19,1 L25,7 L25,19 L19,25 L7,25 L1,19 L1,7 Z"
+                              Fill="{StaticResource Surface.Sunken}" Stroke="{StaticResource Border.Strong}" StrokeThickness="1.2"/>
+                        <Grid RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <RotateTransform x:Name="ApertureDialRotate" Angle="0"/>
+                            </Grid.RenderTransform>
+                            <!-- Brushed Copper Outer Segmented Bezel + 4 Cardinal Lock Notches -->
+                            <Ellipse Margin="3.5" Stroke="{StaticResource Accent.Forge}" StrokeThickness="1.7" StrokeDashArray="3.2 1.4"/>
+                            <Path Data="M13,2 L13,5.5 M13,20.5 L13,24 M2,13 L5.5,13 M20.5,13 L24,13"
+                                  Stroke="{StaticResource Accent.Forge}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <!-- Steel-Blue Inner Precision Collar -->
+                            <Ellipse Margin="7" Stroke="{StaticResource Accent.Vector}" StrokeThickness="1.1"/>
+                        </Grid>
+                        <!-- Mineral-Teal Center Control Aperture Core -->
+                        <Ellipse Width="6.5" Height="6.5" Fill="{StaticResource Accent.Meridian}"/>
+                        <Ellipse Width="2.5" Height="2.5" Fill="#D8F8F4"/>
+                    </Grid>
                     <TextBlock Text="DEVCTL" FontFamily="{StaticResource Font.Mono}" FontSize="12.5" FontWeight="Bold"
                                Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center"/>
                     <Border x:Name="WorkspacePill" Background="{StaticResource Accent.ForgeSoft}" BorderBrush="{StaticResource Accent.ForgeBorder}"
@@ -192,33 +207,47 @@
             </Grid>
         </Grid>
 
-        <!-- ==================== COLLAPSIBLE BOTTOM OPERATIONS DRAWER (Ctrl+J) ==================== -->
-        <Border x:Name="OpsDrawer" Grid.Row="3" Visibility="Collapsed" Height="188"
-                Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Strong}" BorderThickness="0,1,0,0" Padding="14,8">
-            <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnDrawerRuffFix" Content="⚡ Fix Safe Ruff" Style="{StaticResource BtnPrimary}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerRuffFix_Click" Margin="0,0,6,0" ToolTip="Run safe-only `ruff check . --fix` on this repository"/>
-                        <Button x:Name="BtnDrawerCancel" Content="Stop Job" Style="{StaticResource BtnDanger}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerCancel_Click" Margin="0,0,6,0"/>
-                        <Button Content="Operations Center →" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5" Click="NavOperations_Click" Margin="0,0,6,0"/>
-                        <Button Content="✕" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Click="BtnCloseDrawer_Click" ToolTip="Collapse drawer (Ctrl+J)"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="DrawerStateBadge" Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0">
-                            <TextBlock x:Name="TxtDrawerState" Text="IDLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
-                        </Border>
-                        <TextBlock x:Name="TxtDrawerTitle" Text="Operations Console" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtDrawerMeta" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
+        <!-- ==================== ANIMATED & RESIZABLE BOTTOM OPERATIONS DRAWER (Ctrl+J) ==================== -->
+        <Border x:Name="OpsDrawer" Grid.Row="3" Visibility="Collapsed" Height="0" Opacity="0" ClipToBounds="True"
+                Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Strong}" BorderThickness="0,1,0,0">
+            <Grid>
+                <!-- Draggable top resize thumb -->
+                <Thumb x:Name="OpsDrawerThumb" VerticalAlignment="Top" Height="6" Cursor="SizeNS" Panel.ZIndex="5"
+                       DragDelta="OpsDrawerThumb_DragDelta" ToolTip="Drag to resize Operations Drawer">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Border Background="Transparent">
+                                <Border Width="42" Height="2" CornerRadius="1" Background="{StaticResource Border.Strong}" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.7"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+
+                <DockPanel Margin="14,10,14,8">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnDrawerRuffFix" Content="⚡ Fix Safe Ruff" Style="{StaticResource BtnPrimary}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerRuffFix_Click" Margin="0,0,6,0" ToolTip="Run safe-only `ruff check . --fix` on this repository"/>
+                            <Button x:Name="BtnDrawerCancel" Content="Stop Job" Style="{StaticResource BtnDanger}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerCancel_Click" Margin="0,0,6,0"/>
+                            <Button Content="Operations Center →" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5" Click="NavOperations_Click" Margin="0,0,6,0"/>
+                            <Button Content="✕" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Click="BtnCloseDrawer_Click" ToolTip="Collapse drawer (Ctrl+J)"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="DrawerStateBadge" Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0">
+                                <TextBlock x:Name="TxtDrawerState" Text="IDLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                            </Border>
+                            <TextBlock x:Name="TxtDrawerTitle" Text="Operations Console" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtDrawerMeta" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Background="#0B0A0D" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="4" Padding="10,7">
+                        <ScrollViewer x:Name="DrawerScroll" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="TxtDrawerOutput" Style="{StaticResource Text.Mono}" FontSize="11"
+                                       Foreground="{StaticResource Text.Primary}" TextWrapping="Wrap"
+                                       Text="No active operation yet. Trigger any tracked command via Ctrl+K or Vector to stream redacted output here."/>
+                        </ScrollViewer>
+                    </Border>
                 </DockPanel>
-                <Border Background="#0B0A0D" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="4" Padding="10,7">
-                    <ScrollViewer x:Name="DrawerScroll" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="TxtDrawerOutput" Style="{StaticResource Text.Mono}" FontSize="11"
-                                   Foreground="{StaticResource Text.Primary}" TextWrapping="Wrap"
-                                   Text="No active operation yet. Trigger any tracked command via Ctrl+K or Vector to stream redacted output here."/>
-                    </ScrollViewer>
-                </Border>
-            </DockPanel>
+            </Grid>
         </Border>
 
         <!-- ==================== BOTTOM WORKSTATION TELEMETRY BAR ==================== -->

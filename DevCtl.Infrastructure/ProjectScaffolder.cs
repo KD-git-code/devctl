@@ -1,5 +1,6 @@
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
+using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.Infrastructure;
@@ -130,6 +131,14 @@ public sealed class ProjectScaffolder
         }
 
         await ProcessRunner.RunAsync("git", new[] { "init", "-b", "main" }, target, 5000, ct: ct).ConfigureAwait(false);
+        var profile = new GswProfileStore().FindByIdOrAlias(scope);
+        if (profile is not null && !profile.Id.Equals("personal", StringComparison.OrdinalIgnoreCase))
+        {
+            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.name", profile.UserName }, target, 5000, ct: ct).ConfigureAwait(false);
+            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.email", profile.UserEmail }, target, 5000, ct: ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(profile.GhAccount))
+                await ProcessRunner.RunAsync("git", new[] { "config", "--local", "credential.https://github.com.username", profile.GhAccount }, target, 5000, ct: ct).ConfigureAwait(false);
+        }
         var prek = ProcessRunner.FindOnPath("prek");
         if (prek is not null)
             await ProcessRunner.RunAsync(prek, new[] { "install" }, target, 5000, ct: ct).ConfigureAwait(false);

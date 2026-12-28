@@ -5,7 +5,11 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>DevCtl.UI</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\devctl.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\devctl.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\DevCtl.Core\DevCtl.Core.csproj" />
     <ProjectReference Include="..\DevCtl.Infrastructure\DevCtl.Infrastructure.csproj" />

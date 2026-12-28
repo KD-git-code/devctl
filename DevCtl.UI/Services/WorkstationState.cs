@@ -28,6 +28,9 @@ public sealed class WorkstationState
     public DevCtlConfig Config { get; }
     public DevCtlStateStore StateStore { get; }
     public DevCtlDb Db { get; }
+    public DevCtlCacheService Cache { get; }
+    public BuildCacheService BuildCaches { get; }
+    public WorkstationViewState ViewState { get; } = new();
     public GswService Gsw { get; }
     public ICommandRegistry Commands { get; }
     public OperationExecutor Operations { get; }
@@ -41,14 +44,17 @@ public sealed class WorkstationState
     public IReadOnlyList<MlBridgeRunInfo> MlRuns { get; private set; } = Array.Empty<MlBridgeRunInfo>();
     public IReadOnlyList<AuditLogEntry> AuditEntries { get; private set; } = Array.Empty<AuditLogEntry>();
     public SystemHealthSnapshot? Health { get; private set; }
+    public WorkspaceCacheReport? CacheReport { get; private set; }
+    public int CachedPrimaryVenvPackageCount { get; private set; }
 
     public string ActiveRoute { get; private set; } = "Dashboard";
     public ProjectInfo? ActiveProject { get; private set; }
 
     public event Action? StateChanged;
     public event Action<string, ToastKind, int, string?, Action?>? ToastRequested;
-    public event Action<ProjectInfo>? OpenProjectWorkspaceRequested;
+    public event Action<ProjectInfo, string?>? OpenProjectWorkspaceRequested;
     public event Action<string>? NavigateRequested;
+    public event Action<string, string?>? NavigateWithTabRequested;
     public event Action? OpenNewProjectWizardRequested;
     public event Action<string?>? OpenCloneRepoWizardRequested;
     public event Action<string>? OperationDrawerRevealRequested;
@@ -63,6 +69,8 @@ public sealed class WorkstationState
         DevCtlConfig config,
         DevCtlStateStore stateStore,
         DevCtlDb db,
+        DevCtlCacheService cache,
+        BuildCacheService buildCaches,
         GswService gsw,
         ICommandRegistry commands,
         OperationExecutor operations)
@@ -70,10 +78,19 @@ public sealed class WorkstationState
         Config = config;
         StateStore = stateStore;
         Db = db;
+        Cache = cache;
+        BuildCaches = buildCaches;
         Gsw = gsw;
         Commands = commands;
         Operations = operations;
         AutoUpdater = new WorkstationAutoUpdater(this, StateStore.Load().AutoUpdaterEnabled);
+        AutoUpdater.TelemetrySampled += sample => ViewState.AddTelemetrySample(sample);
+
+        // Warm L1 state immediately from L2 SQLite cache if present (instant 0ms cold-start values)
+        if (Cache.TryGet<WorkspaceCacheReport>("workspace.buildcache", out var cachedReport, out _))
+            CacheReport = cachedReport;
+        if (Cache.TryGet<int>("workspace.venv.pkgcount", out var cachedPkgs, out _))
+            CachedPrimaryVenvPackageCount = cachedPkgs;
 
         Operations.OnTrustUpdated = (proj, trust) =>
         {
@@ -106,13 +123,19 @@ public sealed class WorkstationState
     public void NotifyToast(string msg, ToastKind kind = ToastKind.Info, int ms = 2600, string? actionLabel = null, Action? action = null)
         => ToastRequested?.Invoke(msg, kind, ms, actionLabel, action);
 
-    public void RequestOpenProject(ProjectInfo project)
+    public void RequestOpenProject(ProjectInfo project, string? initialTab = null)
     {
         StateStore.RecordOpen(project.Name);
-        OpenProjectWorkspaceRequested?.Invoke(project);
+        OpenProjectWorkspaceRequested?.Invoke(project, initialTab);
     }
 
-    public void RequestNavigate(string route) => NavigateRequested?.Invoke(route);
+    public void RequestNavigate(string route, string? tab = null)
+    {
+        if (!string.IsNullOrWhiteSpace(tab))
+            NavigateWithTabRequested?.Invoke(route, tab);
+        else
+            NavigateRequested?.Invoke(route);
+    }
 
     public void RequestOpenCloneWizard(string? defaultScope = null) => OpenCloneRepoWizardRequested?.Invoke(defaultScope);
 
@@ -150,6 +173,25 @@ public sealed class WorkstationState
             OperationDrawerRevealRequested?.Invoke(commandId);
 
         var (op, result) = await Operations.ExecuteAsync(commandId, ctx, promptOnMutating: true, externalCt: ct);
+
+        if (result.Ok)
+        {
+            if (commandId.Equals("cache.clean-repo", StringComparison.OrdinalIgnoreCase))
+            {
+                Cache.InvalidatePrefix("workspace.buildcache");
+                _ = RefreshBuildCacheReportAsync(force: true);
+            }
+            else if (commandId.StartsWith("uv.", StringComparison.OrdinalIgnoreCase))
+            {
+                PythonEnvs.InvalidateCache();
+                Cache.InvalidatePrefix("meridian.pyenvs");
+                Cache.InvalidatePrefix("workspace.venv.");
+            }
+            else if (commandId.StartsWith("mlbridge.", StringComparison.OrdinalIgnoreCase))
+            {
+                Cache.InvalidatePrefix("meridian.kaggle");
+            }
+        }
 
         if (result.RequestGitRefresh && proj is not null)
             await RefreshSingleProjectGitAsync(proj);
@@ -192,6 +234,43 @@ public sealed class WorkstationState
 
         if (!silent)
             NotifyToast($"Synced {projects.Count(p => !p.IsArchived)} active repositories · {convs.Count} AG chats", ToastKind.Success, 2200);
+
+        // Background stale-while-revalidate refresh for build-cache footprint & primary venv package count
+        _ = RefreshBackgroundKpisAsync();
+    }
+
+    private async Task RefreshBackgroundKpisAsync()
+    {
+        try
+        {
+            await RefreshBuildCacheReportAsync(force: false);
+            if (!Cache.TryGet<int>("workspace.venv.pkgcount", out _, out var stale) || stale)
+            {
+                var envs = await Task.Run(() => PythonEnvs.DiscoverEnvironments(Config.DevRoot, Projects));
+                var totalPkgs = envs.FirstOrDefault(e => e.Kind == "Universal")?.PackageCount
+                                ?? envs.FirstOrDefault()?.PackageCount ?? 0;
+                CachedPrimaryVenvPackageCount = totalPkgs;
+                Cache.Set("workspace.venv.pkgcount", totalPkgs, TimeSpan.FromMinutes(15));
+                StateChanged?.Invoke();
+            }
+        }
+        catch { }
+    }
+
+    public async Task<WorkspaceCacheReport> RefreshBuildCacheReportAsync(bool force = false)
+    {
+        if (!force && Cache.TryGet<WorkspaceCacheReport>("workspace.buildcache", out var cached, out var stale) &&
+            !stale && cached is not null)
+        {
+            CacheReport = cached;
+            return cached;
+        }
+
+        var report = await Task.Run(() => BuildCaches.ScanWorkspace(Projects));
+        CacheReport = report;
+        Cache.Set("workspace.buildcache", report, TimeSpan.FromMinutes(10));
+        StateChanged?.Invoke();
+        return report;
     }
 
     public void ReloadAuditOnly()

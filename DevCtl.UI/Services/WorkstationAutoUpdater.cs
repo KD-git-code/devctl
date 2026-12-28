@@ -156,6 +156,7 @@ public sealed class WorkstationAutoUpdater : IDisposable
             TryAddWatcher(mlDir, "runs.db*", includeSubdirs: false, (_, _) =>
                 Debounce(ref _mlDebounce, 450, async () =>
                 {
+                    _state.Cache.InvalidatePrefix("meridian.kaggle");
                     await _state.RefreshMlRunsOnlyAsync();
                     StampUpdate("MLBridge runs.db updated");
                 }));
@@ -181,6 +182,7 @@ public sealed class WorkstationAutoUpdater : IDisposable
             TryAddWatcher(dir, "*", includeSubdirs: false, (_, _) =>
                 Debounce(ref _devDebounce, 750, async () =>
                 {
+                    _state.Cache.InvalidatePrefix("workspace.buildcache");
                     await _state.RefreshAllAsync(silent: true);
                     StampUpdate($"Workspace changed ({rel})");
                 }),

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using DevCtl.Core.Models;
@@ -27,6 +28,9 @@ public partial class MainWindow : Window
     private string? _initialTab;
     private string? _drawerOpId;
     private ProjectInfo? _drawerRuffTarget;
+    private bool _drawerOpen;
+    private double _drawerTargetHeight = 204.0;
+    private double _apertureAngle;
 
     public MainWindow(WorkstationState state)
     {
@@ -38,14 +42,16 @@ public partial class MainWindow : Window
 
         _state.StateChanged += () => Dispatcher.Invoke(UpdateChromeTelemetry);
         _state.ToastRequested += (msg, kind, ms, lbl, act) => Dispatcher.Invoke(() => Toasts.Show(msg, kind, ms, lbl, act));
-        _state.OpenProjectWorkspaceRequested += proj => Dispatcher.Invoke(() => OpenVectorWorkspace(proj));
+        _state.OpenProjectWorkspaceRequested += (proj, tab) => Dispatcher.Invoke(() => OpenVectorWorkspace(proj, tab));
         _state.NavigateRequested += route => Dispatcher.Invoke(() => Navigate(route));
+        _state.NavigateWithTabRequested += (route, tab) => Dispatcher.Invoke(() => Navigate(route, tab));
         _state.OpenNewProjectWizardRequested += () => Dispatcher.Invoke(OpenNewProjectWizard);
         _state.OpenCloneRepoWizardRequested += scope => Dispatcher.Invoke(() => OpenCloneRepoWizard(scope));
-        _state.OperationDrawerRevealRequested += _ => Dispatcher.Invoke(() =>
+        _state.OperationDrawerRevealRequested += _cmd => Dispatcher.Invoke(() =>
         {
+            PulseApertureDial(45.0);
             if (_activeRoute != "Operations")
-                OpsDrawer.Visibility = Visibility.Visible;
+                _ = SetOpsDrawerOpenAsync(true);
         });
         _state.Operations.OperationsChanged += () => Dispatcher.Invoke(UpdateOperationsChrome);
         _state.Operations.OperationOutputLine += (opId, line) => Dispatcher.InvokeAsync(() => AppendDrawerLine(opId, line));
@@ -55,7 +61,8 @@ public partial class MainWindow : Window
         {
             WindowBackdrop.Apply(this, dark: true);
             UpdateOperationsChrome();
-            Navigate(_initialView ?? "Dashboard");
+            Navigate(_initialView ?? "Dashboard", _initialTab);
+            _initialTab = null;
             await _state.RefreshAllAsync(silent: true);
 
             if (!string.IsNullOrWhiteSpace(_initialProject))
@@ -109,7 +116,8 @@ public partial class MainWindow : Window
             }
             if (!string.IsNullOrWhiteSpace(_initialView))
             {
-                Navigate(_initialView);
+                Navigate(_initialView, _initialTab);
+                _initialTab = null;
                 _state.NotifyToast($"DevCtl already running — switched to {_initialView}", ToastKind.Info, 2400);
                 return;
             }
@@ -150,9 +158,11 @@ public partial class MainWindow : Window
                     "tasks" or "todo" => "Tasks",
                     "run" or "verify" => "Run",
                     "chats" or "ag" => "Chats",
+                    "telemetry" or "doctor" => "Telemetry",
                     "ml" or "mlbridge" or "kaggle" => "Ml",
                     "envs" or "python" => "Envs",
                     "toolchain" or "vault" => "Toolchain",
+                    "cache" or "sweeper" => "Cache",
                     _ => "Overview"
                 };
             }
@@ -171,10 +181,27 @@ public partial class MainWindow : Window
 
     // ==================== NAVIGATION & CONTEXTUAL ACCENT ====================
 
-    private async void Navigate(string route)
+    private void PulseApertureDial(double deltaDegrees = 45.0)
+    {
+        _apertureAngle += deltaDegrees;
+        MotionService.RotateTo(ApertureDialRotate, _apertureAngle, 420);
+    }
+
+    private async void Navigate(string route, string? subTab = null)
     {
         _activeRoute = route;
         _state.SetActiveContext(route, null);
+        PulseApertureDial(45.0);
+
+        int? meridianDeck = subTab switch
+        {
+            "Telemetry" or "Doctor" => 0,
+            "Envs" or "Python" => 1,
+            "Ml" or "Kaggle" => 2,
+            "Toolchain" or "Vault" or "Cache" => 3,
+            _ => null
+        };
+        bool focusCacheSweeper = string.Equals(subTab, "Cache", StringComparison.OrdinalIgnoreCase);
 
         UserControl view = route switch
         {
@@ -182,13 +209,7 @@ public partial class MainWindow : Window
             "Conversations" => new ConversationsView(_state),
             "MlRuns" => new MlRunsView(_state),
             "Operations" => new OperationsCenterView(_state),
-            "Doctor" => new MeridianDoctorView(_state, _initialTab switch
-            {
-                "Envs" => 1,
-                "Ml" => 2,
-                "Toolchain" => 3,
-                _ => 0
-            }),
+            "Doctor" => new MeridianDoctorView(_state, meridianDeck, focusCacheSweeper),
             "Audit" => new AuditLogView(_state),
             "Settings" => new SettingsView(_state),
             _ => new ForgeDashboardView(_state)
@@ -198,8 +219,8 @@ public partial class MainWindow : Window
         ApplyWorkspaceAccent(identity, route.ToUpperInvariant());
         UpdateNavHighlight(route);
 
-        if (route == "Operations")
-            OpsDrawer.Visibility = Visibility.Collapsed;
+        if (route == "Operations" && _drawerOpen)
+            _ = SetOpsDrawerOpenAsync(false);
 
         // Pre-hide BEFORE mounting to eliminate 1-frame list/layout flicker
         view.Opacity = MotionService.EffectiveEnabled ? 0.0 : 1.0;
@@ -211,6 +232,7 @@ public partial class MainWindow : Window
     {
         _activeRoute = "Vector";
         _state.SetActiveContext("Vector", project);
+        PulseApertureDial(45.0);
         ApplyWorkspaceAccent(WorkspaceIdentity.Vector, $"VECTOR // {project.Name.ToUpperInvariant()}");
         UpdateNavHighlight("Repositories");
 
@@ -369,6 +391,7 @@ public partial class MainWindow : Window
 
     private void OpenCommandPalette()
     {
+        PulseApertureDial(90.0);
         var win = new CommandPaletteWindow(_state) { Owner = this };
         win.ShowDialog();
     }
@@ -430,7 +453,15 @@ public partial class MainWindow : Window
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e) => await _state.RefreshAllAsync();
     private void BtnNewProject_Click(object sender, RoutedEventArgs e) => OpenNewProjectWizard();
     private void BtnOpsDrawerToggle_Click(object sender, RoutedEventArgs e) => ToggleOpsDrawer();
-    private void BtnCloseDrawer_Click(object sender, RoutedEventArgs e) => OpsDrawer.Visibility = Visibility.Collapsed;
+    private void BtnCloseDrawer_Click(object sender, RoutedEventArgs e) => _ = SetOpsDrawerOpenAsync(false);
+
+    private void OpsDrawerThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (!_drawerOpen) return;
+        var next = Math.Clamp(OpsDrawer.Height - e.VerticalChange, 124.0, 440.0);
+        OpsDrawer.Height = next;
+        _drawerTargetHeight = next;
+    }
 
     private void BtnDrawerCancel_Click(object sender, RoutedEventArgs e)
     {
@@ -444,10 +475,32 @@ public partial class MainWindow : Window
         await _state.ExecuteCommandAsync("project.ruff-fix", targetProject: _drawerRuffTarget);
     }
 
-    private void ToggleOpsDrawer()
+    private void ToggleOpsDrawer() => _ = SetOpsDrawerOpenAsync(!_drawerOpen);
+
+    private async Task SetOpsDrawerOpenAsync(bool open)
     {
-        OpsDrawer.Visibility = OpsDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        if (OpsDrawer.Visibility == Visibility.Visible) UpdateOperationsChrome();
+        if (_drawerOpen == open) return;
+        _drawerOpen = open;
+
+        if (open)
+        {
+            UpdateOperationsChrome();
+            OpsDrawer.Visibility = Visibility.Visible;
+            await Task.WhenAll(
+                MotionService.AnimateHeightAsync(OpsDrawer, 0.0, _drawerTargetHeight, 250),
+                MotionService.FadeAsync(OpsDrawer, 0.0, 1.0, 220));
+            DrawerScroll.ScrollToEnd();
+        }
+        else
+        {
+            var currentH = double.IsNaN(OpsDrawer.Height) ? OpsDrawer.ActualHeight : OpsDrawer.Height;
+            if (currentH > 80) _drawerTargetHeight = currentH;
+            await Task.WhenAll(
+                MotionService.AnimateHeightAsync(OpsDrawer, currentH, 0.0, 200),
+                MotionService.FadeAsync(OpsDrawer, OpsDrawer.Opacity, 0.0, 170));
+            if (!_drawerOpen)
+                OpsDrawer.Visibility = Visibility.Collapsed;
+        }
     }
 
     private async void OpenNewProjectWizard()

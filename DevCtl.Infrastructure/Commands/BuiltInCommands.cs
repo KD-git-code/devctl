@@ -312,7 +312,7 @@ public static class BuiltInCommands
             DefaultShortcut: null,
             Parameters: new[]
             {
-                new CommandParamSpec("profile", "Identity Profile", "personal | academic | reset", Required: true, AllowedValues: new[] { "personal", "academic", "reset" })
+                new CommandParamSpec("profile", "Identity Profile", "personal | academic | <custom> | reset", Required: true, ValidationPattern: @"^[a-z0-9][a-z0-9\-_]{0,23}$")
             },
             PreviewCommandLine: ctx => $"pwsh -NoProfile -File gsw.ps1 {ctx.GetParam("profile")} (+pin GCM)",
             Handler: async (ctx, ct) =>
@@ -640,6 +640,27 @@ public static class BuiltInCommands
         var roadmapSvc = new RoadmapFileService();
         var pyEnvs = new PythonEnvService();
         var kaggleSvc = new KaggleConnectorService();
+        var cacheSvc = new BuildCacheService();
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "cache.clean-repo",
+            DisplayName: "Clean Regenerable Build & Lint Caches",
+            Description: "Safely delete allowlisted bin/obj/__pycache__/.ruff_cache/.pytest_cache/.next folders inside active repo",
+            Category: "Project",
+            Aliases: new[] { "clean cache", "sweep cache", "reclaim disk", "clean bin obj" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: ctx => $"Sweep safe build/lint caches inside {ctx.ActiveProject?.Name} (bin, obj, __pycache__, .ruff_cache, .next)",
+            Handler: (ctx, _) =>
+            {
+                var proj = ctx.ActiveProject!;
+                var (ok, _, _, _, msg) = cacheSvc.CleanProjectCaches(proj.FullPath, line => ctx.EmitLine?.Invoke(line));
+                return Task.FromResult(new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1));
+            }));
 
         // ==================== PYTHON ENVIRONMENTS (GUARDED UV) ====================
         registry.Register(new DevCommandDescriptor(

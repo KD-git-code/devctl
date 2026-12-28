@@ -115,6 +115,13 @@ public sealed class DevCtlDb : IProjectTaskStore
                 summary_redacted TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_ops_started ON operations_history(started_utc DESC);
+
+            CREATE TABLE IF NOT EXISTS cache_entries (
+                cache_key TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_utc TEXT NOT NULL,
+                expires_utc TEXT NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -422,6 +429,14 @@ public sealed class DevCtlDb : IProjectTaskStore
         return cmd.ExecuteNonQuery() > 0;
     }
 
+    public int GetTotalOpenTaskCount()
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM project_tasks WHERE is_completed = 0";
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+
     private static string NormalizeProjectPath(string p)
     {
         try { return Path.GetFullPath(p).TrimEnd('\\', '/'); }
@@ -572,5 +587,52 @@ public sealed class DevCtlDb : IProjectTaskStore
                 return null;
         }
         return r.GetString(0);
+    }
+
+    // ==================== L2 PERSISTENT CACHE ENTRIES ====================
+
+    public void SetCacheEntry(string key, string payloadJson, TimeSpan ttl)
+    {
+        var now = DateTime.UtcNow;
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO cache_entries(cache_key, payload_json, updated_utc, expires_utc)
+            VALUES ($k, $p, $u, $e)
+            ON CONFLICT(cache_key) DO UPDATE SET
+                payload_json = excluded.payload_json,
+                updated_utc = excluded.updated_utc,
+                expires_utc = excluded.expires_utc
+            """;
+        cmd.Parameters.AddWithValue("$k", key);
+        cmd.Parameters.AddWithValue("$p", payloadJson);
+        cmd.Parameters.AddWithValue("$u", now.ToString("O"));
+        cmd.Parameters.AddWithValue("$e", now.Add(ttl).ToString("O"));
+        cmd.ExecuteNonQuery();
+    }
+
+    public bool TryGetCacheEntry(string key, out string payloadJson, out bool isExpired)
+    {
+        payloadJson = "";
+        isExpired = true;
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT payload_json, expires_utc FROM cache_entries WHERE cache_key = $k";
+        cmd.Parameters.AddWithValue("$k", key);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return false;
+        payloadJson = r.GetString(0);
+        if (DateTime.TryParse(r.GetString(1), out var exp))
+            isExpired = DateTime.UtcNow > exp.ToUniversalTime();
+        return true;
+    }
+
+    public int InvalidateCachePrefix(string prefix)
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM cache_entries WHERE cache_key LIKE $p";
+        cmd.Parameters.AddWithValue("$p", prefix + "%");
+        return cmd.ExecuteNonQuery();
     }
 }
