@@ -4,9 +4,10 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="Themes/Typography.xaml"/>
-                <ResourceDictionary Source="Themes/Icons.xaml"/>
-                <ResourceDictionary Source="Themes/SharedStyles.xaml"/>
+                <ResourceDictionary Source="DesignSystem/ForgeTokens.xaml"/>
+                <ResourceDictionary Source="DesignSystem/Typography.xaml"/>
+                <ResourceDictionary Source="DesignSystem/Icons.xaml"/>
+                <ResourceDictionary Source="DesignSystem/Controls.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

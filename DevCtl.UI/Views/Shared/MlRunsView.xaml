@@ -1,0 +1,88 @@
+<UserControl x:Class="DevCtl.UI.Views.Shared.MlRunsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="22,18,22,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBox x:Name="TxtSearch" DockPanel.Dock="Right" Width="260" Tag="Filter project, action, Kaggle ref…"
+                     TextChanged="TxtSearch_TextChanged" VerticalAlignment="Center"/>
+            <StackPanel>
+                <TextBlock Text="MLBridge Experiment Ledger" Style="{StaticResource Text.PageTitle}"/>
+                <TextBlock Text="Read-only synchronization &amp; run ledger (~/.local/share/mlbridge/runs.db)" Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
+            </StackPanel>
+        </DockPanel>
+
+        <UniformGrid Grid.Row="1" Columns="4" Margin="-5,0,-5,14">
+            <Border Style="{StaticResource Panel}" Margin="5,0" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Text="TOTAL RUNS" Style="{StaticResource Text.Section}"/>
+                    <TextBlock x:Name="TxtTotal" Text="0" FontFamily="{StaticResource Font.Title}" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource Accent.Forge}" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Panel}" Margin="5,0" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Text="KAGGLE PUSHES" Style="{StaticResource Text.Section}"/>
+                    <TextBlock x:Name="TxtPushes" Text="0" FontFamily="{StaticResource Font.Title}" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource Accent.Vector}" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Panel}" Margin="5,0" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Text="OUTPUT PULLS" Style="{StaticResource Text.Section}"/>
+                    <TextBlock x:Name="TxtPulls" Text="0" FontFamily="{StaticResource Font.Title}" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource Accent.Meridian}" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Panel}" Margin="5,0" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Text="PROJECTS TRACKED" Style="{StaticResource Text.Section}"/>
+                    <TextBlock x:Name="TxtProjects" Text="0" FontFamily="{StaticResource Font.Title}" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <Grid Grid.Row="2">
+            <DataGrid x:Name="GridRuns">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="ID" Binding="{Binding IdLabel}" Width="58" FontFamily="{StaticResource Font.Mono}"/>
+                    <DataGridTextColumn Header="PROJECT" Binding="{Binding Project}" Width="140" FontWeight="SemiBold"/>
+                    <DataGridTextColumn Header="ACTION" Binding="{Binding Action}" Width="115" FontFamily="{StaticResource Font.Mono}"/>
+                    <DataGridTemplateColumn Header="STATUS" Width="88">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="{Binding StatusBg}" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusFg}"/>
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="SHA" Binding="{Binding ShortSha}" Width="78" FontFamily="{StaticResource Font.Mono}"/>
+                    <DataGridTextColumn Header="KAGGLE REF" Binding="{Binding KaggleRef}" Width="*"/>
+                    <DataGridTextColumn Header="TIME" Binding="{Binding DurationLabel}" Width="72" FontFamily="{StaticResource Font.Mono}"/>
+                    <DataGridTemplateColumn Header="OUT" Width="90">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="Artifacts" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5"
+                                        Visibility="{Binding HasArtifactVis}" Click="BtnArtifact_Click" Tag="{Binding}"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <Border x:Name="EmptyState" Visibility="Collapsed" Style="{StaticResource Panel}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Padding="24">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="No MLBridge Runs Logged Yet" Style="{StaticResource Text.Subheading}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Run `mlbridge push` or `mlbridge pull &lt;slug&gt;` inside RSNA or any ML repo to populate this ledger."
+                               Style="{StaticResource Text.Subtitle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                    <Border Background="{StaticResource Surface.Sunken}" CornerRadius="5" Padding="11,8">
+                        <TextBlock Text="mlbridge push --dry-run" Style="{StaticResource Text.Mono}" Foreground="{StaticResource Accent.Forge}"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

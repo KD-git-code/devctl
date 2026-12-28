@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using DevCtl.Core.Models;
+using DevCtl.Infrastructure.Execution;
 
 namespace DevCtl.Infrastructure;
 
@@ -76,13 +77,13 @@ public sealed class SystemHealthService
 
     private static async Task<GpuHealth> ProbeGpuAsync(CancellationToken ct)
     {
-        var smi = await ProcessHelper.RunAsync(
+        var smi = await ProcessRunner.RunAsync(
             "nvidia-smi",
-            "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu --format=csv,noheader,nounits",
+            new[] { "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits" },
             timeoutMs: 3000,
             ct: ct).ConfigureAwait(false);
 
-        if (smi.ExitCode != 0 || string.IsNullOrWhiteSpace(smi.StdOut))
+        if (!smi.Ok || string.IsNullOrWhiteSpace(smi.StdOut))
             return new GpuHealth(false, "Unavailable", 0, 0, 0, 0);
 
         var line = smi.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
@@ -142,7 +143,7 @@ public sealed class SystemHealthService
         ));
 
         // 4. Python & Universal Dev .venv
-        var pyExe = ProcessHelper.FindOnPath("python");
+        var pyExe = ProcessRunner.FindOnPath("python");
         bool pyIsStoreStub = pyExe is not null && pyExe.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase);
         checks.Add(new DoctorCheckResult(
             "Python",
@@ -162,8 +163,8 @@ public sealed class SystemHealthService
         ));
 
         // 5. Essential Tooling
-        var requiredTools = new[] { "pwsh", "uv", "git", "gh", "dotnet", "ruff", "prek", "nbstripout", "gsw", "mlbridge", "rg", "zoxide", "just" };
-        var missingTools = requiredTools.Where(t => ProcessHelper.FindOnPath(t) is null).ToList();
+        var requiredTools = new[] { "pwsh", "uv", "git", "gh", "dotnet", "ruff", "prek", "nbstripout", "gsw", "mlbridge", "rg", "zoxide", "just", "delta" };
+        var missingTools = requiredTools.Where(t => ProcessRunner.FindOnPath(t) is null).ToList();
         checks.Add(new DoctorCheckResult(
             "Toolchain",
             "Core CLI Suite",

@@ -3,18 +3,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.UI.Windows;
 
 public partial class NewProjectWindow : Window
 {
     private readonly string _devRoot;
+    private readonly DevCtlDb? _db;
     public string? CreatedPath { get; private set; }
     public string? CreatedName { get; private set; }
 
-    public NewProjectWindow(string devRoot)
+    public NewProjectWindow(string devRoot, DevCtlDb? db = null)
     {
         _devRoot = devRoot;
+        _db = db;
         InitializeComponent();
         Loaded += (_, _) =>
         {
@@ -60,7 +63,7 @@ public partial class NewProjectWindow : Window
         try
         {
             var scaffolder = new ProjectScaffolder();
-            var (ok, path, msg) = await scaffolder.CreateProjectAsync(_devRoot, name, SelectedStack, SelectedScope);
+            var (ok, path, msg) = await scaffolder.CreateProjectAsync(_devRoot, name, SelectedStack, SelectedScope, auditDb: _db);
             if (!ok)
             {
                 TxtError.Text = msg;

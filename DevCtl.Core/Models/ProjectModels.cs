@@ -1,3 +1,5 @@
+using DevCtl.Core.Security;
+
 namespace DevCtl.Core.Models;
 
 public enum ProjectStack
@@ -46,9 +48,15 @@ public sealed record GitRepoStatus(
             var u = RemoteUrl.Trim();
             if (u.StartsWith("git@github.com:", StringComparison.OrdinalIgnoreCase))
                 u = "https://github.com/" + u["git@github.com:".Length..];
+            else if (u.StartsWith("ssh://git@github.com/", StringComparison.OrdinalIgnoreCase))
+                u = "https://github.com/" + u["ssh://git@github.com/".Length..];
             if (u.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
                 u = u[..^4];
-            return u.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? u : null;
+            if (!Uri.TryCreate(u, UriKind.Absolute, out var uri)) return null;
+            if (!PathGuard.IsSafeHttpUrl(uri.AbsoluteUri)) return null;
+            // Strip any embedded userinfo (user:token@) so browser opens never leak credentials
+            var clean = new UriBuilder(uri) { UserName = "", Password = "" };
+            return clean.Uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
         }
     }
 }
@@ -117,7 +125,8 @@ public sealed record ProjectInfo(
     bool IsPinned = false,
     bool IsArchived = false,
     string Note = "",
-    DateTime? LastOpenedUtc = null
+    DateTime? LastOpenedUtc = null,
+    ProjectTrustState TrustState = ProjectTrustState.Untrusted
 )
 {
     public int ConversationCount => Conversations.Count;

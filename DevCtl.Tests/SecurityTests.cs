@@ -1,0 +1,161 @@
+using DevCtl.Core.Models;
+using DevCtl.Core.Security;
+using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Persistence;
+using Xunit;
+
+namespace DevCtl.Tests;
+
+public sealed class SecurityTests
+{
+    [Fact]
+    public void SecretRedactor_MasksTokensUrlsAndKeyValueSecrets()
+    {
+        var raw = string.Join("\n", new[]
+        {
+            "remote: https://alice:super_secret_token@github.com/org/repo.git",
+            "GH=ghp_1234567890abcdef1234567890abcdef1234",
+            "PAT=github_pat_11ABCDEFGH0123456789_xyz987654321",
+            "GOOGLE=AIzaSyA1234567890abcdefghijklmnopqrstuvwx",
+            "ANTHROPIC=sk-ant-api03-1234567890abcdefghijklmnop",
+            "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+            "KAGGLE_KEY=abcd1234efgh5678ijkl"
+        });
+
+        var redacted = SecretRedactor.Redact(raw);
+
+        Assert.DoesNotContain("super_secret_token", redacted);
+        Assert.DoesNotContain("ghp_1234567890", redacted);
+        Assert.DoesNotContain("github_pat_11", redacted);
+        Assert.DoesNotContain("AIzaSyA", redacted);
+        Assert.DoesNotContain("sk-ant-api03", redacted);
+        Assert.DoesNotContain("eyJhbGciOi", redacted);
+        Assert.DoesNotContain("abcd1234efgh5678", redacted);
+        Assert.Contains("[REDACTED]", redacted);
+        Assert.Contains("https://[REDACTED]@github.com/org/repo.git", redacted);
+    }
+
+    [Fact]
+    public void SecretRedactor_MasksSensitiveEnvVarNames()
+    {
+        Assert.True(SecretRedactor.IsSensitiveEnvVarName("KAGGLE_KEY"));
+        Assert.True(SecretRedactor.IsSensitiveEnvVarName("GITHUB_TOKEN"));
+        Assert.True(SecretRedactor.IsSensitiveEnvVarName("GITHUB_PAT"));
+        Assert.True(SecretRedactor.IsSensitiveEnvVarName("OPENAI_API_KEY"));
+        Assert.False(SecretRedactor.IsSensitiveEnvVarName("PATH"));
+        Assert.False(SecretRedactor.IsSensitiveEnvVarName("PYTHONPATH"));
+        Assert.Equal("•••••••• (redacted)", SecretRedactor.RedactEnvValue("KAGGLE_KEY", "123456"));
+    }
+
+    [Fact]
+    public void PathGuard_BlocksTraversalUnsafeSchemesAndExecutableExtensions()
+    {
+        Assert.True(PathGuard.IsWithinRoot(@"C:\Users\Hp\dev", @"C:\Users\Hp\dev\systems\devctl\README.md"));
+        Assert.False(PathGuard.IsWithinRoot(@"C:\Users\Hp\dev", @"C:\Users\Hp\dev\..\..\Windows\System32\cmd.exe"));
+
+        Assert.True(PathGuard.IsSafeHttpUrl("https://github.com/KD-git-code/devctl"));
+        Assert.False(PathGuard.IsSafeHttpUrl("file:///C:/Windows/System32/calc.exe"));
+        Assert.False(PathGuard.IsSafeHttpUrl("javascript:alert(1)"));
+
+        Assert.True(PathGuard.IsSafeAntigravityUri("antigravity://conversation/abc-123"));
+        Assert.False(PathGuard.IsSafeAntigravityUri("http://evil.example"));
+
+        Assert.True(PathGuard.IsSafeReadableFile(@"C:\repo\AGENTS.md"));
+        Assert.True(PathGuard.IsSafeReadableFile(@"C:\repo\.mlbridge.toml"));
+        Assert.False(PathGuard.IsSafeReadableFile(@"C:\repo\setup.bat"));
+        Assert.False(PathGuard.IsSafeReadableFile(@"C:\repo\evil.ps1"));
+        Assert.False(PathGuard.IsSafeReadableFile(@"C:\repo\payload.exe"));
+
+        Assert.True(PathGuard.IsValidProjectName("my-ml-project"));
+        Assert.False(PathGuard.IsValidProjectName("..\\escape"));
+        Assert.False(PathGuard.IsValidProjectName("a/b"));
+    }
+
+    [Fact]
+    public void TrustPolicy_EnforcesTrustGateBeforeExecutingProjectCode()
+    {
+        Assert.Equal(GuardrailDecision.RequireTrustAndConfirm,
+            TrustPolicy.Evaluate(CommandRiskLevel.ReadOnly, executesProjectCode: true, ProjectTrustState.Untrusted));
+        Assert.Equal(GuardrailDecision.Allow,
+            TrustPolicy.Evaluate(CommandRiskLevel.ReadOnly, executesProjectCode: true, ProjectTrustState.Trusted));
+        Assert.Equal(GuardrailDecision.RequireConfirm,
+            TrustPolicy.Evaluate(CommandRiskLevel.Mutating, executesProjectCode: false, ProjectTrustState.Trusted));
+        Assert.Equal(GuardrailDecision.RequireConfirm,
+            TrustPolicy.Evaluate(CommandRiskLevel.Destructive, executesProjectCode: false, ProjectTrustState.Trusted));
+    }
+
+    [Fact]
+    public async Task GswService_RejectsInjectionProfileNames()
+    {
+        var gsw = new GswService();
+        var (ok, msg) = await gsw.SwitchProfileAsync(Path.GetTempPath(), "personal & calc.exe");
+        Assert.False(ok);
+        Assert.Contains("Rejected profile", msg);
+
+        Assert.Equal("KD-git-code", GswService.ParseGitHubOwner("https://github.com/KD-git-code/devctl.git"));
+        Assert.Equal("24f2009374", GswService.ParseGitHubOwner("git@github.com:24f2009374/se-project.git"));
+    }
+
+    [Fact]
+    public void DevCtlDb_PersistsTrustAndRedactsAuditEntries()
+    {
+        var dbFile = Path.Combine(Path.GetTempPath(), "devctl_db_test_" + Guid.NewGuid().ToString("N"), "devctl.db");
+        try
+        {
+            var db = new DevCtlDb(dbFile);
+            Assert.Equal(ProjectTrustState.Untrusted, db.GetTrustState("demo"));
+            db.SetTrustState("demo", @"C:\Users\Hp\dev\systems\demo", ProjectTrustState.Trusted);
+            Assert.Equal(ProjectTrustState.Trusted, db.GetTrustState("demo"));
+
+            db.LogAudit(
+                commandId: "git.fetch",
+                category: "Git",
+                target: "demo",
+                risk: CommandRiskLevel.Mutating,
+                argsRaw: "remote=https://user:ghp_1234567890abcdef1234567890abcdef1234@github.com/a/b",
+                outcome: "Success",
+                exitCode: 0,
+                durationSec: 1.2,
+                summaryRaw: "token KAGGLE_KEY=secretvalue999999 leaked");
+
+            var rows = db.ReadAuditLog(10);
+            Assert.Single(rows);
+            Assert.DoesNotContain("ghp_1234567890", rows[0].ArgsRedacted);
+            Assert.DoesNotContain("secretvalue999999", rows[0].SummaryRedacted);
+            Assert.Contains("[REDACTED]", rows[0].ArgsRedacted);
+            Assert.Contains("[REDACTED]", rows[0].SummaryRedacted);
+        }
+        finally
+        {
+            var dir = Path.GetDirectoryName(dbFile);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void GitRepoStatus_WebRemoteUrl_StripsEmbeddedCredentialsAndBlocksUnsafeSchemes()
+    {
+        var withCreds = new GitRepoStatus(true, RemoteUrl: "https://alice:ghp_secret123@github.com/KD-git-code/devctl.git");
+        Assert.Equal("https://github.com/KD-git-code/devctl", withCreds.WebRemoteUrl);
+
+        var ssh = new GitRepoStatus(true, RemoteUrl: "git@github.com:KD-git-code/devctl.git");
+        Assert.Equal("https://github.com/KD-git-code/devctl", ssh.WebRemoteUrl);
+
+        var fileRemote = new GitRepoStatus(true, RemoteUrl: "file:///C:/Windows/System32/calc.exe");
+        Assert.Null(fileRemote.WebRemoteUrl);
+    }
+
+    [Fact]
+    public void SecretRedactor_MasksPemPrivateKeyBlocks()
+    {
+        var beginHeader = "-----BEGIN " + "RSA PRIVATE KEY-----";
+        var endFooter = "-----END " + "RSA PRIVATE KEY-----";
+        var pem = $"before\n{beginHeader}\nMIIEpAIBAAKCAQEA1234567890\n{endFooter}\nafter";
+        var redacted = SecretRedactor.Redact(pem);
+        Assert.DoesNotContain("MIIEpAIBAAKCAQEA", redacted);
+        Assert.Contains("[REDACTED]", redacted);
+        Assert.Contains("before", redacted);
+        Assert.Contains("after", redacted);
+    }
+}

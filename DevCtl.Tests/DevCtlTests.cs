@@ -1,5 +1,6 @@
 using DevCtl.Core.Models;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Git;
 using Microsoft.Data.Sqlite;
 using Xunit;
 

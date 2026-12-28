@@ -6,40 +6,40 @@
 
     <Style x:Key="Text.PageTitle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.Title}"/>
-        <Setter Property="FontSize" Value="24"/>
+        <Setter Property="FontSize" Value="21"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextPrimary}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
     </Style>
     <Style x:Key="Text.Section" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource Font.UI}"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.Mono}"/>
+        <Setter Property="FontSize" Value="10.5"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextMuted}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Muted}"/>
     </Style>
     <Style x:Key="Text.Subheading" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.Title}"/>
-        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontSize" Value="15.5"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextPrimary}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
     </Style>
     <Style x:Key="Text.Body" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.UI}"/>
-        <Setter Property="FontSize" Value="13.5"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextPrimary}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
     </Style>
-    <Style x:Key="Text.Secondary" TargetType="TextBlock">
+    <Style x:Key="Text.Subtitle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.UI}"/>
         <Setter Property="FontSize" Value="12.5"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextSecondary}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
     </Style>
     <Style x:Key="Text.Meta" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.UI}"/>
         <Setter Property="FontSize" Value="11.5"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextMuted}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Muted}"/>
     </Style>
     <Style x:Key="Text.Mono" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.Mono}"/>
         <Setter Property="FontSize" Value="11.5"/>
-        <Setter Property="Foreground" Value="{DynamicResource Theme.TextSecondary}"/>
+        <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
     </Style>
 </ResourceDictionary>

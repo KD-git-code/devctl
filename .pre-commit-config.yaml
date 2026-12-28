@@ -6,5 +6,13 @@ repos:
       - id: check-yaml
       - id: check-json
       - id: check-merge-conflict
+      - id: detect-private-key
       - id: check-added-large-files
         args: ["--maxkb=2048"]
+  - repo: local
+    hooks:
+      - id: devctl-security-guardrails
+        name: DevCtl static security guardrails
+        entry: pwsh -NoProfile -File scripts/security-check.ps1
+        language: system
+        pass_filenames: false

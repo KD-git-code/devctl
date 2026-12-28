@@ -1,28 +1,35 @@
 using System.Diagnostics;
 using DevCtl.Cli;
 using DevCtl.Core.Models;
+using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Persistence;
 
 ConsoleUi.Init();
 var config = DevCtlConfig.CreateDefault();
 var stateStore = new DevCtlStateStore();
+var db = new DevCtlDb();
 var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "ui";
 
 return cmd switch
 {
     "help" or "-h" or "--help" => PrintHelp(),
-    "ui" or "gui" or "dashboard" => LaunchUi(),
-    "list" or "ls" => await RunListAsync(config, stateStore, args.Skip(1).ToArray()),
-    "doctor" or "health" => await RunDoctorAsync(config, stateStore),
-    "convs" or "conversations" or "ag" => await RunConvsAsync(config, stateStore, args.Skip(1).ToArray()),
+    "version" or "-v" or "--version" => PrintVersion(),
+    "ui" or "gui" or "dashboard" => LaunchUi(args.Skip(1).ToArray()),
+    "list" or "ls" => await RunListAsync(config, stateStore, db, args.Skip(1).ToArray()),
+    "doctor" or "health" => await RunDoctorAsync(config, stateStore, db),
+    "convs" or "conversations" or "ag" => await RunConvsAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "runs" or "ml" => await RunMlRunsAsync(config, args.Skip(1).ToArray()),
-    "open" => await RunOpenAsync(config, stateStore, args.Skip(1).ToArray()),
-    "run" or "exec" => await RunActionAsync(config, stateStore, args.Skip(1).ToArray()),
-    "pin" => await RunToggleStateAsync(config, stateStore, args.Skip(1).ToArray(), isPin: true, value: true),
-    "unpin" => await RunToggleStateAsync(config, stateStore, args.Skip(1).ToArray(), isPin: true, value: false),
-    "ignore" or "archive" => await RunToggleStateAsync(config, stateStore, args.Skip(1).ToArray(), isPin: false, value: true),
-    "unignore" or "unarchive" => await RunToggleStateAsync(config, stateStore, args.Skip(1).ToArray(), isPin: false, value: false),
-    "new" => await RunNewAsync(config, args.Skip(1).ToArray()),
+    "audit" => RunAudit(db, args.Skip(1).ToArray()),
+    "open" => await RunOpenAsync(config, stateStore, db, args.Skip(1).ToArray()),
+    "run" or "exec" => await RunActionAsync(config, stateStore, db, args.Skip(1).ToArray()),
+    "trust" => await RunTrustAsync(config, stateStore, db, args.Skip(1).ToArray(), ProjectTrustState.Trusted),
+    "untrust" => await RunTrustAsync(config, stateStore, db, args.Skip(1).ToArray(), ProjectTrustState.Untrusted),
+    "pin" => await RunToggleStateAsync(config, stateStore, db, args.Skip(1).ToArray(), isPin: true, value: true),
+    "unpin" => await RunToggleStateAsync(config, stateStore, db, args.Skip(1).ToArray(), isPin: true, value: false),
+    "ignore" or "archive" => await RunToggleStateAsync(config, stateStore, db, args.Skip(1).ToArray(), isPin: false, value: true),
+    "unignore" or "unarchive" => await RunToggleStateAsync(config, stateStore, db, args.Skip(1).ToArray(), isPin: false, value: false),
+    "new" => await RunNewAsync(config, db, args.Skip(1).ToArray()),
     _ => PrintUnknown(cmd)
 };
 
@@ -35,28 +42,37 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Project Hub, Environment Doctor & Antigravity Control Center", "v0.2.0");
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.4.0");
 
     var rows = new List<string[]>
     {
-        new[] { ConsoleUi.Accent("devctl [ui]"), "Launch the native .NET 8 WPF Dashboard UI" },
-        new[] { ConsoleUi.Accent("devctl list [--stack S] [--dirty] [--pinned] [--all]"), "Show discovered repos in C:\\Users\\Hp\\dev" },
-        new[] { ConsoleUi.Accent("devctl doctor"), "Run system telemetry, PATH, Python, Vault & Git checks" },
+        new[] { ConsoleUi.Accent("devctl [ui]"), "Launch the native .NET 8 WPF Workstation UI" },
+        new[] { ConsoleUi.Accent("devctl list [--stack S] [--dirty] [--pinned] [--all]"), "List repositories with branch, trust & governance" },
+        new[] { ConsoleUi.Accent("devctl doctor"), "Run Meridian telemetry, PATH, Python, Vault & Git checks" },
         new[] { ConsoleUi.Accent("devctl convs [project] [--limit N]"), "Browse Antigravity conversations (all or per project)" },
         new[] { ConsoleUi.Accent("devctl runs [project] [--limit N]"), "Inspect recent mlbridge Kaggle & local experiment runs" },
-        new[] { ConsoleUi.Accent("devctl open <project> [--ide agy|code|wt|bash|lazygit|explorer|github]"), "Fuzzy-match a project and open it directly" },
-        new[] { ConsoleUi.Accent("devctl run <project> <test|lint|prek|fetch|status>"), "Run verification or Git command inside a project" },
-        new[] { ConsoleUi.Accent("devctl pin|unpin <project>"), "Star or unstar a favorite project in Hub & CLI" },
-        new[] { ConsoleUi.Accent("devctl ignore|unignore <project>"), "Archive or restore a retired project from active views" },
+        new[] { ConsoleUi.Accent("devctl audit [--limit N] [--search Q]"), "Inspect redacted SQLite operational audit history" },
+        new[] { ConsoleUi.Accent("devctl open <project> [--ide agy|code|wt|bash|lazygit|explorer|github]"), "Fuzzy-match a project and open it securely" },
+        new[] { ConsoleUi.Accent("devctl run <project> <test|lint|prek|fetch|status>"), "Run audited verification command inside a trusted repo" },
+        new[] { ConsoleUi.Accent("devctl trust|untrust <project>"), "Grant or revoke project execution trust boundary" },
+        new[] { ConsoleUi.Accent("devctl pin|unpin <project>"), "Star or unstar a favorite project" },
+        new[] { ConsoleUi.Accent("devctl ignore|unignore <project>"), "Archive or restore a retired project" },
         new[] { ConsoleUi.Accent("devctl new <name> [--stack python-ml|dotnet|web] [--scope personal|academic]"), "Scaffold a canonical repo with AGENTS.md + prek" }
     };
 
     ConsoleUi.PrintTable(new[] { "COMMAND", "DESCRIPTION" }, rows);
-    Console.WriteLine($"  {ConsoleUi.Muted("Tip: Press Ctrl+K inside the DevCtl UI for instant fuzzy jump across all projects & chats.")}\n");
+    Console.WriteLine($"  {ConsoleUi.Muted("Tip: All commands run non-elevated (asInvoker) with ArgumentList isolation & secret redaction.")}\n");
     return 0;
 }
 
-static int LaunchUi()
+static int PrintVersion()
+{
+    var ver = typeof(DevCtlConfig).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
+    Console.WriteLine($"devctl {ver} (Forge / Vector / Meridian · .NET 8 · asInvoker)");
+    return 0;
+}
+
+static int LaunchUi(string[] uiArgs)
 {
     var cliDir = AppContext.BaseDirectory;
     var candidates = new[]
@@ -73,12 +89,23 @@ static int LaunchUi()
         return 1;
     }
 
-    Process.Start(new ProcessStartInfo { FileName = uiExe, UseShellExecute = true });
-    Console.WriteLine($"  {ConsoleUi.Green("✓")} Launched {ConsoleUi.Bold("DevCtl Dashboard")} {ConsoleUi.Muted("(" + Path.GetFileName(uiExe) + ")")}");
+    var psi = new ProcessStartInfo { FileName = uiExe, UseShellExecute = false };
+    for (int i = 0; i < uiArgs.Length - 1; i++)
+    {
+        if (uiArgs[i].Equals("--view", StringComparison.OrdinalIgnoreCase)
+            || uiArgs[i].Equals("--project", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add(uiArgs[i]);
+            psi.ArgumentList.Add(uiArgs[++i]);
+        }
+    }
+
+    Process.Start(psi);
+    Console.WriteLine($"  {ConsoleUi.Green("✓")} Launched {ConsoleUi.Bold("DevCtl Workstation")} {ConsoleUi.Muted("(" + Path.GetFileName(uiExe) + ")")}");
     return 0;
 }
 
-static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, string[] rest)
+static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest)
 {
     string? stackFilter = null;
     bool dirtyOnly = false;
@@ -92,7 +119,7 @@ static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, st
         else if (rest[i] is "--all" or "-a" or "--archived") includeArchived = true;
     }
 
-    var scanner = new WorkspaceScanner(cfg, store);
+    var scanner = new WorkspaceScanner(cfg, store, db);
     var (projects, _) = await scanner.ScanAsync();
 
     var archivedTotal = projects.Count(p => p.IsArchived);
@@ -105,7 +132,7 @@ static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, st
          p.Stack.ToString().Contains(stackFilter, StringComparison.OrdinalIgnoreCase))
     ).ToList();
 
-    ConsoleUi.Banner("Workspace Projects", $"{filtered.Count} shown · {archivedTotal} archived");
+    ConsoleUi.Banner("Workspace Repositories", $"{filtered.Count} shown · {archivedTotal} archived");
 
     if (filtered.Count == 0)
     {
@@ -121,22 +148,17 @@ static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, st
         var stackStyled = p.Stack switch
         {
             ProjectStack.DotNet => ConsoleUi.Secondary(p.StackLabel),
-            ProjectStack.PythonMl => ConsoleUi.Accent(p.StackLabel),
-            ProjectStack.WebNode => ConsoleUi.Cyan(p.StackLabel),
+            ProjectStack.PythonMl => ConsoleUi.Cyan(p.StackLabel),
+            ProjectStack.WebNode => ConsoleUi.Accent(p.StackLabel),
             _ => ConsoleUi.Muted(p.StackLabel)
         };
 
         string gitCell;
-        if (!p.Git.IsGitRepo)
-        {
-            gitCell = ConsoleUi.Muted("no git");
-        }
+        if (!p.Git.IsGitRepo) gitCell = ConsoleUi.Muted("no git");
         else
         {
-            var dirtyStr = p.Git.DirtyCount > 0
-                ? ConsoleUi.Yellow($" ●{p.Git.DirtyCount}")
-                : ConsoleUi.Green(" ✓");
-            var syncStr = (p.Git.Ahead > 0 ? ConsoleUi.Cyan($" ↑{p.Git.Ahead}") : "") +
+            var dirtyStr = p.Git.DirtyCount > 0 ? ConsoleUi.Yellow($" ●{p.Git.DirtyCount}") : ConsoleUi.Green(" ✓");
+            var syncStr = (p.Git.Ahead > 0 ? ConsoleUi.Secondary($" ↑{p.Git.Ahead}") : "") +
                           (p.Git.Behind > 0 ? ConsoleUi.Red($" ↓{p.Git.Behind}") : "");
             gitCell = ConsoleUi.White(ConsoleUi.Truncate(p.Git.Branch, 12)) + dirtyStr + syncStr;
         }
@@ -150,17 +172,16 @@ static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, st
             _ => ConsoleUi.Muted("other")
         };
 
-        var agCell = p.ConversationCount > 0
-            ? ConsoleUi.Accent(p.ConversationCount.ToString())
-            : ConsoleUi.Muted("0");
+        var trustCell = p.TrustState == ProjectTrustState.Trusted
+            ? ConsoleUi.Green("trusted")
+            : ConsoleUi.Muted("untrusted");
 
+        var agCell = p.ConversationCount > 0 ? ConsoleUi.Accent(p.ConversationCount.ToString()) : ConsoleUi.Muted("0");
         var flags =
             (p.Governance.HasAgentsMd ? ConsoleUi.Green("A") : ConsoleUi.Muted("·")) +
             (p.Governance.HasPreCommit ? ConsoleUi.Green("P") : ConsoleUi.Muted("·")) +
             (p.Governance.HasMlBridgeToml ? ConsoleUi.Cyan("M") : ConsoleUi.Muted("·")) +
             (p.Governance.HasTests ? ConsoleUi.Secondary("T") : ConsoleUi.Muted("·"));
-
-        var relPath = Path.GetRelativePath(cfg.DevRoot, p.FullPath);
 
         rows.Add(new[]
         {
@@ -168,45 +189,40 @@ static async Task<int> RunListAsync(DevCtlConfig cfg, DevCtlStateStore store, st
             stackStyled,
             gitCell,
             idCell,
+            trustCell,
             agCell,
             flags,
-            ConsoleUi.Muted(ConsoleUi.Truncate(relPath, 38))
+            ConsoleUi.Muted(ConsoleUi.Truncate(Path.GetRelativePath(cfg.DevRoot, p.FullPath), 34))
         });
     }
 
     ConsoleUi.PrintTable(
-        new[] { "PROJECT", "STACK", "GIT", "IDENTITY", "AG", "GOV", "LOCATION" },
+        new[] { "PROJECT", "STACK", "GIT", "IDENTITY", "TRUST", "AG", "GOV", "LOCATION" },
         rows,
-        new[] { false, false, false, false, true, false, false });
+        new[] { false, false, false, false, false, true, false, false });
 
-    Console.WriteLine($"  {ConsoleUi.Muted("GOV: A=AGENTS.md  P=prek  M=mlbridge  T=tests   ·   Use --all to include archived repos.")}\n");
+    Console.WriteLine($"  {ConsoleUi.Muted("GOV: A=AGENTS.md  P=prek  M=mlbridge  T=tests   ·   Use `devctl trust <repo>` to trust execution.")}\n");
     return 0;
 }
 
-static async Task<int> RunDoctorAsync(DevCtlConfig cfg, DevCtlStateStore store)
+static async Task<int> RunDoctorAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db)
 {
-    var scanner = new WorkspaceScanner(cfg, store);
+    var scanner = new WorkspaceScanner(cfg, store, db);
     var (projects, _) = await scanner.ScanAsync();
     var healthSvc = new SystemHealthService(cfg);
     var snap = await healthSvc.CaptureAsync(projects);
 
-    ConsoleUi.Banner("VICTUS Environment Doctor", snap.CapturedAtLocal.ToString("yyyy-MM-dd HH:mm:ss"));
+    ConsoleUi.Banner("Meridian Environment Doctor", snap.CapturedAtLocal.ToString("yyyy-MM-dd HH:mm:ss"));
 
-    // Telemetry card
-    Console.WriteLine($"  {ConsoleUi.Bold(ConsoleUi.Secondary("SYSTEM TELEMETRY"))}");
+    Console.WriteLine($"  {ConsoleUi.Bold(ConsoleUi.Cyan("SYSTEM TELEMETRY"))}");
     Console.WriteLine($"  RAM       {ConsoleUi.Bar(snap.RamUsedPercent, 20, 75, 85)}  {ConsoleUi.Bold($"{snap.RamUsedGb:F2}/{snap.RamTotalGb:F2} GB")} {ConsoleUi.Muted($"({snap.RamUsedPercent:F1}% · Commit {snap.CommitUsedPercent:F1}%)")}");
     foreach (var d in snap.Drives)
-    {
         Console.WriteLine($"  Drive {d.DriveLetter,-3} {ConsoleUi.Bar(d.UsedPercent, 20, 80, 90)}  {ConsoleUi.Bold($"{d.FreeGb:F1} GB free")} {ConsoleUi.Muted($"/ {d.TotalGb:F1} GB ({d.UsedPercent:F1}% used)")}");
-    }
     if (snap.Gpu.Available)
-    {
         Console.WriteLine($"  RTX 4050  {ConsoleUi.Bar(snap.Gpu.MemoryUsedPercent, 20, 75, 90)}  {ConsoleUi.Bold($"{snap.Gpu.MemoryUsedMb}/{snap.Gpu.MemoryTotalMb} MiB")} {ConsoleUi.Muted($"· {snap.Gpu.TemperatureC}°C · {snap.Gpu.UtilizationPercent}% util")}");
-    }
     Console.WriteLine();
 
-    var rows = new List<string[]>();
-    foreach (var c in snap.Checks)
+    var rows = snap.Checks.Select(c =>
     {
         var badge = c.Severity switch
         {
@@ -217,8 +233,8 @@ static async Task<int> RunDoctorAsync(DevCtlConfig cfg, DevCtlStateStore store)
         var summary = c.Severity == DoctorSeverity.Pass
             ? ConsoleUi.White(ConsoleUi.Truncate(c.Summary, 56))
             : ConsoleUi.Yellow(ConsoleUi.Truncate(c.Summary, 56));
-        rows.Add(new[] { badge, ConsoleUi.Muted(c.Category), ConsoleUi.Bold(c.Name), summary });
-    }
+        return new[] { badge, ConsoleUi.Muted(c.Category), ConsoleUi.Bold(c.Name), summary };
+    }).ToList();
 
     ConsoleUi.PrintTable(new[] { "STATUS", "GROUP", "CHECK", "DETAILS" }, rows);
 
@@ -236,7 +252,7 @@ static async Task<int> RunDoctorAsync(DevCtlConfig cfg, DevCtlStateStore store)
     return snap.FailCount > 0 ? 1 : 0;
 }
 
-static async Task<int> RunConvsAsync(DevCtlConfig cfg, DevCtlStateStore store, string[] rest)
+static async Task<int> RunConvsAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest)
 {
     string? projFilter = null;
     int limit = 15;
@@ -246,7 +262,7 @@ static async Task<int> RunConvsAsync(DevCtlConfig cfg, DevCtlStateStore store, s
         else if (!rest[i].StartsWith('-')) projFilter = rest[i];
     }
 
-    var scanner = new WorkspaceScanner(cfg, store);
+    var scanner = new WorkspaceScanner(cfg, store, db);
     var (projects, allConvs) = await scanner.ScanAsync();
 
     IReadOnlyList<AntigravityConversation> list;
@@ -289,10 +305,7 @@ static async Task<int> RunConvsAsync(DevCtlConfig cfg, DevCtlStateStore store, s
         };
     }).ToList();
 
-    ConsoleUi.PrintTable(
-        new[] { "WHEN", "STEPS", "ID", "WORKSPACE", "TITLE" },
-        rows,
-        new[] { false, true, false, false, false });
+    ConsoleUi.PrintTable(new[] { "WHEN", "STEPS", "ID", "WORKSPACE", "TITLE" }, rows, new[] { false, true, false, false, false });
     Console.WriteLine();
     return 0;
 }
@@ -315,8 +328,7 @@ static Task<int> RunMlRunsAsync(DevCtlConfig cfg, string[] rest)
     ConsoleUi.Banner("MLBridge Experiment & Kaggle Runs", $"{runs.Count} logged run(s)");
     if (runs.Count == 0)
     {
-        Console.WriteLine($"  {ConsoleUi.Muted("No runs logged in ~/.local/share/mlbridge/runs.db yet.")}");
-        Console.WriteLine($"  {ConsoleUi.Muted("Tip: Run")} {ConsoleUi.Accent("mlbridge push")} {ConsoleUi.Muted("or")} {ConsoleUi.Accent("mlbridge pull <slug>")} {ConsoleUi.Muted("inside any ML repo.")}\n");
+        Console.WriteLine($"  {ConsoleUi.Muted("No runs logged in ~/.local/share/mlbridge/runs.db yet.")}\n");
         return Task.FromResult(0);
     }
 
@@ -342,7 +354,53 @@ static Task<int> RunMlRunsAsync(DevCtlConfig cfg, string[] rest)
     return Task.FromResult(0);
 }
 
-static async Task<int> RunOpenAsync(DevCtlConfig cfg, DevCtlStateStore store, string[] rest)
+static int RunAudit(DevCtlDb db, string[] rest)
+{
+    int limit = 20;
+    string? search = null;
+    for (int i = 0; i < rest.Length; i++)
+    {
+        if (rest[i] is "--limit" or "-n" && i + 1 < rest.Length) int.TryParse(rest[++i], out limit);
+        else if (rest[i] is "--search" or "-q" && i + 1 < rest.Length) search = rest[++i];
+    }
+
+    var entries = db.ReadAuditLog(limit, search);
+    ConsoleUi.Banner("Operational Audit Log", $"{entries.Count} record(s) · {db.DbPath}");
+    if (entries.Count == 0)
+    {
+        Console.WriteLine($"  {ConsoleUi.Muted("No audited operations recorded yet.")}\n");
+        return 0;
+    }
+
+    var rows = entries.Select(e =>
+    {
+        var outStyled = e.Outcome.Equals("Success", StringComparison.OrdinalIgnoreCase)
+            ? ConsoleUi.Green("✓ " + e.Outcome)
+            : ConsoleUi.Red("✕ " + e.Outcome);
+        var riskStyled = e.RiskLevel switch
+        {
+            "Destructive" => ConsoleUi.Red(e.RiskLevel),
+            "Mutating" => ConsoleUi.Yellow(e.RiskLevel),
+            _ => ConsoleUi.Muted(e.RiskLevel)
+        };
+        return new[]
+        {
+            ConsoleUi.Muted(ConsoleUi.RelativeTime(e.TimestampUtc)),
+            ConsoleUi.Secondary(e.CommandId),
+            ConsoleUi.White(e.Target),
+            riskStyled,
+            outStyled,
+            ConsoleUi.Muted($"{e.DurationSec:F1}s"),
+            ConsoleUi.Muted(ConsoleUi.Truncate(e.SummaryRedacted, 42))
+        };
+    }).ToList();
+
+    ConsoleUi.PrintTable(new[] { "WHEN", "COMMAND", "TARGET", "RISK", "OUTCOME", "DUR", "SUMMARY" }, rows);
+    Console.WriteLine();
+    return 0;
+}
+
+static async Task<int> RunOpenAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest)
 {
     string? query = null;
     string ide = "agy";
@@ -357,7 +415,7 @@ static async Task<int> RunOpenAsync(DevCtlConfig cfg, DevCtlStateStore store, st
         return 1;
     }
 
-    var match = await FindProjectAsync(cfg, store, query);
+    var match = await FindProjectAsync(cfg, store, db, query);
     if (match is null) return 1;
 
     var (ok, msg) = ide switch
@@ -377,7 +435,7 @@ static async Task<int> RunOpenAsync(DevCtlConfig cfg, DevCtlStateStore store, st
     return ok ? 0 : 1;
 }
 
-static async Task<int> RunActionAsync(DevCtlConfig cfg, DevCtlStateStore store, string[] rest)
+static async Task<int> RunActionAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest)
 {
     if (rest.Length < 2)
     {
@@ -385,22 +443,61 @@ static async Task<int> RunActionAsync(DevCtlConfig cfg, DevCtlStateStore store, 
         return 1;
     }
 
-    var match = await FindProjectAsync(cfg, store, rest[0]);
+    var match = await FindProjectAsync(cfg, store, db, rest[0]);
     if (match is null) return 1;
 
     var action = rest[1];
+    var spec = ProjectCommandRunner.ResolveSpec(match, action);
+    var decision = TrustPolicy.Evaluate(spec.RiskLevel, spec.ExecutesProjectCode, match.TrustState);
+    if (decision == GuardrailDecision.Deny)
+    {
+        Console.WriteLine($"  {ConsoleUi.Red("✕ Guardrail denied:")} action '{action}' is not permitted on '{match.Name}'.\n");
+        return 2;
+    }
+    if (decision == GuardrailDecision.RequireTrustAndConfirm)
+    {
+        Console.WriteLine($"  {ConsoleUi.Yellow("⚠ Guardrail blocked:")} '{match.Name}' is currently {ConsoleUi.Bold("Untrusted")} and `{action}` executes repository code/hooks.");
+        Console.WriteLine($"  Run {ConsoleUi.Accent($"devctl trust \"{match.Name}\"")} first to approve this repository.\n");
+        return 2;
+    }
+
     ConsoleUi.Banner($"Running '{action}' on {match.Name}", match.FullPath);
-    var res = await ProjectCommandRunner.RunActionAsync(match, action);
+    var res = await ProjectCommandRunner.RunActionAsync(match, action, auditDb: db);
     Console.WriteLine($"  {ConsoleUi.Muted("$ " + res.CommandLine)}\n");
     Console.WriteLine(res.Output);
     Console.WriteLine();
     Console.WriteLine(res.Ok
-        ? $"  {ConsoleUi.Green("✓ Passed")} {ConsoleUi.Muted($"in {res.DurationSec:F2}s")}\n"
-        : $"  {ConsoleUi.Red("✕ Failed")} {ConsoleUi.Muted($"in {res.DurationSec:F2}s")}\n");
+        ? $"  {ConsoleUi.Green("✓ Passed")} {ConsoleUi.Muted($"in {res.DurationSec:F2}s (logged to audit_log)")}\n"
+        : $"  {ConsoleUi.Red("✕ Failed")} {ConsoleUi.Muted($"in {res.DurationSec:F2}s (logged to audit_log)")}\n");
     return res.Ok ? 0 : 1;
 }
 
-static async Task<int> RunToggleStateAsync(DevCtlConfig cfg, DevCtlStateStore store, string[] rest, bool isPin, bool value)
+static async Task<int> RunTrustAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest, ProjectTrustState state)
+{
+    if (rest.Length == 0)
+    {
+        Console.WriteLine($"  Usage: {ConsoleUi.Accent($"devctl {(state == ProjectTrustState.Trusted ? "trust" : "untrust")} <project>")}");
+        return 1;
+    }
+    var match = await FindProjectAsync(cfg, store, db, rest[0]);
+    if (match is null) return 1;
+
+    db.SetTrustState(match.Name, match.FullPath, state);
+    db.LogAudit(
+        commandId: state == ProjectTrustState.Trusted ? "security.trust" : "security.untrust",
+        category: "Security",
+        target: match.Name,
+        risk: CommandRiskLevel.Mutating,
+        argsRaw: $"trust={state}",
+        outcome: "Success",
+        exitCode: 0,
+        durationSec: 0,
+        summaryRaw: $"Set repository trust state to {state}");
+    Console.WriteLine($"  {ConsoleUi.Green("✓")} Repository {ConsoleUi.Bold(match.Name)} is now {ConsoleUi.Accent(state.ToString())}");
+    return 0;
+}
+
+static async Task<int> RunToggleStateAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest, bool isPin, bool value)
 {
     if (rest.Length == 0)
     {
@@ -408,7 +505,7 @@ static async Task<int> RunToggleStateAsync(DevCtlConfig cfg, DevCtlStateStore st
         return 1;
     }
 
-    var match = await FindProjectAsync(cfg, store, rest[0]);
+    var match = await FindProjectAsync(cfg, store, db, rest[0]);
     var targetName = match?.Name ?? rest[0];
 
     if (isPin)
@@ -424,7 +521,7 @@ static async Task<int> RunToggleStateAsync(DevCtlConfig cfg, DevCtlStateStore st
     return 0;
 }
 
-static async Task<int> RunNewAsync(DevCtlConfig cfg, string[] rest)
+static async Task<int> RunNewAsync(DevCtlConfig cfg, DevCtlDb db, string[] rest)
 {
     string? name = null;
     string stack = "python-ml";
@@ -441,14 +538,14 @@ static async Task<int> RunNewAsync(DevCtlConfig cfg, string[] rest)
         return 1;
     }
     var scaffolder = new ProjectScaffolder();
-    var (ok, _, msg) = await scaffolder.CreateProjectAsync(cfg.DevRoot, name, stack, scope);
+    var (ok, _, msg) = await scaffolder.CreateProjectAsync(cfg.DevRoot, name, stack, scope, auditDb: db);
     Console.WriteLine(ok ? $"  {ConsoleUi.Green("✓")} {msg}" : $"  {ConsoleUi.Red("✕")} {msg}");
     return ok ? 0 : 1;
 }
 
-static async Task<ProjectInfo?> FindProjectAsync(DevCtlConfig cfg, DevCtlStateStore store, string query)
+static async Task<ProjectInfo?> FindProjectAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string query)
 {
-    var scanner = new WorkspaceScanner(cfg, store);
+    var scanner = new WorkspaceScanner(cfg, store, db);
     var (projects, _) = await scanner.ScanAsync();
     var match = projects.FirstOrDefault(p => p.Name.Equals(query, StringComparison.OrdinalIgnoreCase))
              ?? projects.FirstOrDefault(p => p.Name.Contains(query, StringComparison.OrdinalIgnoreCase));

@@ -1,26 +1,38 @@
-# DevCtl
+# DevCtl — Engineering Control Center
 
-Native Windows `.NET 8` WPF + CLI **Project Hub, Environment Doctor, and Antigravity Control Center** for `C:\Users\Hp\dev`.
+Native Windows `.NET 8` WPF + CLI **Engineering Control Center** for `C:\Users\Hp\dev`.
 
-## Highlights (v0.2.0)
+## Architecture & Visual Identity (v0.4.0 — Phase 1)
 
-- **TaskDash-Aligned Design System:** Custom frameless Windows 11 chrome, Lucide vector icons, 6 live animated color themes (`Obsidian Violet`, `Midnight Indigo`, `Nordic Slate`, `Ocean Depth`, `Arctic Glow`, `Soft Dawn`), WCAG contrast guarantees, smooth scroll, and slide-in toast notifications.
-- **Command Center Overview:** Live animated radial SVG ring gauges (RAM, Drive C:, Drive D:, RTX 4050 GPU/VRAM), "Jump Back In" pinned/recent projects, Attention signals, and recent Antigravity chats.
-- **Projects Hub + Slide-Out Inspector:** Filter chips (`All Active`, `★ Pinned`, `Python / ML`, `.NET 8`, `Web / Node`, `Dirty`, `Archived`), sorting, persistent per-project scratchpad notes, dirty working-tree file previews, one-click launchers (`Antigravity`, `VS Code`, `PW7`, `Git Bash`, `LazyGit`, `Explorer`, `GitHub ↗`), and an **interactive verification runner** (`Tests`, `Lint/Build`, `prek`, `Git Fetch`) with embedded console output.
-- **Command Palette (`Ctrl+K`) & New Project Wizard (`N`):** Instant fuzzy jump across all projects, Antigravity conversations, views, actions, and themes.
-- **MLBridge & Antigravity Integration:** Dedicated views for `~/.local/share/mlbridge/runs.db` and read-only `conversation_summaries.db`.
-- **Archive / Ignore Support:** Mute retired or academic repos (`emission-handler`, `verc-test`, etc.) from active lists and Doctor warnings while keeping them toggleable anytime.
+DevCtl uses **one permanent unified visual system** across three contextual workspace identities:
+
+- **FORGE** (Deep warm charcoal + muted copper `#C87D55`): Global Control Deck, Repository directory, Command Palette (`Ctrl+K`), and bottom workstation telemetry strip.
+- **VECTOR** (Steel-blue `#6E9BC2` accent): Dedicated full-page Project Workspaces with Git status, isolated `gsw` dual-context identity guard (commit author, `gh` CLI account, and Git Credential Manager alignment), guarded live-streaming Run & Verify deck, linked Antigravity conversations, and MLBridge runs preview.
+- **MERIDIAN** (Desaturated teal `#52A69E` accent): Systems Observatory, Environment Doctor (RAM, NVMe drives, RTX 4050 GPU/VRAM, PATH, Python `.venv`, 14-tool CLI suite, Obsidian vaults, Antigravity rules, Git hygiene), and redacted SQLite Audit Log.
+
+## Security & Guardrails Foundation
+
+- **Least-Privilege Execution (`asInvoker`):** Enforced via `DevCtl.UI\app.manifest` and CI static checks. DevCtl never elevates globally.
+- **Zero Shell Injection:** `ProcessRunner` strictly uses `ProcessStartInfo.ArgumentList` with zero `cmd.exe /c` or `pwsh -Command` string interpolation, and invokes `node.exe + npm-cli.js` directly for Node actions.
+- **Repository Trust Boundary & Permission Prompts:** Repositories default to `Untrusted` in `%LOCALAPPDATA%\DevCtl\devctl.db`. Executing repo code, tests, builds, hooks, or Git account switches triggers `PermissionPromptWindow` (`Allow Once` / `Trust Repo & Run` / `Cancel`) in the UI or blocks cleanly in the CLI until approved via `devctl trust <project>`.
+- **Mandatory Secret Redaction (`SecretRedactor`):** Masks GitHub PATs, Google/Gemini/OpenAI/Anthropic keys, AWS keys, Bearer/Basic headers, embedded URL credentials, `KEY=value` secrets, and multi-line PEM private key blocks across live streams, crash logs, and SQLite audit history.
+- **Path & File Allowlist (`PathGuard`):** Blocks directory traversal, unsafe URI schemes (`file://`, `javascript:`), and executable file launches.
 
 ## CLI Usage
 
 ```powershell
-devctl                                   # Launch the WPF Dashboard UI
+devctl                                   # Launch the WPF Workstation UI
+devctl ui [--view doctor|repos|audit]    # Deep-link into a specific workstation view
+devctl ui --project <name>               # Deep-link directly into a Vector Project Workspace
+devctl --version                         # Print version & privilege mode
 devctl list [--stack ml|dotnet|web] [--dirty] [--pinned] [--all]
-devctl doctor                            # Telemetry progress bars + environment checks
+devctl doctor                            # Meridian telemetry + environment checks
 devctl convs [project] [--limit N]       # Antigravity conversation history
 devctl runs [project] [--limit N]        # MLBridge Kaggle & experiment runs
+devctl audit [--limit N] [--search Q]    # Redacted SQLite operational audit log
 devctl open <project> [--ide agy|code|wt|bash|lazygit|explorer|github]
 devctl run <project> <test|lint|prek|fetch|status>
+devctl trust|untrust <project>           # Manage repository execution trust boundary
 devctl pin|unpin <project>               # Star favorites (synced with UI)
 devctl ignore|unignore <project>         # Archive/restore retired projects
 devctl new <name> [--stack python-ml|dotnet|web] [--scope personal|academic]
@@ -31,15 +43,21 @@ devctl new <name> [--stack python-ml|dotnet|web] [--scope personal|academic]
 | Key | Action |
 |---|---|
 | `Ctrl+K` | Open Command Palette |
-| `1` – `6` | Switch Views (`Overview`, `Projects`, `AG Chats`, `ML Runs`, `Doctor`, `Settings`) |
+| `1` – `7` | Switch Views (`Dashboard`, `Repositories`, `AG Chats`, `ML Runs`, `Doctor`, `Audit Log`, `Settings`) |
+| `Alt+←` | Return from Vector Project Workspace to Repositories |
 | `N` | New Project Wizard |
 | `F` or `/` | Focus active search input |
 | `R` | Refresh workspace & telemetry |
-| `Esc` | Close slide-out Inspector Drawer |
 
-## Build & Test
+## Build, Test & CI/CD
+
+GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every push/PR to `main`:
+1. `build-and-test`: `dotnet build -c Release -p:TreatWarningsAsErrors=true` + `dotnet test` (xUnit + security tests).
+2. `security-guardrails`: `scripts/security-check.ps1` static guardrail verification (also hooked locally via `prek`).
 
 ```powershell
-dotnet build DevCtl.sln -c Release
-dotnet test DevCtl.Tests\DevCtl.Tests.csproj -c Release
+dotnet build DevCtl.sln -c Release -p:TreatWarningsAsErrors=true
+dotnet test DevCtl.Tests\DevCtl.Tests.csproj -c Release --no-build
+pwsh -NoProfile -File scripts\security-check.ps1
+prek run --all-files
 ```

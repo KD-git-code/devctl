@@ -1,4 +1,7 @@
 using DevCtl.Core.Models;
+using DevCtl.Core.Security;
+using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.Infrastructure;
 
@@ -15,14 +18,16 @@ public sealed class WorkspaceScanner
     private readonly AntigravityReader _agReader;
     private readonly MlBridgeReader _mlReader;
     private readonly DevCtlStateStore _stateStore;
+    private readonly DevCtlDb _db;
 
-    public WorkspaceScanner(DevCtlConfig config, DevCtlStateStore? stateStore = null)
+    public WorkspaceScanner(DevCtlConfig config, DevCtlStateStore? stateStore = null, DevCtlDb? db = null)
     {
         _config = config;
         _git = new GitInspector();
         _agReader = new AntigravityReader(config.AntigravityDataDir, config.AntigravityConfigDir);
         _mlReader = new MlBridgeReader(config.MlBridgeDbPath);
         _stateStore = stateStore ?? new DevCtlStateStore();
+        _db = db ?? new DevCtlDb();
     }
 
     public async Task<(IReadOnlyList<ProjectInfo> Projects, IReadOnlyList<AntigravityConversation> AllConversations)> ScanAsync(
@@ -36,6 +41,7 @@ public sealed class WorkspaceScanner
         CancellationToken ct = default)
     {
         var userState = _stateStore.Load();
+        var trustMap = _db.GetAllTrustStates();
         var pinnedSet = new HashSet<string>(userState.PinnedProjects, StringComparer.OrdinalIgnoreCase);
         var archivedSet = new HashSet<string>(userState.ArchivedProjects, StringComparer.OrdinalIgnoreCase);
 
@@ -44,12 +50,10 @@ public sealed class WorkspaceScanner
         var allConvs = _agReader.ReadAllConversations(topLevelOnly: true);
         var mlRuns = _mlReader.ReadRecentRuns(200);
 
-        // Reverse map: normalized path -> projectId
         var pathToAgId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in agProjectMap)
             pathToAgId[kv.Value] = kv.Key;
 
-        // Inspect all git repos concurrently (capped at 6 workers for 6C/12T laptop)
         using var sem = new SemaphoreSlim(6);
         var tasks = candidatePaths.Select(async path =>
         {
@@ -70,6 +74,7 @@ public sealed class WorkspaceScanner
 
                 userState.ProjectNotes.TryGetValue(name, out var note);
                 DateTime? lastOpened = userState.RecentOpenedUtc.TryGetValue(name, out var dt) ? dt : null;
+                var trust = trustMap.TryGetValue(name, out var ts) ? ts : ProjectTrustState.Untrusted;
 
                 return new ProjectInfo(
                     Name: name,
@@ -84,7 +89,8 @@ public sealed class WorkspaceScanner
                     IsPinned: pinnedSet.Contains(name),
                     IsArchived: archivedSet.Contains(name),
                     Note: note ?? "",
-                    LastOpenedUtc: lastOpened
+                    LastOpenedUtc: lastOpened,
+                    TrustState: trust
                 );
             }
             finally

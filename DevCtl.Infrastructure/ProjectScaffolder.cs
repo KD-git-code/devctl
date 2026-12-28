@@ -1,3 +1,7 @@
+using DevCtl.Core.Security;
+using DevCtl.Infrastructure.Execution;
+using DevCtl.Infrastructure.Persistence;
+
 namespace DevCtl.Infrastructure;
 
 public sealed class ProjectScaffolder
@@ -21,9 +25,17 @@ public sealed class ProjectScaffolder
         string name,
         string stack,
         string scope,
+        DevCtlDb? auditDb = null,
         CancellationToken ct = default)
     {
-        var target = ResolveTargetDirectory(devRoot, name, stack, scope);
+        if (!PathGuard.IsValidProjectName(name))
+            return (false, "", $"Invalid project name '{name}'. Avoid path separators or traversal segments.");
+
+        var cleanName = name.Trim();
+        var target = ResolveTargetDirectory(devRoot, cleanName, stack, scope);
+        if (!PathGuard.IsWithinRoot(devRoot, target))
+            return (false, target, "Blocked: resolved path escapes canonical dev root.");
+
         if (Directory.Exists(target))
             return (false, target, $"Directory already exists: {target}");
 
@@ -32,7 +44,6 @@ public sealed class ProjectScaffolder
         var isPython = stack.ToLowerInvariant() is "python-ml" or "ml" or "python";
         var isDotNet = stack.ToLowerInvariant() is "dotnet" or "systems";
 
-        // .gitignore
         var gitignore = isPython
             ? "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n.ruff_cache/\nmodels/\n*.pt\n*.ckpt\n*.parquet\n.env\n"
             : isDotNet
@@ -40,9 +51,8 @@ public sealed class ProjectScaffolder
                 : "node_modules/\n.next/\ndist/\n.vercel/\n.env*\n";
         await File.WriteAllTextAsync(Path.Combine(target, ".gitignore"), gitignore, ct).ConfigureAwait(false);
 
-        // AGENTS.md
         var agentsMd = $"""
-            # {name} — Agent Instructions
+            # {cleanName} — Agent Instructions
 
             - **Stack:** {stack} · **Scope:** {scope}
             - **Canonical Location:** `{target}`
@@ -51,7 +61,6 @@ public sealed class ProjectScaffolder
             """;
         await File.WriteAllTextAsync(Path.Combine(target, "AGENTS.md"), agentsMd + "\n", ct).ConfigureAwait(false);
 
-        // .pre-commit-config.yaml
         var preCommit = isPython
             ? """
               repos:
@@ -90,8 +99,7 @@ public sealed class ProjectScaffolder
                       args: ["--maxkb=5120"]
               """;
         await File.WriteAllTextAsync(Path.Combine(target, ".pre-commit-config.yaml"), preCommit + "\n", ct).ConfigureAwait(false);
-
-        await File.WriteAllTextAsync(Path.Combine(target, "README.md"), $"# {name}\n", ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(target, "README.md"), $"# {cleanName}\n", ct).ConfigureAwait(false);
 
         if (isPython)
         {
@@ -99,10 +107,23 @@ public sealed class ProjectScaffolder
             Directory.CreateDirectory(Path.Combine(target, "tests"));
         }
 
-        await ProcessHelper.RunAsync("git", "init -b main", target, 5000, ct).ConfigureAwait(false);
-        var prek = ProcessHelper.FindOnPath("prek");
+        await ProcessRunner.RunAsync("git", new[] { "init", "-b", "main" }, target, 5000, ct: ct).ConfigureAwait(false);
+        var prek = ProcessRunner.FindOnPath("prek");
         if (prek is not null)
-            await ProcessHelper.RunAsync(prek, "install", target, 5000, ct).ConfigureAwait(false);
+            await ProcessRunner.RunAsync(prek, new[] { "install" }, target, 5000, ct: ct).ConfigureAwait(false);
+
+        // User-scaffolded projects are trusted by default
+        auditDb?.SetTrustState(cleanName, target, ProjectTrustState.Trusted);
+        auditDb?.LogAudit(
+            commandId: "project.new",
+            category: "Project",
+            target: cleanName,
+            risk: CommandRiskLevel.Mutating,
+            argsRaw: $"stack={stack} scope={scope}",
+            outcome: "Success",
+            exitCode: 0,
+            durationSec: 0,
+            summaryRaw: $"Scaffolded at {target}");
 
         return (true, target, $"Scaffolded clean {stack} repo at {target}");
     }

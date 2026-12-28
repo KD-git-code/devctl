@@ -46,13 +46,13 @@ internal static class ConsoleUi
     public static string Bold(string s) => Style(s, "1");
     public static string Dim(string s) => Style(s, "2");
     public static string Muted(string s) => Style(s, "90");
-    public static string Accent(string s) => Style(s, "1;38;2;45;212;191");     // Teal
-    public static string Secondary(string s) => Style(s, "38;2;167;139;250");  // Lavender
-    public static string Cyan(string s) => Style(s, "38;2;108;182;255");
-    public static string Green(string s) => Style(s, "38;2;34;197;94");
-    public static string Yellow(string s) => Style(s, "38;2;245;158;11");
-    public static string Red(string s) => Style(s, "38;2;244;63;94");
-    public static string White(string s) => Style(s, "97");
+    public static string Accent(string s) => Style(s, "1;38;2;200;125;85");    // Forge Copper
+    public static string Secondary(string s) => Style(s, "38;2;110;155;194");  // Vector Steel-Blue
+    public static string Cyan(string s) => Style(s, "38;2;82;166;158");        // Meridian Teal
+    public static string Green(string s) => Style(s, "38;2;95;168;118");       // Restrained Olive-Sage
+    public static string Yellow(string s) => Style(s, "38;2;212;155;75");      // Warm Amber
+    public static string Red(string s) => Style(s, "38;2;201;95;106");         // Muted Crimson
+    public static string White(string s) => Style(s, "38;2;242;239;234");      // Warm Off-White
 
     public static string StripAnsi(string s) => AnsiRegex.Replace(s, "");
     public static int VisibleLen(string s) => StripAnsi(s).Length;
@@ -79,8 +79,8 @@ internal static class ConsoleUi
     {
         Console.WriteLine();
         var badge = UseColor
-            ? "\x1b[1;38;2;10;30;27;48;2;45;212;191m DEVCTL \x1b[0m"
-            : "[DEVCTL]";
+            ? "\x1b[1;38;2;18;18;20;48;2;200;125;85m DEVCTL // FORGE \x1b[0m"
+            : "[DEVCTL // FORGE]";
         Console.Write($"  {badge}  {Bold(White(title))}");
         if (!string.IsNullOrWhiteSpace(subtitle))
             Console.Write($"  {Muted("·  " + subtitle)}");

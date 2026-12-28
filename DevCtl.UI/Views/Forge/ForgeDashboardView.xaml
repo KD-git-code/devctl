@@ -1,0 +1,170 @@
+<UserControl x:Class="DevCtl.UI.Views.Forge.ForgeDashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:DevCtl.UI.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="22,18">
+        <StackPanel MaxWidth="1280">
+            <!-- Header Strip -->
+            <DockPanel Margin="0,0,0,16">
+                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Content="PW7 Shell" Style="{StaticResource BtnSubtle}" Padding="11,6" Click="BtnPw7_Click" Margin="0,0,6,0"/>
+                    <Button Content="Git Bash" Style="{StaticResource BtnSubtle}" Padding="11,6" Click="BtnBash_Click" Margin="0,0,6,0"/>
+                    <Button Content="Vaults" Style="{StaticResource BtnSubtle}" Padding="11,6" Click="BtnVaults_Click" Margin="0,0,6,0"/>
+                    <Button Content="dev\ Folder" Style="{StaticResource BtnGhost}" Padding="11,6" Click="BtnDevRoot_Click"/>
+                </WrapPanel>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{StaticResource Accent.ForgeSoft}" BorderBrush="{StaticResource Accent.ForgeBorder}"
+                                BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="FORGE" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                        </Border>
+                        <TextBlock x:Name="TxtGreeting" Text="Engineering Control Deck" Style="{StaticResource Text.PageTitle}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtSummary" Text="Loading ecosystem state…" Style="{StaticResource Text.Subtitle}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Compact Hardware Telemetry Row (Zero idle CPU loops) -->
+            <UniformGrid Columns="4" Margin="-5,0,-5,16">
+                <ctrl:RingGauge x:Name="GaugeRam" Margin="5,0"/>
+                <ctrl:RingGauge x:Name="GaugeDriveC" Margin="5,0"/>
+                <ctrl:RingGauge x:Name="GaugeDriveD" Margin="5,0"/>
+                <ctrl:RingGauge x:Name="GaugeGpu" Margin="5,0"/>
+            </UniformGrid>
+
+            <!-- Workstation Split: Left Project Triage Table | Right Operational Rail -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.55*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Actionable Project Triage DataGrid (Click any row -> Vector Workspace!) -->
+                <StackPanel Grid.Column="0">
+                    <DockPanel Margin="0,0,0,8">
+                        <Button x:Name="BtnAllRepos" DockPanel.Dock="Right" Content="All repositories →" Style="{StaticResource BtnGhost}"
+                                BorderThickness="0" Padding="6,2" FontSize="11.5" Click="BtnAllRepos_Click"/>
+                        <TextBlock Text="ACTIVE REPOSITORIES · CLICK TO OPEN VECTOR WORKSPACE" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <DataGrid x:Name="GridProjects" MaxHeight="450" MouseDoubleClick="GridProjects_OpenRow" SelectionChanged="GridProjects_SelectionChanged">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="REPOSITORY" Width="1.5*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Visibility="{Binding PinnedVis}" Data="{StaticResource Icon.Star}" Width="11" Height="11" Stretch="Uniform"
+                                                  Fill="{StaticResource Semantic.Gold}" Stroke="{StaticResource Semantic.Gold}" StrokeThickness="1.2" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="STACK" Width="0.95*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding StackBg}" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding StackLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding StackFg}"/>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="GIT STATE" Width="1.25*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding GitSummary}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" Foreground="{Binding GitFg}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="TRUST" Width="0.85*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding TrustBg}" CornerRadius="3" Padding="5,1" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding TrustLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding TrustFg}"/>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="OPEN" Width="84">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Vector →" Style="{StaticResource BtnSecondary}" Padding="7,3" FontSize="10.5"
+                                                Click="BtnOpenVectorRow_Click" Tag="{Binding}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+
+                <!-- Right Operational Rail: Signals + Audit Activity + Recent AG Chats -->
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="DIAGNOSTIC SIGNALS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
+                    <Border Style="{StaticResource Panel}" Padding="12" Margin="0,0,0,14">
+                        <ItemsControl x:Name="LstSignals">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,0,0,7">
+                                        <Border DockPanel.Dock="Left" Width="7" Height="7" CornerRadius="4" Background="{Binding DotBrush}" Margin="0,5,9,0" VerticalAlignment="Top"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Full log →" Style="{StaticResource BtnGhost}" BorderThickness="0"
+                                Padding="6,2" FontSize="11.5" Click="BtnAuditLog_Click"/>
+                        <TextBlock Text="RECENT AUDIT ACTIVITY" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Border Style="{StaticResource Panel}" Padding="12" Margin="0,0,0,14">
+                        <StackPanel>
+                            <ItemsControl x:Name="LstRecentAudit">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="● " Foreground="{Binding OutcomeFg}" FontSize="10"/>
+                                                <TextBlock Text="{Binding CommandId}" Style="{StaticResource Text.Mono}" FontSize="11" Foreground="{StaticResource Accent.Vector}" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding Target}" FontSize="11.5" Foreground="{StaticResource Text.Primary}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="TxtNoAudit" Text="No audited executions yet." Style="{StaticResource Text.Meta}" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="All chats →" Style="{StaticResource BtnGhost}" BorderThickness="0"
+                                Padding="6,2" FontSize="11.5" Click="BtnAllChats_Click"/>
+                        <TextBlock Text="RECENT ANTIGRAVITY CHATS" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Border Style="{StaticResource Panel}" Padding="12">
+                        <ItemsControl x:Name="LstRecentConvs">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button DockPanel.Dock="Right" Content="Open" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5"
+                                                Click="BtnOpenConv_Click" Tag="{Binding}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding CompactMeta}" FontSize="10.5" Foreground="{StaticResource Text.Muted}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

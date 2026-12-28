@@ -1,14 +1,16 @@
 using System.Diagnostics;
+using DevCtl.Core.Security;
+using DevCtl.Infrastructure.Execution;
 
 namespace DevCtl.Infrastructure;
 
+/// <summary>
+/// Hardened application/URI/editor launcher.
+/// Eliminates cmd.exe /c and pwsh -Command string interpolation completely:
+/// all executables receive ArgumentList parameters and strict PathGuard validation.
+/// </summary>
 public static class AppLauncher
 {
-    /// <summary>
-    /// Opens a project in Antigravity via the registered antigravity:// protocol.
-    /// If a recent conversation ID exists, deep-links to that conversation;
-    /// otherwise opens a fresh Antigravity prompt prefilled with project context.
-    /// </summary>
     public static (bool Ok, string Message) OpenInAntigravity(
         string folderPath,
         string? latestConversationId = null,
@@ -24,14 +26,15 @@ public static class AppLauncher
     {
         var prompt = $"Work on project '{projectName}' located at {folderPath}. Check AGENTS.md first for project rules and setup.";
         var uri = $"antigravity://open?prompt={Uri.EscapeDataString(prompt)}";
-        var (ok, _) = LaunchDetached(uri, "");
-        if (ok)
-            return (true, $"Started new Antigravity prompt for {projectName}");
+        if (PathGuard.IsSafeAntigravityUri(uri))
+        {
+            var (ok, _) = LaunchProtocolUri(uri);
+            if (ok) return (true, $"Started new Antigravity prompt for {projectName}");
+        }
 
-        // Fallback to executable if protocol handler is unavailable
         var agyExe = GetAntigravityExe();
         if (File.Exists(agyExe))
-            return LaunchDetached(agyExe, $"\"{folderPath}\"");
+            return LaunchExecutable(agyExe, new[] { folderPath });
         return (false, $"Antigravity not found at {agyExe}");
     }
 
@@ -40,19 +43,21 @@ public static class AppLauncher
         if (!string.IsNullOrWhiteSpace(conversationId))
         {
             var uri = $"antigravity://conversation/{Uri.EscapeDataString(conversationId.Trim())}";
-            var (ok, _) = LaunchDetached(uri, "");
-            if (ok)
-                return (true, $"Routed antigravity://conversation/{conversationId[..Math.Min(8, conversationId.Length)]}");
+            if (PathGuard.IsSafeAntigravityUri(uri))
+            {
+                var (ok, _) = LaunchProtocolUri(uri);
+                if (ok)
+                    return (true, $"Routed antigravity://conversation/{conversationId[..Math.Min(8, conversationId.Length)]}");
+            }
         }
 
         var agyExe = GetAntigravityExe();
         if (!File.Exists(agyExe))
             return (false, "Antigravity.exe not found.");
 
-        if (!string.IsNullOrWhiteSpace(workspacePath) && Directory.Exists(workspacePath))
-            return LaunchDetached(agyExe, $"\"{workspacePath}\"");
-
-        return LaunchDetached(agyExe, "");
+        return !string.IsNullOrWhiteSpace(workspacePath) && Directory.Exists(workspacePath)
+            ? LaunchExecutable(agyExe, new[] { workspacePath })
+            : LaunchExecutable(agyExe, Array.Empty<string>());
     }
 
     public static IReadOnlyList<string> ListConversationArtifacts(string brainDirPath)
@@ -73,64 +78,105 @@ public static class AppLauncher
 
     public static (bool Ok, string Message) OpenInVsCode(string folderPath)
     {
-        var codeCmd = ProcessHelper.FindOnPath("code");
-        if (codeCmd is not null)
-            return LaunchDetached("cmd.exe", $"/c code \"{folderPath}\"");
-        return (false, "VS Code CLI (`code`) not found on PATH.");
+        if (!Directory.Exists(folderPath))
+            return (false, $"Directory not found: {folderPath}");
+
+        var codeExe = FindVsCodeExe();
+        if (codeExe is not null)
+            return LaunchExecutable(codeExe, new[] { folderPath });
+        return (false, "VS Code executable not found.");
     }
 
     public static (bool Ok, string Message) OpenInTerminal(string folderPath, bool gitBash = false)
     {
-        var wt = ProcessHelper.FindOnPath("wt");
+        if (!Directory.Exists(folderPath))
+            return (false, $"Directory not found: {folderPath}");
+
+        var wt = ProcessRunner.FindOnPath("wt");
         if (wt is not null)
         {
             if (gitBash)
             {
                 var bash = @"C:\Program Files\Git\bin\bash.exe";
                 return File.Exists(bash)
-                    ? LaunchDetached(wt, $"-d \"{folderPath}\" \"{bash}\" -l -i")
-                    : LaunchDetached(wt, $"-p \"Git Bash\" -d \"{folderPath}\"");
+                    ? LaunchExecutable(wt, new[] { "-d", folderPath, bash, "-l", "-i" })
+                    : LaunchExecutable(wt, new[] { "-p", "Git Bash", "-d", folderPath });
             }
-            return LaunchDetached(wt, $"-d \"{folderPath}\" pwsh.exe");
+            return LaunchExecutable(wt, new[] { "-d", folderPath, "pwsh.exe" });
         }
+
         if (gitBash)
-            return LaunchDetached(@"C:\Program Files\Git\git-bash.exe", $"--cd=\"{folderPath}\"");
-        return LaunchDetached("pwsh.exe", $"-NoExit -Command \"Set-Location '{folderPath}'\"");
+        {
+            var gitBashExe = @"C:\Program Files\Git\git-bash.exe";
+            if (File.Exists(gitBashExe))
+                return LaunchExecutable(gitBashExe, new[] { $"--cd={folderPath}" }, folderPath);
+        }
+
+        var pwsh = ProcessRunner.FindOnPath("pwsh") ?? "powershell.exe";
+        return LaunchExecutable(pwsh, new[] { "-NoExit" }, workingDirectory: folderPath);
     }
 
     public static (bool Ok, string Message) OpenInExplorer(string path)
     {
         if (!Directory.Exists(path) && !File.Exists(path))
             return (false, $"Path does not exist: {path}");
-        return LaunchDetached("explorer.exe", $"\"{path}\"");
+        return LaunchExecutable("explorer.exe", new[] { Path.GetFullPath(path) });
     }
 
     public static (bool Ok, string Message) OpenLazyGit(string folderPath)
     {
-        var lazy = ProcessHelper.FindOnPath("lazygit");
+        if (!Directory.Exists(folderPath))
+            return (false, $"Directory not found: {folderPath}");
+
+        var lazy = ProcessRunner.FindOnPath("lazygit");
         if (lazy is null)
             return (false, "lazygit not found on PATH.");
-        var wt = ProcessHelper.FindOnPath("wt");
+
+        var wt = ProcessRunner.FindOnPath("wt");
         if (wt is not null)
-            return LaunchDetached(wt, $"-d \"{folderPath}\" lazygit");
-        return LaunchDetached("pwsh.exe", $"-NoExit -Command \"Set-Location '{folderPath}'; lazygit\"");
+            return LaunchExecutable(wt, new[] { "-d", folderPath, lazy });
+
+        return LaunchExecutable(lazy, Array.Empty<string>(), workingDirectory: folderPath);
     }
 
     public static (bool Ok, string Message) OpenUrl(string? url)
     {
-        if (string.IsNullOrWhiteSpace(url) || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-            return (false, "No valid HTTP/HTTPS remote URL configured.");
-        return LaunchDetached(url, "");
+        if (!PathGuard.IsSafeHttpUrl(url))
+            return (false, "Blocked: URL must be a valid http:// or https:// address.");
+        return LaunchProtocolUri(url!.Trim());
     }
 
-    public static (bool Ok, string Message) OpenFile(string filePath)
+    public static (bool Ok, string Message) OpenFile(string filePath, string? allowedRoot = null)
     {
-        if (!File.Exists(filePath))
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             return (false, $"File not found: {Path.GetFileName(filePath)}");
-        var code = ProcessHelper.FindOnPath("code");
-        if (code is not null)
-            return LaunchDetached("cmd.exe", $"/c code \"{filePath}\"");
-        return LaunchDetached(filePath, "");
+
+        if (!string.IsNullOrWhiteSpace(allowedRoot) && !PathGuard.IsWithinRoot(allowedRoot, filePath))
+            return (false, "Blocked: file path escapes allowed project root.");
+
+        if (!PathGuard.IsSafeReadableFile(filePath))
+            return (false, $"Blocked: '{Path.GetExtension(filePath)}' is not in the safe readable text/doc allowlist.");
+
+        var codeExe = FindVsCodeExe();
+        if (codeExe is not null)
+            return LaunchExecutable(codeExe, new[] { Path.GetFullPath(filePath) });
+
+        return LaunchExecutable("notepad.exe", new[] { Path.GetFullPath(filePath) });
+    }
+
+    private static string? FindVsCodeExe()
+    {
+        var local = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Microsoft VS Code", "Code.exe");
+        if (File.Exists(local)) return local;
+
+        var prog = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "Microsoft VS Code", "Code.exe");
+        if (File.Exists(prog)) return prog;
+
+        return null;
     }
 
     private static string GetAntigravityExe()
@@ -138,21 +184,45 @@ public static class AppLauncher
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "antigravity", "Antigravity.exe");
 
-    private static (bool Ok, string Message) LaunchDetached(string fileName, string arguments)
+    private static (bool Ok, string Message) LaunchExecutable(
+        string fileName,
+        IReadOnlyList<string> args,
+        string? workingDirectory = null)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                UseShellExecute = false,
+                WorkingDirectory = string.IsNullOrWhiteSpace(workingDirectory) ? Environment.CurrentDirectory : workingDirectory
+            };
+            foreach (var a in args)
+                psi.ArgumentList.Add(a);
+
+            Process.Start(psi);
+            return (true, $"Launched {Path.GetFileName(fileName)}");
+        }
+        catch (Exception ex)
+        {
+            return (false, SecretRedactor.Redact(ex.Message));
+        }
+    }
+
+    private static (bool Ok, string Message) LaunchProtocolUri(string uri)
     {
         try
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = fileName,
-                Arguments = arguments,
+                FileName = uri,
                 UseShellExecute = true
             });
-            return (true, $"Launched {Path.GetFileName(fileName)}");
+            return (true, $"Opened {uri}");
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            return (false, SecretRedactor.Redact(ex.Message));
         }
     }
 }

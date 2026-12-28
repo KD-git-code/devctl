@@ -1,0 +1,62 @@
+<Window x:Class="DevCtl.UI.Windows.PermissionPromptWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DevCtl Guardrail — Confirm Execution"
+        Width="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Accent.ForgeBorder}"
+            BorderThickness="1.5" CornerRadius="8" Padding="22" Margin="12">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.55" Color="#000000"/>
+        </Border.Effect>
+        <StackPanel>
+            <!-- Header -->
+            <DockPanel Margin="0,0,0,12">
+                <Border x:Name="RiskBadge" DockPanel.Dock="Right" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtRisk" Text="MUTATING" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" FontWeight="Bold"/>
+                </Border>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource Icon.Shield}" Width="18" Height="18" Stretch="Uniform"
+                          Stroke="{StaticResource Accent.Forge}" StrokeThickness="1.8" Fill="Transparent" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="TxtTitle" Text="Confirm Execution" Style="{StaticResource Text.Subheading}" FontSize="17"/>
+                </StackPanel>
+            </DockPanel>
+
+            <TextBlock x:Name="TxtSummary" Text="" Style="{StaticResource Text.Subtitle}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+            <!-- Exact Command & Working Directory Preview -->
+            <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                    BorderThickness="1" CornerRadius="5" Padding="12,10" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="COMMAND (ARGUMENTLIST · NO SHELL)" Style="{StaticResource Text.Section}" FontSize="9.5" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="TxtCmd" Style="{StaticResource Text.Mono}" Foreground="{StaticResource Text.Primary}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtCwd" Style="{StaticResource Text.Mono}" FontSize="11" Foreground="{StaticResource Text.Muted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="TxtIdentity" Visibility="Collapsed" Style="{StaticResource Text.Mono}" FontSize="11"
+                               Foreground="{StaticResource Accent.Vector}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Guardrail Warning Banner (for Untrusted repo or Destructive action) -->
+            <Border x:Name="WarningBanner" Visibility="Collapsed" Background="{StaticResource Semantic.WarningSoft}"
+                    BorderBrush="{StaticResource Semantic.Warning}" BorderThickness="1" CornerRadius="5" Padding="11,8" Margin="0,0,0,14">
+                <TextBlock x:Name="TxtWarning" FontSize="12" Foreground="{StaticResource Semantic.Warning}" TextWrapping="Wrap"/>
+            </Border>
+
+            <!-- Footer Buttons -->
+            <DockPanel Margin="0,6,0,0">
+                <TextBlock Text="Privilege: asInvoker (non-elevated)" Style="{StaticResource Text.Mono}" FontSize="10.5"
+                           Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel (Esc)" Style="{StaticResource BtnGhost}" Click="BtnCancel_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="BtnAllowOnce" Content="Allow Once" Style="{StaticResource BtnSubtle}" Click="BtnAllowOnce_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="BtnTrustAndRun" Visibility="Collapsed" Content="Trust Repo &amp; Run" Style="{StaticResource BtnPrimary}" Click="BtnTrustAndRun_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </StackPanel>
+    </Border>
+</Window>

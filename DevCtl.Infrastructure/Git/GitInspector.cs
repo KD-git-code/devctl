@@ -1,24 +1,24 @@
 using DevCtl.Core.Models;
+using DevCtl.Infrastructure.Execution;
 
-namespace DevCtl.Infrastructure;
+namespace DevCtl.Infrastructure.Git;
 
+/// <summary>
+/// Isolated read-only Git repository status inspector (3 parallel ArgumentList calls).
+/// </summary>
 public sealed class GitInspector
 {
-    public const string PersonalEmail = "krishnealdutta20@gmail.com";
-    public const string AcademicEmail = "24f2009374@ds.study.iitm.ac.in";
+    public const string PersonalEmail = GswService.PersonalEmail;
+    public const string AcademicEmail = GswService.AcademicEmail;
 
     public async Task<GitRepoStatus> InspectAsync(string repoPath, CancellationToken ct = default)
     {
         if (!Directory.Exists(Path.Combine(repoPath, ".git")) && !File.Exists(Path.Combine(repoPath, ".git")))
             return new GitRepoStatus(IsGitRepo: false);
 
-        // 3 fast parallel git calls instead of 8:
-        // 1) status --porcelain=v2 --branch -> branch, oid/sha, ahead/behind, AND changed files
-        // 2) config --get-regexp -> user.name, user.email, remote.origin.url
-        // 3) log -1 -> last commit date & subject
-        var statusTask = ProcessHelper.RunAsync("git", "status --porcelain=v2 --branch", repoPath, 4000, ct);
-        var configTask = ProcessHelper.RunAsync("git", "config --get-regexp \"^(user\\.name|user\\.email|remote\\.origin\\.url)$\"", repoPath, 4000, ct);
-        var logTask = ProcessHelper.RunAsync("git", "log -1 --format=%cs|%s", repoPath, 4000, ct);
+        var statusTask = ProcessRunner.RunAsync("git", new[] { "status", "--porcelain=v2", "--branch" }, repoPath, 4000, ct: ct);
+        var configTask = ProcessRunner.RunAsync("git", new[] { "config", "--get-regexp", @"^(user\.name|user\.email|remote\.origin\.url)$" }, repoPath, 4000, ct: ct);
+        var logTask = ProcessRunner.RunAsync("git", new[] { "log", "-1", "--format=%cs|%s" }, repoPath, 4000, ct: ct);
 
         await Task.WhenAll(statusTask, configTask, logTask).ConfigureAwait(false);
 
@@ -26,7 +26,7 @@ public sealed class GitInspector
         int ahead = 0, behind = 0;
         var changedFiles = new List<string>();
 
-        if (statusTask.Result.ExitCode == 0 && !string.IsNullOrWhiteSpace(statusTask.Result.StdOut))
+        if (statusTask.Result.Ok && !string.IsNullOrWhiteSpace(statusTask.Result.StdOut))
         {
             foreach (var raw in statusTask.Result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
@@ -51,7 +51,6 @@ public sealed class GitInspector
                 }
                 else if (!line.StartsWith("#", StringComparison.Ordinal))
                 {
-                    // Format nicely as short status + path
                     if (line.StartsWith("? ", StringComparison.Ordinal))
                         changedFiles.Add("?? " + line[2..]);
                     else if (line.StartsWith("1 ", StringComparison.Ordinal) || line.StartsWith("2 ", StringComparison.Ordinal))
@@ -86,7 +85,7 @@ public sealed class GitInspector
         }
 
         string lastDate = "", lastMsg = "";
-        if (logTask.Result.ExitCode == 0 && logTask.Result.StdOut.Contains('|'))
+        if (logTask.Result.Ok && logTask.Result.StdOut.Contains('|'))
         {
             var idx = logTask.Result.StdOut.IndexOf('|');
             lastDate = logTask.Result.StdOut[..idx];
@@ -109,7 +108,7 @@ public sealed class GitInspector
             LastCommitMessage: lastMsg,
             IdentityStatus: idStatus,
             IdentityWarning: warning,
-            ChangedFiles: changedFiles.Take(15).ToList()
+            ChangedFiles: changedFiles.Take(25).ToList()
         );
     }
 
@@ -138,23 +137,5 @@ public sealed class GitInspector
             return (GitIdentityStatus.AcademicOk, "");
 
         return (GitIdentityStatus.Unknown, string.IsNullOrEmpty(userEmail) ? "Git user.email unset" : "");
-    }
-
-    public async Task<(bool Ok, string Output)> SwitchIdentityAsync(string repoPath, string profile, CancellationToken ct = default)
-    {
-        var gsw = ProcessHelper.FindOnPath("gsw");
-        if (gsw is not null)
-        {
-            var res = await ProcessHelper.RunAsync("cmd.exe", $"/c gsw {profile}", repoPath, 8000, ct).ConfigureAwait(false);
-            return (res.ExitCode == 0, string.IsNullOrEmpty(res.StdOut) ? res.StdErr : res.StdOut);
-        }
-
-        var (name, email) = profile.Equals("academic", StringComparison.OrdinalIgnoreCase)
-            ? ("24f2009374", AcademicEmail)
-            : ("Krishneal Dutta", PersonalEmail);
-
-        var r1 = await ProcessHelper.RunAsync("git", $"config --local user.name \"{name}\"", repoPath, 4000, ct).ConfigureAwait(false);
-        var r2 = await ProcessHelper.RunAsync("git", $"config --local user.email \"{email}\"", repoPath, 4000, ct).ConfigureAwait(false);
-        return (r1.ExitCode == 0 && r2.ExitCode == 0, $"Set local Git identity to {name} <{email}>");
     }
 }
