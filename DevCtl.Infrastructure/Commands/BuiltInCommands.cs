@@ -46,8 +46,9 @@ public static class BuiltInCommands
         RegisterNav(registry, "nav.mlruns", "Go to ML Runs", "MLBridge Kaggle & local experiment ledger", "Navigation", new[] { "ml", "kaggle", "mlbridge" }, "4", "MlRuns", host);
         RegisterNav(registry, "nav.operations", "Go to Operations Center", "Live background job queue, streaming logs & cancellation", "Navigation", new[] { "ops", "jobs", "queue", "tasks" }, "5", "Operations", host);
         RegisterNav(registry, "nav.doctor", "Go to Meridian Doctor", "System telemetry, PATH, Python, Vaults & Git hygiene", "Navigation", new[] { "doctor", "health", "meridian", "diagnostics" }, "6", "Doctor", host);
-        RegisterNav(registry, "nav.audit", "Go to Audit Log", "Searchable redacted SQLite operational audit history", "Navigation", new[] { "audit", "history", "security log" }, "7", "Audit", host);
-        RegisterNav(registry, "nav.settings", "Go to Security & Settings", "Trust boundaries, archived projects & motion prefs", "Navigation", new[] { "settings", "prefs", "trust", "config" }, "8", "Settings", host);
+        RegisterNav(registry, "nav.intelligence", "Go to Intelligence (Dependency Canvas)", "Draggable cross-project dependency & reverse impact graph with uv tooling and OSV scan", "Navigation", new[] { "intelligence", "graph", "deps", "impact", "osv" }, "7", "Intelligence", host);
+        RegisterNav(registry, "nav.audit", "Go to Audit Log", "Searchable redacted SQLite operational audit history", "Navigation", new[] { "audit", "history", "security log" }, "8", "Audit", host);
+        RegisterNav(registry, "nav.settings", "Go to Security & Settings", "Trust boundaries, archived projects & motion prefs", "Navigation", new[] { "settings", "prefs", "trust", "config" }, "9", "Settings", host);
 
         // ==================== WORKSPACE & GLOBAL ACTIONS ====================
         registry.Register(new DevCommandDescriptor(

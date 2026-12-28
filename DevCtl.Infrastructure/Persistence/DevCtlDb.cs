@@ -122,6 +122,15 @@ public sealed class DevCtlDb : IProjectTaskStore
                 updated_utc TEXT NOT NULL,
                 expires_utc TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS graph_node_positions (
+                graph_scope TEXT NOT NULL,
+                node_id TEXT NOT NULL,
+                pos_x REAL NOT NULL,
+                pos_y REAL NOT NULL,
+                updated_utc TEXT NOT NULL,
+                PRIMARY KEY (graph_scope, node_id)
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -633,6 +642,50 @@ public sealed class DevCtlDb : IProjectTaskStore
         using var cmd = con.CreateCommand();
         cmd.CommandText = "DELETE FROM cache_entries WHERE cache_key LIKE $p";
         cmd.Parameters.AddWithValue("$p", prefix + "%");
+        return cmd.ExecuteNonQuery();
+    }
+
+    // ==================== INTELLIGENCE GRAPH PERSISTED NODE POSITIONS ====================
+
+    public Dictionary<string, (double X, double Y)> LoadNodePositions(string graphScope = "default")
+    {
+        var map = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT node_id, pos_x, pos_y FROM graph_node_positions WHERE graph_scope = $s";
+        cmd.Parameters.AddWithValue("$s", graphScope);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            map[r.GetString(0)] = (r.GetDouble(1), r.GetDouble(2));
+        return map;
+    }
+
+    public void SaveNodePosition(string nodeId, double x, double y, string graphScope = "default")
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO graph_node_positions(graph_scope, node_id, pos_x, pos_y, updated_utc)
+            VALUES ($s, $id, $x, $y, $u)
+            ON CONFLICT(graph_scope, node_id) DO UPDATE SET
+                pos_x = excluded.pos_x,
+                pos_y = excluded.pos_y,
+                updated_utc = excluded.updated_utc
+            """;
+        cmd.Parameters.AddWithValue("$s", graphScope);
+        cmd.Parameters.AddWithValue("$id", nodeId);
+        cmd.Parameters.AddWithValue("$x", Math.Round(x, 1));
+        cmd.Parameters.AddWithValue("$y", Math.Round(y, 1));
+        cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O"));
+        cmd.ExecuteNonQuery();
+    }
+
+    public int ClearNodePositions(string graphScope = "default")
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM graph_node_positions WHERE graph_scope = $s";
+        cmd.Parameters.AddWithValue("$s", graphScope);
         return cmd.ExecuteNonQuery();
     }
 }

@@ -6,6 +6,7 @@ using DevCtl.Infrastructure.Commands;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Integrations;
+using DevCtl.Infrastructure.Intelligence;
 using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Persistence;
 using DevCtl.UI.Controls;
@@ -37,6 +38,8 @@ public sealed class WorkstationState
     public PythonEnvService PythonEnvs { get; } = new();
     public KaggleConnectorService Kaggle { get; } = new();
     public ToolchainInspectorService Toolchain { get; } = new();
+    public DependencyGraphService GraphBuilder { get; } = new();
+    public OsvAdvisoryService Osv { get; } = new();
     public WorkstationAutoUpdater AutoUpdater { get; }
 
     public IReadOnlyList<ProjectInfo> Projects { get; private set; } = Array.Empty<ProjectInfo>();
@@ -186,6 +189,7 @@ public sealed class WorkstationState
                 PythonEnvs.InvalidateCache();
                 Cache.InvalidatePrefix("meridian.pyenvs");
                 Cache.InvalidatePrefix("workspace.venv.");
+                Cache.InvalidatePrefix("intelligence.graph");
             }
             else if (commandId.StartsWith("mlbridge.", StringComparison.OrdinalIgnoreCase))
             {

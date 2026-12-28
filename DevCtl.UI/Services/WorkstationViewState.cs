@@ -32,6 +32,16 @@ public sealed class WorkstationViewState
     // Per-project Vector tab memory
     public Dictionary<string, string> LastVectorTabByProject { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // Intelligence Canvas persistent L1 view state
+    public string IntelligenceFilter { get; set; } = "ALL";
+    public string IntelligenceSearch { get; set; } = "";
+    public string? IntelligenceSelectedNodeId { get; set; }
+    public double IntelligenceZoom { get; set; } = 0.88;
+    public double IntelligencePanX { get; set; } = 28;
+    public double IntelligencePanY { get; set; } = 74;
+    public bool IntelligenceHasViewport { get; set; }
+    public HashSet<string> IntelligenceExpandedNodeIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     // Cross-view drilldown intent (e.g. clicking an Audit item on Forge Dashboard -> AuditLogView selects it)
     public (string CommandId, string Target, DateTime TimestampUtc)? PendingAuditFocus { get; set; }
 

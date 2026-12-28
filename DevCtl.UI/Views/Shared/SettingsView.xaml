@@ -186,7 +186,7 @@
                             <TextBlock Style="{StaticResource Text.Mono}" Foreground="{StaticResource Text.Primary}" LineHeight="21">
                                 <Run Text="Ctrl+K   Universal Command Palette"/><LineBreak/>
                                 <Run Text="Ctrl+J   Toggle Operations Drawer"/><LineBreak/>
-                                <Run Text="1 – 8    Switch Primary Views"/><LineBreak/>
+                                <Run Text="1 – 9    Switch Primary Views"/><LineBreak/>
                                 <Run Text="Alt+←    Back from Vector Workspace"/><LineBreak/>
                                 <Run Text="N        New Project Wizard"/><LineBreak/>
                                 <Run Text="F or /   Focus Search"/><LineBreak/>

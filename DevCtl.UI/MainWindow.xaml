@@ -180,7 +180,10 @@
                                 <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Doctor}"/><TextBlock x:Name="LblDoc" Text="Doctor"/></StackPanel>
                             </DockPanel>
                         </Button>
-                        <Button x:Name="NavAudit" Style="{StaticResource NavButton}" Click="NavAudit_Click" ToolTip="Audit History (7)">
+                        <Button x:Name="NavIntelligence" Style="{StaticResource NavButton}" Click="NavIntelligence_Click" ToolTip="Dependency Intelligence Canvas (7)">
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Intelligence}"/><TextBlock x:Name="LblIntel" Text="Intelligence"/></StackPanel>
+                        </Button>
+                        <Button x:Name="NavAudit" Style="{StaticResource NavButton}" Click="NavAudit_Click" ToolTip="Audit History (8)">
                             <DockPanel LastChildFill="True">
                                 <TextBlock x:Name="TxtCntAudit" DockPanel.Dock="Right" Text="0" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Audit}"/><TextBlock x:Name="LblAudit" Text="Audit Log"/></StackPanel>
@@ -190,7 +193,7 @@
 
                     <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
                         <Border Height="1" Background="{StaticResource Border.Subtle}" Margin="4,0,4,8"/>
-                        <Button x:Name="NavSettings" Style="{StaticResource NavButton}" Click="NavSettings_Click" ToolTip="Security &amp; Preferences (8)">
+                        <Button x:Name="NavSettings" Style="{StaticResource NavButton}" Click="NavSettings_Click" ToolTip="Security &amp; Preferences (9)">
                             <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Settings}"/><TextBlock x:Name="LblSettings" Text="Settings"/></StackPanel>
                         </Button>
                     </StackPanel>
@@ -270,7 +273,7 @@
                     </StackPanel>
                 </Button>
 
-                <TextBlock x:Name="TxtStatusRight" Grid.Column="2" Text="asInvoker  ·  Ctrl+K Palette  ·  Ctrl+J Ops  ·  1–8 Views"
+                <TextBlock x:Name="TxtStatusRight" Grid.Column="2" Text="asInvoker  ·  Ctrl+K Palette  ·  Ctrl+J Ops  ·  1–9 Views"
                            FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
             </Grid>
         </Border>

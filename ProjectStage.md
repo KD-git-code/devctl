@@ -36,11 +36,11 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] Customizable multi-account `gsw` profile registry (`~/.config/gsw/accounts.json`) shared across CLI & DevCtl UI
 - [x] Concept A ("Aperture Dial") multi-res `.ico` + animated titlebar emblem, full-bleed Forge Dashboard + 5-pill KPI strip & animated resizable `Ctrl+J` drawer
 
-## Stage 6B: Intelligence — Draggable Dependency & Impact Canvas [upcoming]
-- [ ] Dedicated unobstructed `Intelligence` view with free-form draggable nodes, pan/zoom & seamless click-focus animations
-- [ ] Animated directional "depends on" pulse edges & floating interactive Probe Widgets
-- [ ] Direct `.dist-info/METADATA` + `pyproject.toml`/`.csproj`/`package.json` dependency graph (`QuikGraph`) with dynamic `uv` tooling
-- [ ] Cross-project reverse impact preview before modifying shared `dev\.venv` packages & cached OSV.dev advisory badges
+## Stage 6B: Intelligence — Draggable Dependency & Impact Canvas [done]
+- [x] Dedicated unobstructed `Intelligence` view with free-form draggable nodes (persisted in `devctl.db`), pan/zoom & seamless click-focus camera glide
+- [x] Animated directional "depends on" / reverse-impact flowing pulse edges & floating interactive Probe Widgets beside the selected node
+- [x] Direct `.dist-info/METADATA` + `pyproject.toml`/static Python imports/`.csproj`/`package.json` dependency graph with dynamic `uv` tooling
+- [x] Cross-project reverse impact blast-radius preview before modifying shared `dev\.venv` packages & manual-trigger 24h-cached OSV.dev advisory badges
 
 ## Stage 7: Optional Ecosystem Bridges [optional]
 - [ ] `TaskDash.Plugin.DevCtlBridge` bi-directional task sync

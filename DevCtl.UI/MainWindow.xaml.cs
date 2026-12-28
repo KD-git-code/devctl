@@ -140,6 +140,7 @@ public partial class MainWindow : Window
                     "mlruns" or "ml" or "runs" => "MlRuns",
                     "operations" or "ops" or "jobs" => "Operations",
                     "doctor" or "meridian" or "health" => "Doctor",
+                    "intelligence" or "graph" or "deps" or "impact" => "Intelligence",
                     "audit" or "log" => "Audit",
                     "settings" or "prefs" => "Settings",
                     _ => null
@@ -163,6 +164,7 @@ public partial class MainWindow : Window
                     "envs" or "python" => "Envs",
                     "toolchain" or "vault" => "Toolchain",
                     "cache" or "sweeper" => "Cache",
+                    var other when !string.IsNullOrWhiteSpace(other) => other,
                     _ => "Overview"
                 };
             }
@@ -210,12 +212,13 @@ public partial class MainWindow : Window
             "MlRuns" => new MlRunsView(_state),
             "Operations" => new OperationsCenterView(_state),
             "Doctor" => new MeridianDoctorView(_state, meridianDeck, focusCacheSweeper),
+            "Intelligence" => new IntelligenceView(_state, subTab is "Overview" or null ? null : subTab),
             "Audit" => new AuditLogView(_state),
             "Settings" => new SettingsView(_state),
             _ => new ForgeDashboardView(_state)
         };
 
-        var identity = route is "Doctor" or "Audit" ? WorkspaceIdentity.Meridian : WorkspaceIdentity.Forge;
+        var identity = route is "Doctor" or "Intelligence" or "Audit" ? WorkspaceIdentity.Meridian : WorkspaceIdentity.Forge;
         ApplyWorkspaceAccent(identity, route.ToUpperInvariant());
         UpdateNavHighlight(route);
 
@@ -291,7 +294,7 @@ public partial class MainWindow : Window
             ("Dashboard", NavDashboard), ("Repositories", NavRepositories),
             ("Conversations", NavConversations), ("MlRuns", NavMlRuns),
             ("Operations", NavOperations), ("Doctor", NavDoctor),
-            ("Audit", NavAudit), ("Settings", NavSettings)
+            ("Intelligence", NavIntelligence), ("Audit", NavAudit), ("Settings", NavSettings)
         };
         foreach (var (k, b) in map)
             b.Style = Application.Current.Resources[k == activeKey ? "NavButtonActive" : "NavButton"] as Style;
@@ -426,14 +429,16 @@ public partial class MainWindow : Window
             case Key.D4: Navigate("MlRuns"); e.Handled = true; break;
             case Key.D5: Navigate("Operations"); e.Handled = true; break;
             case Key.D6: Navigate("Doctor"); e.Handled = true; break;
-            case Key.D7: Navigate("Audit"); e.Handled = true; break;
-            case Key.D8: Navigate("Settings"); e.Handled = true; break;
+            case Key.D7: Navigate("Intelligence"); e.Handled = true; break;
+            case Key.D8: Navigate("Audit"); e.Handled = true; break;
+            case Key.D9: Navigate("Settings"); e.Handled = true; break;
             case Key.N: OpenNewProjectWizard(); e.Handled = true; break;
             case Key.R: _ = _state.RefreshAllAsync(); e.Handled = true; break;
             case Key.F or Key.OemQuestion:
                 if (ViewHost.Content is RepositoriesView rv) rv.FocusSearch();
                 else if (ViewHost.Content is ConversationsView cv) cv.FocusSearch();
                 else if (ViewHost.Content is MlRunsView mv) mv.FocusSearch();
+                else if (ViewHost.Content is IntelligenceView iv) iv.FocusSearch();
                 else { Navigate("Repositories"); if (ViewHost.Content is RepositoriesView rv2) rv2.FocusSearch(); }
                 e.Handled = true;
                 break;
@@ -448,6 +453,7 @@ public partial class MainWindow : Window
     private void NavMlRuns_Click(object sender, RoutedEventArgs e) => Navigate("MlRuns");
     private void NavOperations_Click(object sender, RoutedEventArgs e) => Navigate("Operations");
     private void NavDoctor_Click(object sender, RoutedEventArgs e) => Navigate("Doctor");
+    private void NavIntelligence_Click(object sender, RoutedEventArgs e) => Navigate("Intelligence");
     private void NavAudit_Click(object sender, RoutedEventArgs e) => Navigate("Audit");
     private void NavSettings_Click(object sender, RoutedEventArgs e) => Navigate("Settings");
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e) => await _state.RefreshAllAsync();
@@ -559,7 +565,7 @@ public partial class MainWindow : Window
         var vis = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         foreach (FrameworkElement el in new FrameworkElement[]
         {
-            LblNew, HdrForge, HdrSystems, HdrDiag, LblDash, LblRepos, LblConvs, LblMl, LblOps, LblDoc, LblAudit, LblSettings,
+            LblNew, HdrForge, HdrSystems, HdrDiag, LblDash, LblRepos, LblConvs, LblMl, LblOps, LblDoc, LblIntel, LblAudit, LblSettings,
             TxtCntRepos, TxtCntConvs, TxtCntMl, TxtCntOps, TxtCntAudit
         }) el.Visibility = vis;
     }
