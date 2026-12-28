@@ -39,6 +39,8 @@ public partial class App : Application
 
         var st = Services.GetRequiredService<DevCtlStateStore>().Load();
         MotionService.Enabled = st.AnimationsEnabled;
+        if (int.TryParse(Services.GetRequiredService<DevCtlDb>().GetPreference("transition_duration_ms"), out var savedMs))
+            MotionService.TransitionDurationMs = MotionService.ClampDuration(savedMs);
 
         var main = Services.GetRequiredService<MainWindow>();
         main.ApplyStartupArgs(e.Args);

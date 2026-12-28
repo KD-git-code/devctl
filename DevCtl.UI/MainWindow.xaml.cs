@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private bool _sidebarCollapsed;
     private string? _initialView;
     private string? _initialProject;
+    private string? _initialTab;
     private string? _drawerOpId;
 
     public MainWindow(WorkstationState state)
@@ -61,7 +62,7 @@ public partial class MainWindow : Window
                     ?? _state.Projects.FirstOrDefault(p =>
                         p.Name.Contains(_initialProject, StringComparison.OrdinalIgnoreCase));
                 if (match is not null)
-                    OpenVectorWorkspace(match);
+                    OpenVectorWorkspace(match, _initialTab);
             }
         };
     }
@@ -88,6 +89,17 @@ public partial class MainWindow : Window
             else if (args[i].Equals("--project", StringComparison.OrdinalIgnoreCase))
             {
                 _initialProject = args[++i];
+            }
+            else if (args[i].Equals("--tab", StringComparison.OrdinalIgnoreCase))
+            {
+                _initialTab = args[++i].ToLowerInvariant() switch
+                {
+                    "git" or "workbench" => "Git",
+                    "run" or "verify" => "Run",
+                    "chats" or "ag" => "Chats",
+                    "ml" or "mlbridge" => "Ml",
+                    _ => "Overview"
+                };
             }
         }
     }
@@ -128,20 +140,25 @@ public partial class MainWindow : Window
         if (route == "Operations")
             OpsDrawer.Visibility = Visibility.Collapsed;
 
+        // Pre-hide BEFORE mounting to eliminate 1-frame list/layout flicker
+        view.Opacity = MotionService.EffectiveEnabled ? 0.0 : 1.0;
         ViewHost.Content = view;
-        await MotionService.FadeAndSlideYAsync(view, 0.0, 1.0, 10.0, 0.0, 220);
+        await MotionService.FadeAndSlideYAsync(view, 0.0, 1.0, 8.0, 0.0);
     }
 
-    private async void OpenVectorWorkspace(ProjectInfo project)
+    private async void OpenVectorWorkspace(ProjectInfo project, string? initialTab = null)
     {
         _activeRoute = "Vector";
         _state.SetActiveContext("Vector", project);
         ApplyWorkspaceAccent(WorkspaceIdentity.Vector, $"VECTOR // {project.Name.ToUpperInvariant()}");
         UpdateNavHighlight("Repositories");
 
-        var view = new ProjectWorkspaceView(_state, project);
+        var view = new ProjectWorkspaceView(_state, project, initialTab)
+        {
+            Opacity = MotionService.EffectiveEnabled ? 0.0 : 1.0
+        };
         ViewHost.Content = view;
-        await MotionService.FadeAndSlideYAsync(view, 0.0, 1.0, 10.0, 0.0, 220);
+        await MotionService.FadeAndSlideYAsync(view, 0.0, 1.0, 8.0, 0.0);
     }
 
     private void ApplyWorkspaceAccent(WorkspaceIdentity identity, string label)
@@ -153,8 +170,31 @@ public partial class MainWindow : Window
             _ => ("Accent.ForgeStripe", "Accent.Forge", "Accent.ForgeSoft", "Accent.ForgeBorder", "Surface.ForgeAmbientWash")
         };
 
-        AccentStripe.Background = Res(stripeKey);
-        AmbientWashLayer.Background = Res(washKey);
+        var newStripe = Res(stripeKey);
+        var newWash = Res(washKey);
+
+        if (!ReferenceEquals(AccentStripe.Background, newStripe) && MotionService.EffectiveEnabled)
+        {
+            AccentStripePrev.Background = AccentStripe.Background;
+            AccentStripe.Opacity = 0.0;
+            AccentStripe.Background = newStripe;
+            _ = MotionService.FadeAsync(AccentStripe, 0.0, 1.0, Math.Max(MotionService.TransitionDurationMs, 360));
+
+            AmbientWashPrev.Background = AmbientWashLayer.Background;
+            AmbientWashLayer.Opacity = 0.0;
+            AmbientWashLayer.Background = newWash;
+            _ = MotionService.FadeAsync(AmbientWashLayer, 0.0, 1.0, Math.Max(MotionService.TransitionDurationMs + 100, 440));
+        }
+        else
+        {
+            AccentStripePrev.Background = newStripe;
+            AccentStripe.Background = newStripe;
+            AccentStripe.Opacity = 1.0;
+            AmbientWashPrev.Background = newWash;
+            AmbientWashLayer.Background = newWash;
+            AmbientWashLayer.Opacity = 1.0;
+        }
+
         WorkspacePill.Background = Res(softKey);
         WorkspacePill.BorderBrush = Res(borderKey);
         TxtWorkspaceMode.Foreground = Res(accentKey);

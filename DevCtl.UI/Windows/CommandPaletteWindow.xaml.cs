@@ -8,6 +8,7 @@ using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
 using DevCtl.UI.Controls;
+using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
 
@@ -60,6 +61,7 @@ public partial class CommandPaletteWindow : Window
     private readonly WorkstationState _state;
     private readonly Dictionary<string, CommandUsageStat> _usageStats;
     private bool _executed;
+    private bool _isDragging;
     private DevCommandDescriptor? _pendingParamCmd;
 
     public CommandPaletteWindow(WorkstationState state)
@@ -67,14 +69,17 @@ public partial class CommandPaletteWindow : Window
         _state = state;
         _usageStats = state.Db.GetCommandUsageStats();
         InitializeComponent();
+        PaletteCard.Opacity = 0;
 
-        // Contextual header pill
+        // Contextual header pill, stripe & ambient tint
         if (_state.ActiveProject is not null)
         {
             TxtContext.Text = $"CONTEXT · VECTOR // {_state.ActiveProject.Name.ToUpperInvariant()}";
             TxtContext.Foreground = UiRes.Brush("Accent.Vector");
             ContextPill.Background = UiRes.Brush("Accent.VectorSoft");
             ContextPill.BorderBrush = UiRes.Brush("Accent.VectorBorder");
+            PaletteStripe.Background = UiRes.Brush("Accent.VectorStripe");
+            PaletteWash.Background = UiRes.Brush("Surface.VectorAmbientWash");
         }
         else if (_state.ActiveRoute is "Doctor" or "Audit")
         {
@@ -82,20 +87,40 @@ public partial class CommandPaletteWindow : Window
             TxtContext.Foreground = UiRes.Brush("Accent.Meridian");
             ContextPill.Background = UiRes.Brush("Accent.MeridianSoft");
             ContextPill.BorderBrush = UiRes.Brush("Accent.MeridianBorder");
+            PaletteStripe.Background = UiRes.Brush("Accent.MeridianStripe");
+            PaletteWash.Background = UiRes.Brush("Surface.MeridianAmbientWash");
         }
         else
         {
             TxtContext.Text = $"CONTEXT · FORGE // {_state.ActiveRoute.ToUpperInvariant()}";
         }
 
-        Loaded += (_, _) =>
+        Loaded += async (_, _) =>
         {
-            Filter("");
+            Filter("", animateResize: false);
+            await MotionService.PopInAsync(PaletteCard);
             TxtQuery.Focus();
         };
     }
 
-    private void Filter(string query)
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed)
+        {
+            _isDragging = true;
+            try { DragMove(); } finally { _isDragging = false; }
+        }
+    }
+
+    private void UpdateSmoothHeight(int rowCount, bool paramOpen)
+    {
+        var visibleRows = Math.Clamp(rowCount, 1, 7);
+        double target = 165 + (visibleRows * 52) + (paramOpen ? 128 : 0);
+        target = Math.Clamp(target, 250, 560);
+        MotionService.AnimateHeight(this, target);
+    }
+
+    private void Filter(string query, bool animateResize = true)
     {
         var q = (query ?? "").Trim();
         var rows = new List<PaletteRowVm>();
@@ -165,6 +190,8 @@ public partial class CommandPaletteWindow : Window
         LstResults.ItemsSource = rows;
         TxtCount.Text = $"{rows.Count} result(s)";
         if (rows.Count > 0) LstResults.SelectedIndex = 0;
+        if (animateResize) UpdateSmoothHeight(rows.Count, _pendingParamCmd is not null);
+        else Height = Math.Clamp(165 + Math.Clamp(rows.Count, 1, 7) * 52, 250, 520);
     }
 
     private void TxtQuery_TextChanged(object sender, TextChangedEventArgs e)
@@ -269,6 +296,7 @@ public partial class CommandPaletteWindow : Window
         }
 
         ParamPromptPanel.Visibility = Visibility.Visible;
+        UpdateSmoothHeight(LstResults.Items.Count, paramOpen: true);
         TxtParamInput.Focus();
         TxtParamInput.SelectAll();
     }
@@ -296,6 +324,7 @@ public partial class CommandPaletteWindow : Window
     {
         _pendingParamCmd = null;
         ParamPromptPanel.Visibility = Visibility.Collapsed;
+        UpdateSmoothHeight(LstResults.Items.Count, paramOpen: false);
         TxtQuery.Focus();
     }
 
@@ -310,6 +339,7 @@ public partial class CommandPaletteWindow : Window
             {
                 _pendingParamCmd = null;
                 ParamPromptPanel.Visibility = Visibility.Collapsed;
+                UpdateSmoothHeight(LstResults.Items.Count, paramOpen: false);
                 TxtQuery.Focus();
                 return;
             }
@@ -345,7 +375,7 @@ public partial class CommandPaletteWindow : Window
 
     private void Window_Deactivated(object sender, EventArgs e)
     {
-        if (!_executed)
+        if (!_executed && !_isDragging)
         {
             try { Close(); } catch { }
         }

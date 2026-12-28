@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Universal Command Palette"
-        Width="660" Height="490"
+        Width="680" Height="460"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         WindowStyle="None"
@@ -12,122 +12,152 @@
         Topmost="True"
         PreviewKeyDown="Window_PreviewKeyDown"
         Deactivated="Window_Deactivated">
-    <Border Background="{StaticResource Surface.RaisedGradient}"
+    <Border x:Name="PaletteCard" Background="{StaticResource Surface.RaisedGradient}"
             BorderBrush="{StaticResource Border.Strong}"
-            BorderThickness="1" CornerRadius="10" Padding="14" Margin="12">
+            BorderThickness="1" CornerRadius="10" Margin="14" ClipToBounds="True">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.55" Color="#000000"/>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.58" Color="#000000"/>
         </Border.Effect>
-        <DockPanel>
-            <!-- Context Header Strip -->
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                <Border x:Name="ContextPill" DockPanel.Dock="Left" Background="{StaticResource Accent.ForgeSoft}"
-                        BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="3" Padding="7,2">
-                    <TextBlock x:Name="TxtContext" Text="CONTEXT · FORGE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
-                </Border>
-                <TextBlock DockPanel.Dock="Right" Text="Universal Command Registry · Trust &amp; Risk Gated"
-                           FontFamily="{StaticResource Font.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
-            </DockPanel>
+        <Grid>
+            <Border Background="{StaticResource Surface.CanvasTexture}" IsHitTestVisible="False"/>
+            <Border x:Name="PaletteWash" Background="{StaticResource Surface.ForgeAmbientWash}" IsHitTestVisible="False"/>
 
-            <!-- Search Input -->
-            <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
-                <TextBox x:Name="TxtQuery"
-                         Tag="Type a command (`gsw academic`, `open rsna`, `morning sync`), repo, or AG chat…"
-                         FontSize="13.5" Padding="12,9"
-                         TextChanged="TxtQuery_TextChanged"/>
-            </Grid>
+            <DockPanel>
+                <!-- Contextual Brushed Metallic Top Accent Line -->
+                <Border x:Name="PaletteStripe" DockPanel.Dock="Top" Height="2.5" Background="{StaticResource Accent.ForgeStripe}"/>
 
-            <!-- Inline Parameter Prompt Panel (shown when a selected command needs a required parameter) -->
-            <Border x:Name="ParamPromptPanel" DockPanel.Dock="Top" Visibility="Collapsed"
-                    Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.VectorBorder}"
-                    BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,6">
-                        <Button DockPanel.Dock="Right" Content="← Back (Esc)" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Click="BtnParamCancel_Click"/>
-                        <TextBlock x:Name="TxtParamTitle" Text="Parameter Required" FontWeight="SemiBold" FontSize="12.5" Foreground="{StaticResource Accent.Vector}"/>
-                    </DockPanel>
-                    <TextBlock x:Name="TxtParamHint" Text="" Style="{StaticResource Text.Meta}" Margin="0,0,0,8"/>
-                    <WrapPanel x:Name="PanelAllowedChips" Margin="0,0,0,8"/>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Execute ↵" Style="{StaticResource BtnPrimary}" Padding="12,6" Margin="8,0,0,0" Click="BtnParamSubmit_Click"/>
-                        <TextBox x:Name="TxtParamInput" FontSize="12.5" Padding="10,6"/>
-                    </DockPanel>
-                </StackPanel>
-            </Border>
+                <DockPanel Margin="14,12,14,12">
+                    <!-- Draggable Context Header Strip -->
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,10" Background="Transparent"
+                          MouseLeftButtonDown="Header_MouseLeftButtonDown" Cursor="SizeAll">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="ContextPill" Grid.Column="0" Background="{StaticResource Accent.ForgeSoft}"
+                                BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="3" Padding="7,2">
+                            <TextBlock x:Name="TxtContext" Text="CONTEXT · FORGE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                        </Border>
+                        <TextBlock Grid.Column="2" Text="Universal Command Registry  ·  Drag header to move"
+                                   FontFamily="{StaticResource Font.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                    </Grid>
 
-            <!-- Footer -->
-            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Border.Subtle}"
-                    BorderThickness="0,1,0,0" Padding="4,8,4,0" Margin="0,8,0,0">
-                <DockPanel>
-                    <TextBlock Text="↑↓ navigate  ·  Enter execute  ·  Esc close  ·  Trailing args auto-fill (e.g. `gsw personal`)"
-                               Style="{StaticResource Text.Meta}" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtCount" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}"
-                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <!-- Search Input -->
+                    <TextBox x:Name="TxtQuery" DockPanel.Dock="Top" Margin="0,0,0,10"
+                             Tag="Type a command (gsw academic, open rsna, morning sync), repo, or AG chat…"
+                             FontSize="13.5" Padding="12,9"
+                             TextChanged="TxtQuery_TextChanged"/>
+
+                    <!-- Inline Parameter Prompt Panel -->
+                    <Border x:Name="ParamPromptPanel" DockPanel.Dock="Top" Visibility="Collapsed"
+                            Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.VectorBorder}"
+                            BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Content="← Back (Esc)" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5" Click="BtnParamCancel_Click"/>
+                                <TextBlock x:Name="TxtParamTitle" Text="Parameter Required" FontWeight="SemiBold" FontSize="12.5" Foreground="{StaticResource Accent.Vector}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="TxtParamHint" Text="" Style="{StaticResource Text.Meta}" Margin="0,0,0,8"/>
+                            <WrapPanel x:Name="PanelAllowedChips" Margin="0,0,0,8"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtParamInput" Grid.Column="0" FontSize="12.5" Padding="10,6"/>
+                                <Button Grid.Column="1" Content="Execute ↵" Style="{StaticResource BtnPrimary}" Padding="14,6" Margin="8,0,0,0" Click="BtnParamSubmit_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Footer -->
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Border.Subtle}"
+                            BorderThickness="0,1,0,0" Padding="4,8,4,0" Margin="0,8,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="↑↓ navigate  ·  Enter execute  ·  Esc close  ·  Args auto-fill (`gsw personal`)"
+                                       Style="{StaticResource Text.Meta}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="TxtCount" Grid.Column="1" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5"
+                                       Foreground="{StaticResource Text.Muted}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Results -->
+                    <ListBox x:Name="LstResults"
+                             MouseDoubleClick="LstResults_MouseDoubleClick"
+                             PreviewMouseLeftButtonUp="LstResults_PreviewMouseLeftButtonUp">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,4"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                                                    CornerRadius="6" Padding="10,7" Cursor="Hand">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface.Hover}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Accent.ForgeSoft}"/>
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent.ForgeBorder}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource Text.Primary}" TextTrimming="CharacterEllipsis"/>
+                                            <Border Visibility="{Binding ParamHintVis}" Background="{StaticResource Accent.VectorSoft}"
+                                                    CornerRadius="3" Padding="5,1" Margin="7,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ParamHint}" FontFamily="{StaticResource Font.Mono}"
+                                                           FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource Accent.Vector}"/>
+                                            </Border>
+                                            <TextBlock Visibility="{Binding MruVis}" Text="{Binding MruLabel}" FontFamily="{StaticResource Font.Mono}"
+                                                       FontSize="9.5" Foreground="{StaticResource Accent.Forge}" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{StaticResource Text.Muted}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Visibility="{Binding ShortcutVis}" Background="{StaticResource Surface.Sunken}"
+                                                BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="3" Padding="5,1" Margin="0,0,5,0">
+                                            <TextBlock Text="{Binding Shortcut}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}"/>
+                                        </Border>
+                                        <Border Visibility="{Binding RiskVis}" Background="{Binding RiskBg}" CornerRadius="3" Padding="5,1" Margin="0,0,5,0">
+                                            <TextBlock Text="{Binding RiskLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{Binding RiskFg}"/>
+                                        </Border>
+                                        <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                                BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                            <TextBlock Text="{Binding Category}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </DockPanel>
-            </Border>
-
-            <!-- Results -->
-            <ListBox x:Name="LstResults"
-                     MouseDoubleClick="LstResults_MouseDoubleClick"
-                     PreviewMouseLeftButtonUp="LstResults_PreviewMouseLeftButtonUp">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="Padding" Value="0"/>
-                        <Setter Property="Margin" Value="0,0,0,4"/>
-                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                                            CornerRadius="6" Padding="10,7" Cursor="Hand">
-                                        <ContentPresenter/>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface.Hover}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Accent.ForgeSoft}"/>
-                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent.ForgeBorder}"/>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListBox.ItemContainerStyle>
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                                <Border Visibility="{Binding ShortcutVis}" Background="{StaticResource Surface.Sunken}"
-                                        BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="3" Padding="5,1" Margin="0,0,5,0">
-                                    <TextBlock Text="{Binding Shortcut}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}"/>
-                                </Border>
-                                <Border Visibility="{Binding RiskVis}" Background="{Binding RiskBg}" CornerRadius="3" Padding="5,1" Margin="0,0,5,0">
-                                    <TextBlock Text="{Binding RiskLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{Binding RiskFg}"/>
-                                </Border>
-                                <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
-                                        BorderThickness="1" CornerRadius="4" Padding="6,2">
-                                    <TextBlock Text="{Binding Category}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                </Border>
-                            </StackPanel>
-                            <StackPanel>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" TextTrimming="CharacterEllipsis"/>
-                                    <Border Visibility="{Binding ParamHintVis}" Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="5,1" Margin="7,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding ParamHint}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource Accent.Vector}"/>
-                                    </Border>
-                                    <TextBlock Visibility="{Binding MruVis}" Text="{Binding MruLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5"
-                                               Foreground="{StaticResource Accent.Forge}" Margin="7,0,0,0" VerticalAlignment="Center"/>
-                                </StackPanel>
-                                <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{StaticResource Text.Muted}" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </DockPanel>
+            </DockPanel>
+        </Grid>
     </Border>
 </Window>

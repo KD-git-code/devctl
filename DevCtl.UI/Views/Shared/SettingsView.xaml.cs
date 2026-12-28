@@ -14,6 +14,8 @@ public partial class SettingsView : UserControl
 {
     private readonly WorkstationState _state;
 
+    private bool _initializing = true;
+
     public SettingsView(WorkstationState state)
     {
         _state = state;
@@ -21,6 +23,7 @@ public partial class SettingsView : UserControl
         _state.StateChanged += OnStateChanged;
         Unloaded += (_, _) => _state.StateChanged -= OnStateChanged;
         Render();
+        _initializing = false;
     }
 
     private void OnStateChanged() => Dispatcher.Invoke(Render);
@@ -29,6 +32,9 @@ public partial class SettingsView : UserControl
     {
         var st = _state.StateStore.Load();
         ChkMotion.IsChecked = st.AnimationsEnabled;
+        SldTransitionMs.Value = MotionService.TransitionDurationMs;
+        SldTransitionMs.IsEnabled = st.AnimationsEnabled;
+        TxtTransitionMs.Text = $"{MotionService.TransitionDurationMs} ms";
 
         LstTrust.ItemsSource = _state.Projects
             .Where(p => !p.IsArchived)
@@ -65,8 +71,18 @@ public partial class SettingsView : UserControl
     {
         var enabled = ChkMotion.IsChecked == true;
         MotionService.Enabled = enabled;
+        SldTransitionMs.IsEnabled = enabled;
         _state.StateStore.SetAnimations(enabled);
         _state.NotifyToast(enabled ? "Transitions enabled" : "Reduced motion enabled", ToastKind.Info, 1800);
+    }
+
+    private void SldTransitionMs_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_initializing || TxtTransitionMs is null) return;
+        int ms = MotionService.ClampDuration((int)Math.Round(e.NewValue));
+        MotionService.TransitionDurationMs = ms;
+        TxtTransitionMs.Text = $"{ms} ms";
+        _state.Db.SetPreference("transition_duration_ms", ms.ToString());
     }
 
     public sealed class TrustItemVm

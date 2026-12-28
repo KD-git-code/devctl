@@ -257,6 +257,159 @@ public static class BuiltInCommands
                 return new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
             }));
 
+        var gitActions = new GitActionService();
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.stage-all",
+            DisplayName: "Git Stage All Changes",
+            Description: "Stage all modified, deleted, and untracked files in the active repository",
+            Category: "Git",
+            Aliases: new[] { "stage all", "git add" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "git add -A",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg) = await gitActions.StageAllAsync(ctx.ActiveProject!.FullPath, ct).ConfigureAwait(false);
+                ctx.EmitLine?.Invoke(msg);
+                return new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.unstage-all",
+            DisplayName: "Git Unstage All Changes",
+            Description: "Remove all staged changes from the Git index without modifying working files",
+            Category: "Git",
+            Aliases: new[] { "unstage all", "git unstage" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "git restore --staged .",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg) = await gitActions.UnstageAllAsync(ctx.ActiveProject!.FullPath, ct).ConfigureAwait(false);
+                ctx.EmitLine?.Invoke(msg);
+                return new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.commit",
+            DisplayName: "Git Commit Staged Changes",
+            Description: "Create a Git commit from staged changes using stdin (`git commit -F -`)",
+            Category: "Git",
+            Aliases: new[] { "commit", "git commit" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: true, // Repo may have pre-commit / prek hooks
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("message", "Commit Subject", "Concise summary of staged changes", Required: true)
+            },
+            PreviewCommandLine: ctx => $"git commit -F -  ({ctx.GetParam("message")})",
+            Handler: async (ctx, ct) =>
+            {
+                var proj = ctx.ActiveProject!;
+                var (ok, msg, output) = await gitActions.CommitAsync(
+                    proj.FullPath, ctx.GetParam("message"), ctx.GetParam("body"),
+                    onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.pull",
+            DisplayName: "Git Pull (--ff-only)",
+            Description: "Fast-forward pull latest remote commits into the active branch",
+            Category: "Git",
+            Aliases: new[] { "pull", "git pull" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "git pull --ff-only",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await gitActions.PullAsync(
+                    ctx.ActiveProject!.FullPath, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.push",
+            DisplayName: "Git Push (gsw Identity Guarded)",
+            Description: "Verify Author + gh CLI vs origin owner via isolated gsw guard before pushing",
+            Category: "Git",
+            Aliases: new[] { "push", "git push" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: ctx => $"git push (origin: {ctx.ActiveProject?.Git.Branch ?? "current"})",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await gitActions.PushAsync(
+                    ctx.ActiveProject!.FullPath, gsw, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.branch-switch",
+            DisplayName: "Git Switch Branch",
+            Description: "Switch the active repository to an existing local branch",
+            Category: "Git",
+            Aliases: new[] { "switch branch", "checkout", "git switch" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("branch", "Branch Name", "e.g. main or feature/ui", Required: true, ValidationPattern: @"^[A-Za-z0-9._/\-]+$")
+            },
+            PreviewCommandLine: ctx => $"git switch {ctx.GetParam("branch")}",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg) = await gitActions.SwitchBranchAsync(ctx.ActiveProject!.FullPath, ctx.GetParam("branch"), ct).ConfigureAwait(false);
+                ctx.EmitLine?.Invoke(msg);
+                return new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.branch-create",
+            DisplayName: "Git Create New Branch",
+            Description: "Create and switch to a new branch (`git switch -c <name>`)",
+            Category: "Git",
+            Aliases: new[] { "new branch", "create branch", "git branch" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("branch", "New Branch Name", "e.g. feat/git-workbench", Required: true, ValidationPattern: @"^[A-Za-z0-9._/\-]+$")
+            },
+            PreviewCommandLine: ctx => $"git switch -c {ctx.GetParam("branch")}",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg) = await gitActions.CreateBranchAsync(ctx.ActiveProject!.FullPath, ctx.GetParam("branch"), ct).ConfigureAwait(false);
+                ctx.EmitLine?.Invoke(msg);
+                return new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
         registry.Register(new DevCommandDescriptor(
             Id: "project.trust",
             DisplayName: "Trust Active Repository",

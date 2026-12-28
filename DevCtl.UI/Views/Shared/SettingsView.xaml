@@ -95,9 +95,21 @@
                     <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="PERFORMANCE &amp; MOTION" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="ChkMotion" Content="Enable subtle UI transitions &amp; radial gauge sweeps" Click="ChkMotion_Click"/>
-                            <TextBlock Text="All continuous background render loops have been removed (0% idle CPU)."
-                                       Style="{StaticResource Text.Meta}" Margin="27,6,0,0" TextWrapping="Wrap"/>
+                            <CheckBox x:Name="ChkMotion" Content="Enable smooth workspace transitions, color morphs &amp; popups" Click="ChkMotion_Click"/>
+                            <TextBlock Text="All continuous background render loops are disabled (0% idle CPU)."
+                                       Style="{StaticResource Text.Meta}" Margin="27,6,0,12" TextWrapping="Wrap"/>
+
+                            <DockPanel Margin="0,2,0,6">
+                                <TextBlock x:Name="TxtTransitionMs" DockPanel.Dock="Right" Text="380 ms" Style="{StaticResource Text.Mono}"
+                                           FontWeight="SemiBold" Foreground="{StaticResource Accent.Forge}"/>
+                                <TextBlock Text="Page &amp; Accent Transition Speed" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
+                            </DockPanel>
+                            <Slider x:Name="SldTransitionMs" Minimum="120" Maximum="900" TickFrequency="20" IsSnapToTickEnabled="True"
+                                    Value="380" ValueChanged="SldTransitionMs_ValueChanged" Margin="0,0,0,6"/>
+                            <DockPanel>
+                                <TextBlock Text="Snappy (120 ms)" Style="{StaticResource Text.Meta}" FontSize="10.5"/>
+                                <TextBlock Text="Cinematic (900 ms)" Style="{StaticResource Text.Meta}" FontSize="10.5" HorizontalAlignment="Right"/>
+                            </DockPanel>
                         </StackPanel>
                     </Border>
 
@@ -105,13 +117,13 @@
                         <StackPanel>
                             <TextBlock Text="KEYBOARD SHORTCUTS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
                             <TextBlock Style="{StaticResource Text.Mono}" Foreground="{StaticResource Text.Primary}" LineHeight="21">
-                                Ctrl+K   Universal Command Palette&#x0a;
-                                Ctrl+J   Toggle Operations Drawer&#x0a;
-                                1 – 8    Switch Primary Views&#x0a;
-                                Alt+←    Back from Vector Workspace&#x0a;
-                                N        New Project Wizard&#x0a;
-                                F or /   Focus Search&#x0a;
-                                R        Refresh All Telemetry
+                                <Run Text="Ctrl+K   Universal Command Palette"/><LineBreak/>
+                                <Run Text="Ctrl+J   Toggle Operations Drawer"/><LineBreak/>
+                                <Run Text="1 – 8    Switch Primary Views"/><LineBreak/>
+                                <Run Text="Alt+←    Back from Vector Workspace"/><LineBreak/>
+                                <Run Text="N        New Project Wizard"/><LineBreak/>
+                                <Run Text="F or /   Focus Search"/><LineBreak/>
+                                <Run Text="R        Refresh All Telemetry"/>
                             </TextBlock>
                             <TextBlock Text="PERSISTENCE &amp; ECOSYSTEM PATHS" Style="{StaticResource Text.Section}" Margin="0,14,0,6"/>
                             <TextBlock x:Name="TxtPaths" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap"/>

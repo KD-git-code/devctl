@@ -23,10 +23,14 @@
                             </StackPanel>
                         </Button>
                         <Button x:Name="BtnPin" Style="{StaticResource BtnGhost}" Padding="10,5" Margin="0,0,6,0" Click="BtnPin_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <Path x:Name="IconStar" Data="{StaticResource Icon.Star}" Width="12" Height="12" Stretch="Uniform"
-                                      StrokeThickness="1.6" Fill="Transparent" Margin="0,0,5,0"/>
-                                <TextBlock x:Name="TxtPin" Text="Pin" FontSize="11.5"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Viewbox Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="IconStar" Data="{StaticResource Icon.Star}" StrokeThickness="1.8"
+                                              StrokeLineJoin="Round" Fill="Transparent"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock x:Name="TxtPin" Text="Pin" FontSize="11.5" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="BtnArchive" Content="Archive" Style="{StaticResource BtnGhost}" Padding="10,5" FontSize="11.5" Click="BtnArchive_Click"/>
@@ -73,17 +77,21 @@
         </Border>
 
         <!-- VECTOR INTERNAL SUB-TAB NAVIGATION -->
-        <Border Grid.Row="1" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,0,0,1" Margin="0,0,0,14">
+        <Border Grid.Row="1" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,0,0,1" Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal">
-                <Button x:Name="TabOverview" Content="Overview &amp; Git" Style="{StaticResource VectorTabActive}" Tag="Overview" Click="Tab_Click"/>
+                <Button x:Name="TabOverview" Content="Overview" Style="{StaticResource VectorTabActive}" Tag="Overview" Click="Tab_Click"/>
+                <Button x:Name="TabGit" Content="Git Workbench" Style="{StaticResource VectorTab}" Tag="Git" Click="Tab_Click"/>
                 <Button x:Name="TabRun" Content="Run &amp; Verify" Style="{StaticResource VectorTab}" Tag="Run" Click="Tab_Click"/>
                 <Button x:Name="TabChats" Content="AG Chats (0)" Style="{StaticResource VectorTab}" Tag="Chats" Click="Tab_Click"/>
                 <Button x:Name="TabMl" Content="MLBridge" Style="{StaticResource VectorTab}" Tag="Ml" Click="Tab_Click"/>
             </StackPanel>
         </Border>
 
-        <!-- TAB CONTENT HOST -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+        <!-- FULL-VIEWPORT GIT WORKBENCH HOST (Own internal virtualized scrolling) -->
+        <ContentControl x:Name="PanelGitWorkbench" Grid.Row="2" Visibility="Collapsed"/>
+
+        <!-- SCROLLABLE TAB CONTENT HOST (Overview, Run, Chats, MLBridge) -->
+        <ScrollViewer x:Name="StandardTabsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <Grid>
                 <!-- TAB 1: OVERVIEW, GIT & DUAL-CONTEXT GSW GUARD -->
                 <Grid x:Name="PanelOverview" Visibility="Visible">
@@ -97,7 +105,11 @@
                     <StackPanel Grid.Column="0">
                         <Border Style="{StaticResource Panel}" Margin="0,0,0,14">
                             <StackPanel>
-                                <TextBlock Text="GIT REPOSITORY STATE" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Content="Open Git Workbench →" Style="{StaticResource BtnSecondary}"
+                                            Padding="9,3" FontSize="11" Click="BtnOpenGitTab_Click"/>
+                                    <TextBlock Text="GIT REPOSITORY STATE" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                                </DockPanel>
                                 <TextBlock x:Name="TxtGitBranch" Text="—" FontFamily="{StaticResource Font.Mono}" FontSize="13.5" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="TxtLastCommit" Text="" Style="{StaticResource Text.Meta}" Margin="0,4,0,12" TextWrapping="Wrap"/>
 

@@ -182,6 +182,9 @@ public sealed class OperationExecutor
                 ProjectName: project?.Name,
                 GitIdentitySummary: project?.Git.IsGitRepo == true
                     ? $"{project.Git.UserName} <{project.Git.UserEmail}> ({project.Git.Branch})"
+                    : null,
+                WarningNote: project?.Git.IdentityStatus == GitIdentityStatus.Mismatch
+                    ? project.Git.IdentityWarning
                     : null);
 
             var outcome = PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;

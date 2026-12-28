@@ -2,12 +2,12 @@
 
 Native Windows `.NET 8` WPF + CLI **Engineering Control Center** for `C:\Users\Hp\dev`.
 
-## Architecture & Visual Identity (v0.5.0 — Phase 2)
+## Architecture & Visual Identity (v0.6.0 — Phase 3)
 
-DevCtl uses **one permanent tactile visual system** (0% idle CPU — static GPU-cached machined micro-texture + brushed metallic tonal depth) across three contextual workspace identities:
+DevCtl uses **one permanent tactile visual system** (0% idle CPU — static GPU-cached machined micro-texture, brushed metallic tonal depth, cross-fading contextual accents, and configurable transition speed in Settings) across three contextual workspace identities:
 
-- **FORGE** (Warm obsidian charcoal + brushed satin copper `#D2865C`): Global Control Deck, Morning Sync, Repository directory, Universal Command Palette (`Ctrl+K`), collapsible Operations Drawer (`Ctrl+J`), and bottom telemetry strip.
-- **VECTOR** (Brushed steel-blue `#74A1C8` accent): Dedicated full-page Project Workspaces with Git status, isolated `gsw` dual-context identity guard (commit author, `gh` CLI account, and Git Credential Manager alignment), guarded live-streaming Run & Verify deck, linked Antigravity conversations, and MLBridge runs preview.
+- **FORGE** (Warm obsidian charcoal + brushed satin copper `#D2865C`): Global Control Deck, Morning Sync, Repository directory, smooth-resizing Universal Command Palette (`Ctrl+K`), collapsible Operations Drawer (`Ctrl+J`), and bottom telemetry strip.
+- **VECTOR** (Brushed steel-blue `#74A1C8` accent): Dedicated full-page Project Workspaces featuring the isolated **Vector Git Workbench** (vertical interactive commit DAG with drag-to-pan + Newest/Chronological toggle, inline native **`git-delta`** ANSI diff viewer, Working Tree explorer, stdin-safe `git commit -F -`, branch switcher/creator, live `.git` FileSystemWatcher, and dual-context `gsw` author + `gh`/GCM pre-push guard), guarded Run & Verify deck, linked Antigravity conversations, and MLBridge preview.
 - **MERIDIAN** (Mineral teal `#59AFA7` accent): Systems Observatory, Environment Doctor (RAM, NVMe drives, RTX 4050 GPU/VRAM, PATH, Python `.venv`, 14-tool CLI suite, Obsidian vaults, Antigravity rules, Git hygiene), and filterable SQLite Audit Log.
 
 ## Universal Command Registry & Async Operations Center

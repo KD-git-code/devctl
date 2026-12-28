@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using DevCtl.Core.Security;
 
 namespace DevCtl.Infrastructure.Execution;
@@ -43,6 +44,9 @@ public static class ProcessRunner
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 RedirectStandardInput = standardInput is not null,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                StandardInputEncoding = standardInput is not null ? Encoding.UTF8 : null,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };

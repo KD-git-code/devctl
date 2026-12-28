@@ -48,7 +48,7 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.5.0");
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.6.0");
 
     var rows = new List<string[]>
     {
@@ -101,7 +101,8 @@ static int LaunchUi(string[] uiArgs)
     for (int i = 0; i < uiArgs.Length - 1; i++)
     {
         if (uiArgs[i].Equals("--view", StringComparison.OrdinalIgnoreCase)
-            || uiArgs[i].Equals("--project", StringComparison.OrdinalIgnoreCase))
+            || uiArgs[i].Equals("--project", StringComparison.OrdinalIgnoreCase)
+            || uiArgs[i].Equals("--tab", StringComparison.OrdinalIgnoreCase))
         {
             psi.ArgumentList.Add(uiArgs[i]);
             psi.ArgumentList.Add(uiArgs[++i]);

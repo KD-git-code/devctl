@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Persistence;
+using DevCtl.UI.Motion;
 
 namespace DevCtl.UI.Windows;
 
@@ -19,11 +20,19 @@ public partial class NewProjectWindow : Window
         _devRoot = devRoot;
         _db = db;
         InitializeComponent();
-        Loaded += (_, _) =>
+        DialogCard.Opacity = 0;
+        Loaded += async (_, _) =>
         {
             UpdatePreview();
+            await MotionService.PopInAsync(DialogCard);
             TxtName.Focus();
         };
+    }
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed)
+            DragMove();
     }
 
     private string SelectedStack => (CmbStack.SelectedItem as ComboBoxItem)?.Tag as string ?? "python-ml";

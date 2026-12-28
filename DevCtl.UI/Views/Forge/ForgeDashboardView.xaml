@@ -55,8 +55,12 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Path Visibility="{Binding PinnedVis}" Data="{StaticResource Icon.Star}" Width="11" Height="11" Stretch="Uniform"
-                                                  Fill="{StaticResource Semantic.Gold}" Stroke="{StaticResource Semantic.Gold}" StrokeThickness="1.2" Margin="0,0,6,0"/>
+                                            <Viewbox Visibility="{Binding PinnedVis}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Path Data="{StaticResource Icon.Star}" Fill="{StaticResource Semantic.Gold}"
+                                                          Stroke="{StaticResource Semantic.Gold}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                                                </Canvas>
+                                            </Viewbox>
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                                         </StackPanel>
                                     </DataTemplate>

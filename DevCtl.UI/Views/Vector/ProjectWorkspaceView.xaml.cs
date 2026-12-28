@@ -19,10 +19,11 @@ public partial class ProjectWorkspaceView : UserControl
     private string _activeTab = "Overview";
     private CancellationTokenSource? _activeRunCts;
     private GswIdentityReport? _gswReport;
+    private GitWorkbenchView? _gitWorkbench;
 
     public ProjectInfo CurrentProject => _project;
 
-    public ProjectWorkspaceView(WorkstationState state, ProjectInfo project)
+    public ProjectWorkspaceView(WorkstationState state, ProjectInfo project, string? initialTab = null)
     {
         _state = state;
         _project = project;
@@ -35,6 +36,8 @@ public partial class ProjectWorkspaceView : UserControl
         };
         RenderProject();
         _ = LoadGswAsync();
+        if (!string.IsNullOrWhiteSpace(initialTab))
+            SwitchTab(initialTab);
     }
 
     private void OnStateChanged()
@@ -45,6 +48,7 @@ public partial class ProjectWorkspaceView : UserControl
             if (refreshed is not null)
             {
                 _project = refreshed;
+                _gitWorkbench?.UpdateProject(refreshed);
                 RenderProject();
             }
         });
@@ -145,12 +149,30 @@ public partial class ProjectWorkspaceView : UserControl
 
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string tab }) return;
+        if (sender is Button { Tag: string tab })
+            SwitchTab(tab);
+    }
+
+    private void BtnOpenGitTab_Click(object sender, RoutedEventArgs e) => SwitchTab("Git");
+
+    public void SwitchTab(string tab)
+    {
         _activeTab = tab;
         TabOverview.Style = Application.Current.Resources[tab == "Overview" ? "VectorTabActive" : "VectorTab"] as Style;
+        TabGit.Style = Application.Current.Resources[tab == "Git" ? "VectorTabActive" : "VectorTab"] as Style;
         TabRun.Style = Application.Current.Resources[tab == "Run" ? "VectorTabActive" : "VectorTab"] as Style;
         TabChats.Style = Application.Current.Resources[tab == "Chats" ? "VectorTabActive" : "VectorTab"] as Style;
         TabMl.Style = Application.Current.Resources[tab == "Ml" ? "VectorTabActive" : "VectorTab"] as Style;
+
+        bool isGit = tab == "Git";
+        if (isGit && _gitWorkbench is null)
+        {
+            _gitWorkbench = new GitWorkbenchView(_state, _project);
+            PanelGitWorkbench.Content = _gitWorkbench;
+        }
+
+        PanelGitWorkbench.Visibility = isGit ? Visibility.Visible : Visibility.Collapsed;
+        StandardTabsScroll.Visibility = isGit ? Visibility.Collapsed : Visibility.Visible;
 
         PanelOverview.Visibility = tab == "Overview" ? Visibility.Visible : Visibility.Collapsed;
         PanelRun.Visibility = tab == "Run" ? Visibility.Visible : Visibility.Collapsed;
