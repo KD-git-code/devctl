@@ -198,10 +198,60 @@ public sealed class AuditRowVm
         _ => UiRes.Brush("Text.Secondary")
     };
     public Brush OutcomeFg => Model.Outcome.Equals("Success", StringComparison.OrdinalIgnoreCase)
+        || Model.Outcome.Equals("Succeeded", StringComparison.OrdinalIgnoreCase)
         ? UiRes.Brush("Semantic.Success")
         : Model.Outcome.Equals("Cancelled", StringComparison.OrdinalIgnoreCase)
             ? UiRes.Brush("Semantic.Warning")
             : UiRes.Brush("Semantic.Danger");
 
     public AuditRowVm(AuditLogEntry model) => Model = model;
+}
+
+public sealed class OperationRowVm
+{
+    public OperationSnapshot Model { get; }
+    public string Id => Model.Id;
+    public string DisplayName => Model.DisplayName;
+    public string CommandId => Model.CommandId;
+    public string Target => Model.Target;
+    public string StateLabel => Model.State.ToString().ToUpperInvariant();
+    public string RiskLabel => Model.RiskLevel switch
+    {
+        CommandRiskLevel.Destructive => "DESTRUCTIVE",
+        CommandRiskLevel.Mutating => "WRITE",
+        _ => "READ"
+    };
+    public string MetaLine => Model.IsActive
+        ? $"{Model.Target} · {Model.StatusMessage}"
+        : $"{Model.Target} · {Model.DurationSec:F2}s · exit {Model.ExitCode} · {WorkstationState.RelativeTime(Model.FinishedUtc ?? Model.StartedUtc)}";
+    public Visibility CancelVis => Model.IsActive ? Visibility.Visible : Visibility.Collapsed;
+
+    public Brush StateBg => Model.State switch
+    {
+        OperationState.Running or OperationState.Queued => UiRes.Brush("Accent.VectorSoft"),
+        OperationState.Succeeded => UiRes.Brush("Semantic.SuccessSoft"),
+        OperationState.Cancelled or OperationState.Blocked => UiRes.Brush("Semantic.WarningSoft"),
+        _ => UiRes.Brush("Semantic.DangerSoft")
+    };
+    public Brush StateFg => Model.State switch
+    {
+        OperationState.Running or OperationState.Queued => UiRes.Brush("Accent.Vector"),
+        OperationState.Succeeded => UiRes.Brush("Semantic.Success"),
+        OperationState.Cancelled or OperationState.Blocked => UiRes.Brush("Semantic.Warning"),
+        _ => UiRes.Brush("Semantic.Danger")
+    };
+    public Brush RiskBg => Model.RiskLevel switch
+    {
+        CommandRiskLevel.Destructive => UiRes.Brush("Semantic.DangerSoft"),
+        CommandRiskLevel.Mutating => UiRes.Brush("Semantic.WarningSoft"),
+        _ => UiRes.Brush("Surface.Raised")
+    };
+    public Brush RiskFg => Model.RiskLevel switch
+    {
+        CommandRiskLevel.Destructive => UiRes.Brush("Semantic.Danger"),
+        CommandRiskLevel.Mutating => UiRes.Brush("Semantic.Warning"),
+        _ => UiRes.Brush("Text.Muted")
+    };
+
+    public OperationRowVm(OperationSnapshot model) => Model = model;
 }

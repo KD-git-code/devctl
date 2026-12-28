@@ -1,6 +1,9 @@
+using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Commands;
+using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Persistence;
 using DevCtl.UI.Controls;
@@ -16,7 +19,7 @@ public enum WorkspaceIdentity
 
 /// <summary>
 /// Central DI-managed application state & coordinator shared across all modular MVVM views.
-/// Supports incremental single-project updates (no redundant 13-repo rescans on Pin/Archive/Trust).
+/// Unifies CommandRegistry, OperationExecutor, incremental project updates, and live context tracking.
 /// </summary>
 public sealed class WorkstationState
 {
@@ -24,6 +27,8 @@ public sealed class WorkstationState
     public DevCtlStateStore StateStore { get; }
     public DevCtlDb Db { get; }
     public GswService Gsw { get; }
+    public ICommandRegistry Commands { get; }
+    public OperationExecutor Operations { get; }
 
     public IReadOnlyList<ProjectInfo> Projects { get; private set; } = Array.Empty<ProjectInfo>();
     public IReadOnlyList<AntigravityConversation> Conversations { get; private set; } = Array.Empty<AntigravityConversation>();
@@ -31,18 +36,62 @@ public sealed class WorkstationState
     public IReadOnlyList<AuditLogEntry> AuditEntries { get; private set; } = Array.Empty<AuditLogEntry>();
     public SystemHealthSnapshot? Health { get; private set; }
 
+    public string ActiveRoute { get; private set; } = "Dashboard";
+    public ProjectInfo? ActiveProject { get; private set; }
+
     public event Action? StateChanged;
     public event Action<string, ToastKind, int, string?, Action?>? ToastRequested;
     public event Action<ProjectInfo>? OpenProjectWorkspaceRequested;
     public event Action<string>? NavigateRequested;
-    public Func<PermissionPromptRequest, PermissionPromptOutcome>? PermissionPrompter { get; set; }
+    public event Action? OpenNewProjectWizardRequested;
+    public event Action<string>? OperationDrawerRevealRequested;
 
-    public WorkstationState(DevCtlConfig config, DevCtlStateStore stateStore, DevCtlDb db, GswService gsw)
+    public Func<PermissionPromptRequest, PermissionPromptOutcome>? PermissionPrompter
+    {
+        get => Operations.PermissionPrompter;
+        set => Operations.PermissionPrompter = value;
+    }
+
+    public WorkstationState(
+        DevCtlConfig config,
+        DevCtlStateStore stateStore,
+        DevCtlDb db,
+        GswService gsw,
+        ICommandRegistry commands,
+        OperationExecutor operations)
     {
         Config = config;
         StateStore = stateStore;
         Db = db;
         Gsw = gsw;
+        Commands = commands;
+        Operations = operations;
+
+        Operations.OnTrustUpdated = (proj, trust) =>
+        {
+            ReplaceProject(proj with { TrustState = trust });
+            AuditEntries = Db.ReadAuditLog(150);
+            StateChanged?.Invoke();
+        };
+
+        BuiltInCommands.RegisterAll(Commands, Config, Gsw, Db, new CommandHostHooks(
+            GetProjects: () => Projects,
+            RefreshWorkspaceAsync: () => RefreshAllAsync(silent: true),
+            Navigate: route => NavigateRequested?.Invoke(route),
+            OpenProject: proj => RequestOpenProject(proj),
+            OpenNewProjectWizard: () => OpenNewProjectWizardRequested?.Invoke(),
+            SetTrust: (proj, trust) => SetTrust(proj, trust),
+            TogglePin: proj => TogglePin(proj),
+            ToggleArchive: proj => ToggleArchive(proj),
+            CancelAllOperations: () => Operations.CancelAllRunning(),
+            ClearCompletedOperations: () => Operations.ClearCompleted()
+        ));
+    }
+
+    public void SetActiveContext(string route, ProjectInfo? project = null)
+    {
+        ActiveRoute = route;
+        ActiveProject = project;
     }
 
     public void NotifyToast(string msg, ToastKind kind = ToastKind.Info, int ms = 2600, string? actionLabel = null, Action? action = null)
@@ -57,26 +106,77 @@ public sealed class WorkstationState
     public void RequestNavigate(string route) => NavigateRequested?.Invoke(route);
 
     public PermissionPromptOutcome AskPermission(PermissionPromptRequest req)
-        => PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;
+        => Operations.PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;
+
+    public async Task<(OperationSnapshot? Operation, CommandExecutionResult Result)> ExecuteCommandAsync(
+        string commandId,
+        Dictionary<string, string>? parameters = null,
+        ProjectInfo? targetProject = null,
+        Action<string>? onLine = null,
+        bool revealDrawerOnTracked = true,
+        bool silentToast = false,
+        CancellationToken ct = default)
+    {
+        var proj = targetProject ?? ActiveProject;
+        if (proj is not null)
+        {
+            // Ensure latest project snapshot (including updated trust state)
+            proj = FindProject(proj.FullPath) ?? proj;
+        }
+
+        var desc = Commands.Get(commandId);
+        var ctx = new CommandExecutionContext
+        {
+            ActiveProject = proj,
+            ActiveRoute = ActiveRoute,
+            Parameters = parameters is null
+                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(parameters, StringComparer.OrdinalIgnoreCase),
+            EmitLine = onLine
+        };
+
+        if (revealDrawerOnTracked && desc?.TrackInOperations == true)
+            OperationDrawerRevealRequested?.Invoke(commandId);
+
+        var (op, result) = await Operations.ExecuteAsync(commandId, ctx, promptOnMutating: true, externalCt: ct);
+
+        if (result.RequestGitRefresh && proj is not null)
+            await RefreshSingleProjectGitAsync(proj);
+        else if (result.RequestFullRefresh)
+            await RefreshAllAsync(silent: true);
+        else if (op is not null)
+            ReloadAuditOnly();
+
+        if (!silentToast && !string.IsNullOrWhiteSpace(result.Summary) && desc?.Category != "Navigation")
+        {
+            var kind = result.Cancelled ? ToastKind.Warning
+                : result.Ok ? ToastKind.Success
+                : ToastKind.Danger;
+            NotifyToast(result.Summary, kind, result.Ok ? 2400 : 3400);
+        }
+
+        return (op, result);
+    }
 
     public async Task RefreshAllAsync(bool silent = false)
     {
         var scanner = new WorkspaceScanner(Config, StateStore, Db);
         var healthSvc = new SystemHealthService(Config);
 
-        // Fast hardware telemetry first (<10ms)
         Health = await Task.Run(() => healthSvc.CaptureAsync(null));
-        AuditEntries = await Task.Run(() => Db.ReadAuditLog(120));
+        AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
         StateChanged?.Invoke();
 
         var (projects, convs, mlRuns) = await Task.Run(() => scanner.ScanFullAsync());
         var fullHealth = await Task.Run(() => healthSvc.CaptureAsync(projects));
 
         Projects = projects;
+        if (ActiveProject is not null)
+            ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
         Conversations = convs;
         MlRuns = mlRuns;
         Health = fullHealth;
-        AuditEntries = await Task.Run(() => Db.ReadAuditLog(120));
+        AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
         StateChanged?.Invoke();
 
         if (!silent)
@@ -85,7 +185,7 @@ public sealed class WorkstationState
 
     public void ReloadAuditOnly()
     {
-        AuditEntries = Db.ReadAuditLog(120);
+        AuditEntries = Db.ReadAuditLog(150);
         StateChanged?.Invoke();
     }
 
@@ -133,7 +233,7 @@ public sealed class WorkstationState
             durationSec: 0,
             summaryRaw: $"Repository trust updated to {trust}");
         ReplaceProject(proj with { TrustState = trust });
-        AuditEntries = Db.ReadAuditLog(120);
+        AuditEntries = Db.ReadAuditLog(150);
         StateChanged?.Invoke();
         NotifyToast($"{proj.Name} marked as {trust}", trust == ProjectTrustState.Trusted ? ToastKind.Success : ToastKind.Warning, 2200);
     }
@@ -149,7 +249,7 @@ public sealed class WorkstationState
     {
         var git = await Task.Run(() => new GitInspector().InspectAsync(proj.FullPath));
         ReplaceProject(proj with { Git = git });
-        AuditEntries = Db.ReadAuditLog(120);
+        AuditEntries = Db.ReadAuditLog(150);
         StateChanged?.Invoke();
     }
 
@@ -164,6 +264,8 @@ public sealed class WorkstationState
             .ThenBy(p => p.Category, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        if (ActiveProject is not null && ActiveProject.FullPath.Equals(updated.FullPath, StringComparison.OrdinalIgnoreCase))
+            ActiveProject = updated;
         StateChanged?.Invoke();
     }
 

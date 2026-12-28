@@ -119,6 +119,7 @@ public sealed partial class GswService
         string repoPath,
         string profile,
         bool alignGcmUsername = true,
+        bool writeAudit = true,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath))
@@ -169,16 +170,19 @@ public sealed partial class GswService
         }
 
         var summary = string.IsNullOrWhiteSpace(res.StdOut) ? (string.IsNullOrWhiteSpace(res.StdErr) ? $"Switched Git profile to {normalized}" : res.StdErr) : res.StdOut;
-        _db?.LogAudit(
-            commandId: $"gsw.{normalized}",
-            category: "Git",
-            target: Path.GetFileName(repoPath),
-            risk: CommandRiskLevel.Mutating,
-            argsRaw: $"profile={normalized} alignGcm={alignGcmUsername}",
-            outcome: res.Ok ? "Success" : "Failed",
-            exitCode: res.ExitCode,
-            durationSec: res.DurationSec,
-            summaryRaw: summary);
+        if (writeAudit)
+        {
+            _db?.LogAudit(
+                commandId: $"gsw.{normalized}",
+                category: "Git",
+                target: Path.GetFileName(repoPath),
+                risk: CommandRiskLevel.Mutating,
+                argsRaw: $"profile={normalized} alignGcm={alignGcmUsername}",
+                outcome: res.Ok ? "Success" : "Failed",
+                exitCode: res.ExitCode,
+                durationSec: res.DurationSec,
+                summaryRaw: summary);
+        }
 
         return (res.Ok, summary);
     }

@@ -1,82 +1,182 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!--
-      DEVCTL PERMANENT DESIGN SYSTEM — THREE IDENTITIES, ONE FOUNDATION
-      • FORGE    : Deep warm charcoal + muted copper (#C87D55) — Global Workstation Foundation
-      • VECTOR   : Same foundation + restrained steel-blue (#6E9BC2) — Project Workspaces
-      • MERIDIAN : Same foundation + desaturated teal (#52A69E) — Diagnostics & Observatory
+      DEVCTL PERMANENT DESIGN SYSTEM — THREE IDENTITIES, ONE TACTILE FOUNDATION (v0.5.0)
+      • FORGE    : Warm obsidian charcoal + brushed satin copper (#C87D55) — Global Workstation Foundation
+      • VECTOR   : Same foundation + brushed steel-blue (#6E9BC2) — Project Workspaces
+      • MERIDIAN : Same foundation + mineral teal (#52A69E) — Diagnostics & Observatory
+      Zero idle CPU loops: all metallic depth & micro-grain textures are static GPU-cached vector brushes.
     -->
 
-    <!-- Surfaces -->
-    <SolidColorBrush x:Key="Surface.Canvas" Color="#121214"/>
-    <SolidColorBrush x:Key="Surface.Base" Color="#18181B"/>
-    <SolidColorBrush x:Key="Surface.Raised" Color="#202025"/>
-    <SolidColorBrush x:Key="Surface.Hover" Color="#27272E"/>
-    <SolidColorBrush x:Key="Surface.Sunken" Color="#0E0E10"/>
+    <!-- Warmed Charcoal Surfaces -->
+    <SolidColorBrush x:Key="Surface.Canvas" Color="#131214"/>
+    <SolidColorBrush x:Key="Surface.Base" Color="#19181C"/>
+    <SolidColorBrush x:Key="Surface.Raised" Color="#222026"/>
+    <SolidColorBrush x:Key="Surface.Hover" Color="#2A272E"/>
+    <SolidColorBrush x:Key="Surface.Sunken" Color="#0F0E11"/>
 
-    <!-- Borders & Separators -->
-    <SolidColorBrush x:Key="Border.Subtle" Color="#27272E"/>
-    <SolidColorBrush x:Key="Border.Strong" Color="#3A3A44"/>
+    <!-- Subtle Vertical Tactile Surface Sheens (Depth without loud gradients) -->
+    <LinearGradientBrush x:Key="Surface.PanelGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#1D1B20" Offset="0"/>
+        <GradientStop Color="#17161A" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Surface.RaisedGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#26242B" Offset="0"/>
+        <GradientStop Color="#1E1C22" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Surface.SidebarGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#18161A" Offset="0"/>
+        <GradientStop Color="#131215" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- Static GPU-Cached Machined Micro-Grid Texture (0% Idle CPU) -->
+    <DrawingBrush x:Key="Surface.CanvasTexture"
+                  TileMode="Tile"
+                  Viewport="0,0,22,22"
+                  ViewportUnits="Absolute"
+                  RenderOptions.CachingHint="Cache">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,22,22"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <!-- Warm copper-tinted micro-dot grain at ~3.5% opacity -->
+                <GeometryDrawing Brush="#0BDDA07A">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,1.2,1.2"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#06F2EFEA">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="11,11,1,1"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <!-- Delicate Warm Forge Ambient Wash (Static Radial Tint at Top-Left) -->
+    <RadialGradientBrush x:Key="Surface.ForgeAmbientWash" Center="0.16,0.0" GradientOrigin="0.16,0.0" RadiusX="0.72" RadiusY="0.52">
+        <GradientStop Color="#17C87D55" Offset="0"/>
+        <GradientStop Color="#08A8623D" Offset="0.45"/>
+        <GradientStop Color="#00131214" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- Subtle Contextual Ambient Washes for Vector & Meridian -->
+    <RadialGradientBrush x:Key="Surface.VectorAmbientWash" Center="0.16,0.0" GradientOrigin="0.16,0.0" RadiusX="0.72" RadiusY="0.52">
+        <GradientStop Color="#166E9BC2" Offset="0"/>
+        <GradientStop Color="#074F7698" Offset="0.45"/>
+        <GradientStop Color="#00131214" Offset="1"/>
+    </RadialGradientBrush>
+
+    <RadialGradientBrush x:Key="Surface.MeridianAmbientWash" Center="0.16,0.0" GradientOrigin="0.16,0.0" RadiusX="0.72" RadiusY="0.52">
+        <GradientStop Color="#1652A69E" Offset="0"/>
+        <GradientStop Color="#073A7F78" Offset="0.45"/>
+        <GradientStop Color="#00131214" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- Borders & Specular Warm Hairlines -->
+    <SolidColorBrush x:Key="Border.Subtle" Color="#2B2830"/>
+    <SolidColorBrush x:Key="Border.Strong" Color="#3E3945"/>
+    <SolidColorBrush x:Key="Border.CopperRim" Color="#55E6AE8A"/>
+    <SolidColorBrush x:Key="Border.PanelTopSheen" Color="#14F2E8DF"/>
 
     <!-- Warm Neutral Text Hierarchy -->
-    <SolidColorBrush x:Key="Text.Primary" Color="#F2EFEA"/>
-    <SolidColorBrush x:Key="Text.Secondary" Color="#ABA7A0"/>
-    <SolidColorBrush x:Key="Text.Muted" Color="#78746E"/>
-    <SolidColorBrush x:Key="Text.OnCopper" Color="#141210"/>
+    <SolidColorBrush x:Key="Text.Primary" Color="#F3EFEA"/>
+    <SolidColorBrush x:Key="Text.Secondary" Color="#AFA9A1"/>
+    <SolidColorBrush x:Key="Text.Muted" Color="#7D7871"/>
+    <SolidColorBrush x:Key="Text.OnCopper" Color="#16110E"/>
     <SolidColorBrush x:Key="Text.OnSteel" Color="#0F141A"/>
     <SolidColorBrush x:Key="Text.OnTeal" Color="#0C1716"/>
     <SolidColorBrush x:Key="Text.OnDanger" Color="#FFFFFF"/>
 
-    <!-- Contextual Workspace Accents -->
-    <SolidColorBrush x:Key="Accent.Forge" Color="#C87D55"/>
-    <SolidColorBrush x:Key="Accent.ForgeHover" Color="#D68E67"/>
-    <SolidColorBrush x:Key="Accent.ForgeSoft" Color="#26C87D55"/>
-    <SolidColorBrush x:Key="Accent.ForgeBorder" Color="#66C87D55"/>
+    <!-- Brushed Copper (Forge), Satin Steel-Blue (Vector), Mineral Teal (Meridian) -->
+    <SolidColorBrush x:Key="Accent.Forge" Color="#D2865C"/>
+    <SolidColorBrush x:Key="Accent.ForgeHover" Color="#DF966D"/>
+    <SolidColorBrush x:Key="Accent.ForgeSoft" Color="#28C87D55"/>
+    <SolidColorBrush x:Key="Accent.ForgeBorder" Color="#74D2865C"/>
 
-    <SolidColorBrush x:Key="Accent.Vector" Color="#6E9BC2"/>
+    <LinearGradientBrush x:Key="Accent.ForgeGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#DC966C" Offset="0"/>
+        <GradientStop Color="#C97D53" Offset="0.52"/>
+        <GradientStop Color="#AA613B" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Accent.ForgeHoverGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E5A27B" Offset="0"/>
+        <GradientStop Color="#D48960" Offset="0.52"/>
+        <GradientStop Color="#B86D46" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Accent.ForgeStripe" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#9B5634" Offset="0"/>
+        <GradientStop Color="#E09A71" Offset="0.28"/>
+        <GradientStop Color="#C97D53" Offset="0.65"/>
+        <GradientStop Color="#7E4529" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="Accent.Vector" Color="#74A1C8"/>
     <SolidColorBrush x:Key="Accent.VectorSoft" Color="#246E9BC2"/>
-    <SolidColorBrush x:Key="Accent.VectorBorder" Color="#666E9BC2"/>
+    <SolidColorBrush x:Key="Accent.VectorBorder" Color="#6E74A1C8"/>
 
-    <SolidColorBrush x:Key="Accent.Meridian" Color="#52A69E"/>
+    <LinearGradientBrush x:Key="Accent.VectorStripe" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#476B8A" Offset="0"/>
+        <GradientStop Color="#89B6DD" Offset="0.28"/>
+        <GradientStop Color="#6A98BF" Offset="0.68"/>
+        <GradientStop Color="#3B5973" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="Accent.Meridian" Color="#59AFA7"/>
     <SolidColorBrush x:Key="Accent.MeridianSoft" Color="#2452A69E"/>
-    <SolidColorBrush x:Key="Accent.MeridianBorder" Color="#6652A69E"/>
+    <SolidColorBrush x:Key="Accent.MeridianBorder" Color="#6E59AFA7"/>
+
+    <LinearGradientBrush x:Key="Accent.MeridianStripe" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#35736D" Offset="0"/>
+        <GradientStop Color="#6EC5BC" Offset="0.28"/>
+        <GradientStop Color="#4FA29A" Offset="0.68"/>
+        <GradientStop Color="#2B5E59" Offset="1"/>
+    </LinearGradientBrush>
 
     <!-- Restrained Semantic Operational Tones (Never Neon) -->
-    <SolidColorBrush x:Key="Semantic.Success" Color="#5FA876"/>
-    <SolidColorBrush x:Key="Semantic.SuccessSoft" Color="#225FA876"/>
-    <SolidColorBrush x:Key="Semantic.Warning" Color="#D49B4B"/>
-    <SolidColorBrush x:Key="Semantic.WarningSoft" Color="#24D49B4B"/>
-    <SolidColorBrush x:Key="Semantic.Danger" Color="#C95F6A"/>
-    <SolidColorBrush x:Key="Semantic.DangerSoft" Color="#26C95F6A"/>
-    <SolidColorBrush x:Key="Semantic.Gold" Color="#E0A94F"/>
-    <SolidColorBrush x:Key="Semantic.GoldSoft" Color="#26E0A94F"/>
+    <SolidColorBrush x:Key="Semantic.Success" Color="#62AC7A"/>
+    <SolidColorBrush x:Key="Semantic.SuccessSoft" Color="#2462AC7A"/>
+    <SolidColorBrush x:Key="Semantic.Warning" Color="#DA9F4E"/>
+    <SolidColorBrush x:Key="Semantic.WarningSoft" Color="#26DA9F4E"/>
+    <SolidColorBrush x:Key="Semantic.Danger" Color="#CE646F"/>
+    <SolidColorBrush x:Key="Semantic.DangerSoft" Color="#28CE646F"/>
+    <SolidColorBrush x:Key="Semantic.Gold" Color="#E3AE54"/>
+    <SolidColorBrush x:Key="Semantic.GoldSoft" Color="#28E3AE54"/>
 
     <!-- Unified Theme.* Aliases (shared with RingGauge, ToastHost, Dialogs) -->
-    <SolidColorBrush x:Key="Theme.Background" Color="#121214"/>
-    <SolidColorBrush x:Key="Theme.SidebarBackground" Color="#151518"/>
-    <SolidColorBrush x:Key="Theme.Surface" Color="#18181B"/>
-    <SolidColorBrush x:Key="Theme.SurfaceElevated" Color="#202025"/>
-    <SolidColorBrush x:Key="Theme.SurfaceSunken" Color="#0E0E10"/>
-    <SolidColorBrush x:Key="Theme.Border" Color="#3A3A44"/>
-    <SolidColorBrush x:Key="Theme.BorderSubtle" Color="#27272E"/>
-    <SolidColorBrush x:Key="Theme.TextPrimary" Color="#F2EFEA"/>
-    <SolidColorBrush x:Key="Theme.TextSecondary" Color="#ABA7A0"/>
-    <SolidColorBrush x:Key="Theme.TextMuted" Color="#78746E"/>
-    <SolidColorBrush x:Key="Theme.TextOnAccent" Color="#141210"/>
+    <SolidColorBrush x:Key="Theme.Background" Color="#131214"/>
+    <SolidColorBrush x:Key="Theme.SidebarBackground" Color="#161519"/>
+    <SolidColorBrush x:Key="Theme.Surface" Color="#19181C"/>
+    <SolidColorBrush x:Key="Theme.SurfaceElevated" Color="#222026"/>
+    <SolidColorBrush x:Key="Theme.SurfaceSunken" Color="#0F0E11"/>
+    <SolidColorBrush x:Key="Theme.Border" Color="#3E3945"/>
+    <SolidColorBrush x:Key="Theme.BorderSubtle" Color="#2B2830"/>
+    <SolidColorBrush x:Key="Theme.TextPrimary" Color="#F3EFEA"/>
+    <SolidColorBrush x:Key="Theme.TextSecondary" Color="#AFA9A1"/>
+    <SolidColorBrush x:Key="Theme.TextMuted" Color="#7D7871"/>
+    <SolidColorBrush x:Key="Theme.TextOnAccent" Color="#16110E"/>
     <SolidColorBrush x:Key="Theme.TextOnSecondary" Color="#0F141A"/>
     <SolidColorBrush x:Key="Theme.TextOnDanger" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="Theme.Accent" Color="#C87D55"/>
-    <SolidColorBrush x:Key="Theme.AccentSoft" Color="#26C87D55"/>
-    <SolidColorBrush x:Key="Theme.Secondary" Color="#6E9BC2"/>
+    <SolidColorBrush x:Key="Theme.Accent" Color="#D2865C"/>
+    <SolidColorBrush x:Key="Theme.AccentSoft" Color="#28C87D55"/>
+    <SolidColorBrush x:Key="Theme.Secondary" Color="#74A1C8"/>
     <SolidColorBrush x:Key="Theme.SecondarySoft" Color="#246E9BC2"/>
-    <SolidColorBrush x:Key="Theme.Success" Color="#5FA876"/>
-    <SolidColorBrush x:Key="Theme.SuccessSoft" Color="#225FA876"/>
-    <SolidColorBrush x:Key="Theme.Warning" Color="#D49B4B"/>
-    <SolidColorBrush x:Key="Theme.WarningSoft" Color="#24D49B4B"/>
-    <SolidColorBrush x:Key="Theme.Danger" Color="#C95F6A"/>
-    <SolidColorBrush x:Key="Theme.DangerSoft" Color="#26C95F6A"/>
-    <SolidColorBrush x:Key="Theme.NavActiveBackground" Color="#22C87D55"/>
-    <SolidColorBrush x:Key="Theme.NavHoverBackground" Color="#18F2EFEA"/>
-    <SolidColorBrush x:Key="Theme.NavActiveForeground" Color="#F2EFEA"/>
-    <SolidColorBrush x:Key="Theme.ProgressTrack" Color="#27272E"/>
+    <SolidColorBrush x:Key="Theme.Success" Color="#62AC7A"/>
+    <SolidColorBrush x:Key="Theme.SuccessSoft" Color="#2462AC7A"/>
+    <SolidColorBrush x:Key="Theme.Warning" Color="#DA9F4E"/>
+    <SolidColorBrush x:Key="Theme.WarningSoft" Color="#26DA9F4E"/>
+    <SolidColorBrush x:Key="Theme.Danger" Color="#CE646F"/>
+    <SolidColorBrush x:Key="Theme.DangerSoft" Color="#28CE646F"/>
+    <SolidColorBrush x:Key="Theme.NavActiveBackground" Color="#28C87D55"/>
+    <SolidColorBrush x:Key="Theme.NavHoverBackground" Color="#18F3EFEA"/>
+    <SolidColorBrush x:Key="Theme.NavActiveForeground" Color="#F3EFEA"/>
+    <SolidColorBrush x:Key="Theme.ProgressTrack" Color="#2B2830"/>
 </ResourceDictionary>

@@ -105,8 +105,9 @@
                         <StackPanel>
                             <TextBlock Text="KEYBOARD SHORTCUTS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
                             <TextBlock Style="{StaticResource Text.Mono}" Foreground="{StaticResource Text.Primary}" LineHeight="21">
-                                Ctrl+K   Command Palette&#x0a;
-                                1 – 7    Switch Primary Views&#x0a;
+                                Ctrl+K   Universal Command Palette&#x0a;
+                                Ctrl+J   Toggle Operations Drawer&#x0a;
+                                1 – 8    Switch Primary Views&#x0a;
                                 Alt+←    Back from Vector Workspace&#x0a;
                                 N        New Project Wizard&#x0a;
                                 F or /   Focus Search&#x0a;

@@ -6,7 +6,7 @@
   - **Unified Design System:** Use `DevCtl.UI\DesignSystem\` tokens (`ForgeTokens.xaml`, `Typography.xaml`, `Icons.xaml`, `Controls.xaml`) — Forge copper (`#C87D55`), Vector steel-blue (`#6E9BC2`), Meridian teal (`#52A69E`). Never add always-running background animation timers.
   - **Least Privilege:** Keep `DevCtl.UI\app.manifest` strictly `level="asInvoker"`. Never globally elevate.
   - **Process Execution:** Always use `DevCtl.Infrastructure.Execution.ProcessRunner` (`ProcessStartInfo.ArgumentList` only). Never use `cmd.exe /c`, flat `ProcessStartInfo.Arguments = ...`, or `pwsh -Command`.
-  - **Guardrails & Redaction:** Gate repo-code execution and mutating actions with `TrustPolicy` + `PermissionPromptWindow`, pass all outputs/audit fields through `SecretRedactor`, validate paths/URLs via `PathGuard`, and log operations to `DevCtlDb` (`%LOCALAPPDATA%\DevCtl\devctl.db`, SQLite WAL).
+  - **Guardrails & Redaction:** Route actions through `ICommandRegistry` + `OperationExecutor` (enforcing `TrustPolicy`, `PermissionPromptWindow`, parameter validation, `SecretRedactor`, live cancellation, and SQLite `audit_log` + `command_usage` at `%LOCALAPPDATA%\DevCtl\devctl.db`). Validate paths/URLs via `PathGuard`.
   - **Isolated Git/GitHub Boundary:** Keep Git inspection and `gsw`/GitHub interactions confined to `DevCtl.Infrastructure\Git\`.
   - **External Read-Only Boundary:** Read Antigravity `conversation_summaries.db` and `mlbridge` `runs.db` strictly in `Mode=ReadOnly` — never mutate Antigravity internal state or `~/.gemini/config/config.json`.
   - **Never** delete user files or auto-prune `C:\Users\Hp\Downloads` or `WallpaperManager_AutoChange`.

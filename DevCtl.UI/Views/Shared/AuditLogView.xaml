@@ -4,26 +4,41 @@
     <Grid Margin="22,18,22,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.Row="0" Margin="0,0,0,14">
+        <DockPanel Grid.Row="0" Margin="0,0,0,12">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBox x:Name="TxtSearch" Width="260" Tag="Filter command, target, outcome…"
                          TextChanged="TxtSearch_TextChanged" Margin="0,0,8,0"/>
                 <Button Content="Reload" Style="{StaticResource BtnGhost}" Click="BtnReload_Click"/>
             </StackPanel>
             <StackPanel>
-                <TextBlock Text="Operational Audit History" Style="{StaticResource Text.PageTitle}"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                            BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,9,0" VerticalAlignment="Center">
+                        <TextBlock Text="AUDIT" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                    </Border>
+                    <TextBlock Text="Operational Audit History" Style="{StaticResource Text.PageTitle}"/>
+                </StackPanel>
                 <TextBlock x:Name="TxtSubtitle" Text="Redacted execution ledger persisted in %LOCALAPPDATA%\DevCtl\devctl.db"
                            Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
             </StackPanel>
         </DockPanel>
 
-        <DataGrid x:Name="GridAudit" Grid.Row="1">
+        <!-- Risk / Outcome Filter Chips -->
+        <WrapPanel Grid.Row="1" Margin="0,0,0,12">
+            <Button x:Name="ChipAll" Content="All" Style="{StaticResource ChipButtonActive}" Tag="All" Click="Chip_Click" Margin="0,0,6,0"/>
+            <Button x:Name="ChipMutating" Content="Mutating" Style="{StaticResource ChipButton}" Tag="Mutating" Click="Chip_Click" Margin="0,0,6,0"/>
+            <Button x:Name="ChipDestructive" Content="Destructive" Style="{StaticResource ChipButton}" Tag="Destructive" Click="Chip_Click" Margin="0,0,6,0"/>
+            <Button x:Name="ChipFailures" Content="Failed / Cancelled" Style="{StaticResource ChipButton}" Tag="Failures" Click="Chip_Click"/>
+        </WrapPanel>
+
+        <DataGrid x:Name="GridAudit" Grid.Row="2">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="TIME" Binding="{Binding ExactTime}" Width="145" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
-                <DataGridTextColumn Header="COMMAND" Binding="{Binding CommandId}" Width="125" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Vector}"/>
+                <DataGridTextColumn Header="TIME" Binding="{Binding ExactTime}" Width="166" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
+                <DataGridTextColumn Header="COMMAND" Binding="{Binding CommandId}" Width="150" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Vector}"/>
                 <DataGridTextColumn Header="TARGET" Binding="{Binding Target}" Width="130" FontWeight="SemiBold"/>
                 <DataGridTemplateColumn Header="RISK" Width="96">
                     <DataGridTemplateColumn.CellTemplate>
@@ -34,14 +49,14 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="OUTCOME" Width="88">
+                <DataGridTemplateColumn Header="OUTCOME" Width="96">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding Outcome}" FontFamily="{StaticResource Font.Mono}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding OutcomeFg}"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="PRIVILEGE" Binding="{Binding Privilege}" Width="86" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
+                <DataGridTextColumn Header="PRIVILEGE" Binding="{Binding Privilege}" Width="98" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
                 <DataGridTextColumn Header="DUR" Binding="{Binding Duration}" Width="64" FontFamily="{StaticResource Font.Mono}"/>
                 <DataGridTextColumn Header="SUMMARY (REDACTED)" Binding="{Binding Summary}" Width="*"/>
             </DataGrid.Columns>

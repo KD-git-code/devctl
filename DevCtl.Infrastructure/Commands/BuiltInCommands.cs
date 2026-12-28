@@ -1,0 +1,489 @@
+using DevCtl.Core.Commands;
+using DevCtl.Core.Models;
+using DevCtl.Core.Security;
+using DevCtl.Infrastructure.Execution;
+using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Persistence;
+
+namespace DevCtl.Infrastructure.Commands;
+
+/// <summary>
+/// Hooks injected by UI or CLI hosts so BuiltInCommands stay cleanly decoupled from WPF.
+/// </summary>
+public sealed record CommandHostHooks(
+    Func<IReadOnlyList<ProjectInfo>> GetProjects,
+    Func<Task> RefreshWorkspaceAsync,
+    Action<string> Navigate,
+    Action<ProjectInfo> OpenProject,
+    Action OpenNewProjectWizard,
+    Action<ProjectInfo, ProjectTrustState> SetTrust,
+    Action<ProjectInfo> TogglePin,
+    Action<ProjectInfo> ToggleArchive,
+    Func<int> CancelAllOperations,
+    Func<int> ClearCompletedOperations
+);
+
+/// <summary>
+/// Registers all canonical DevCtl commands into the shared ICommandRegistry.
+/// Used identically by Command Palette (Ctrl+K), UI buttons, hotkeys, and DevCtl.Cli.
+/// </summary>
+public static class BuiltInCommands
+{
+    public static void RegisterAll(
+        ICommandRegistry registry,
+        DevCtlConfig config,
+        GswService gsw,
+        DevCtlDb db,
+        CommandHostHooks host)
+    {
+        // ==================== NAVIGATION ====================
+        RegisterNav(registry, "nav.dashboard", "Go to Forge Dashboard", "Global Engineering Control Deck & repository triage", "Navigation", new[] { "home", "overview", "forge", "dashboard" }, "1", "Dashboard", host);
+        RegisterNav(registry, "nav.repositories", "Go to Repositories", "Filterable repository directory & status", "Navigation", new[] { "projects", "repos", "list" }, "2", "Repositories", host);
+        RegisterNav(registry, "nav.conversations", "Go to AG Chats", "Browse & resume Antigravity conversations", "Navigation", new[] { "chats", "convs", "antigravity" }, "3", "Conversations", host);
+        RegisterNav(registry, "nav.mlruns", "Go to ML Runs", "MLBridge Kaggle & local experiment ledger", "Navigation", new[] { "ml", "kaggle", "mlbridge" }, "4", "MlRuns", host);
+        RegisterNav(registry, "nav.operations", "Go to Operations Center", "Live background job queue, streaming logs & cancellation", "Navigation", new[] { "ops", "jobs", "queue", "tasks" }, "5", "Operations", host);
+        RegisterNav(registry, "nav.doctor", "Go to Meridian Doctor", "System telemetry, PATH, Python, Vaults & Git hygiene", "Navigation", new[] { "doctor", "health", "meridian", "diagnostics" }, "6", "Doctor", host);
+        RegisterNav(registry, "nav.audit", "Go to Audit Log", "Searchable redacted SQLite operational audit history", "Navigation", new[] { "audit", "history", "security log" }, "7", "Audit", host);
+        RegisterNav(registry, "nav.settings", "Go to Security & Settings", "Trust boundaries, archived projects & motion prefs", "Navigation", new[] { "settings", "prefs", "trust", "config" }, "8", "Settings", host);
+
+        // ==================== WORKSPACE & GLOBAL ACTIONS ====================
+        registry.Register(new DevCommandDescriptor(
+            Id: "workspace.refresh",
+            DisplayName: "Refresh Workstation & Telemetry",
+            Description: "Rescan all repositories, Antigravity chats, MLBridge runs & hardware diagnostics",
+            Category: "Forge",
+            Aliases: new[] { "refresh", "reload", "rescan", "doctor scan" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: "R",
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: async (ctx, ct) =>
+            {
+                ctx.ReportProgress?.Invoke(20, "Scanning repositories & diagnostics…");
+                ctx.EmitLine?.Invoke("Scanning C:\\Users\\Hp\\dev, Antigravity DB, MLBridge DB & VICTUS telemetry…");
+                await host.RefreshWorkspaceAsync().ConfigureAwait(false);
+                var count = host.GetProjects().Count(p => !p.IsArchived);
+                ctx.EmitLine?.Invoke($"Synced {count} active repositories.");
+                return new CommandExecutionResult(true, $"Synced {count} active repositories", RequestFullRefresh: false);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.new",
+            DisplayName: "New Project Wizard",
+            Description: "Scaffold a canonical repository under C:\\Users\\Hp\\dev with AGENTS.md & prek",
+            Category: "Forge",
+            Aliases: new[] { "new", "create", "scaffold", "init repo" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: "N",
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                host.OpenNewProjectWizard();
+                return Task.FromResult(new CommandExecutionResult(true, "Opened New Project Wizard"));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.open",
+            DisplayName: "Open Vector Project Workspace",
+            Description: "Jump directly into a repository's dedicated Vector workspace",
+            Category: "Vector",
+            Aliases: new[] { "open", "project open", "vector", "cd" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("project", "Repository Name", "e.g. devctl, RSNA, task-dash", Required: true)
+            },
+            Handler: (ctx, _) =>
+            {
+                var q = ctx.GetParam("project");
+                var projects = host.GetProjects();
+                var match = projects.FirstOrDefault(p => p.Name.Equals(q, StringComparison.OrdinalIgnoreCase))
+                            ?? projects.FirstOrDefault(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
+                if (match is null)
+                    return Task.FromResult(new CommandExecutionResult(false, $"No repository matching '{q}'.", ExitCode: 1));
+                host.OpenProject(match);
+                return Task.FromResult(new CommandExecutionResult(true, $"Opened Vector workspace: {match.Name}", OpenProject: match));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.fetch-all",
+            DisplayName: "Morning Sync — Fetch All Active Repos",
+            Description: "Run `git fetch --all --prune` across all active Git repositories with live progress",
+            Category: "Git",
+            Aliases: new[] { "morning sync", "fetch all", "sync repos", "git sync" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "git fetch --all --prune (across all active Git repos)",
+            Handler: async (ctx, ct) =>
+            {
+                var repos = host.GetProjects().Where(p => !p.IsArchived && p.Git.IsGitRepo).ToList();
+                if (repos.Count == 0)
+                    return new CommandExecutionResult(true, "No active Git repositories to fetch.");
+
+                int done = 0, okCount = 0, failCount = 0;
+                ctx.EmitLine?.Invoke($"Starting Morning Sync across {repos.Count} active Git repositories…");
+
+                using var gate = new SemaphoreSlim(4);
+                var tasks = repos.Select(async repo =>
+                {
+                    await gate.WaitAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var res = await ProcessRunner.RunAsync(
+                            "git", new[] { "fetch", "--all", "--prune" }, repo.FullPath, timeoutMs: 20_000, ct: ct).ConfigureAwait(false);
+                        var current = Interlocked.Increment(ref done);
+                        if (res.Ok)
+                        {
+                            Interlocked.Increment(ref okCount);
+                            ctx.EmitLine?.Invoke($"  ✓ {repo.Name} ({res.DurationSec:F1}s)");
+                        }
+                        else
+                        {
+                            Interlocked.Increment(ref failCount);
+                            var detail = string.IsNullOrWhiteSpace(res.StdErr) ? $"exit {res.ExitCode}" : res.StdErr.Split('\n')[0];
+                            ctx.EmitLine?.Invoke($"  ✕ {repo.Name}: {detail}");
+                        }
+                        ctx.ReportProgress?.Invoke((int)Math.Round(100.0 * current / repos.Count), $"Fetched {current}/{repos.Count} ({repo.Name})");
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                });
+
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+                var summary = $"Fetched {okCount}/{repos.Count} repos" + (failCount > 0 ? $" ({failCount} failed)" : " cleanly");
+                return new CommandExecutionResult(failCount == 0, summary, ExitCode: failCount == 0 ? 0 : 1, RequestFullRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "shell.pw7",
+            DisplayName: "Open PowerShell 7 in dev\\",
+            Description: "Launch Windows Terminal with PowerShell 7 in C:\\Users\\Hp\\dev",
+            Category: "Forge",
+            Aliases: new[] { "terminal", "pwsh", "pw7", "shell" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                var (ok, msg) = AppLauncher.OpenInTerminal(config.DevRoot, gitBash: false);
+                return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "shell.gitbash",
+            DisplayName: "Open Git Bash in dev\\",
+            Description: "Launch Git Bash in C:\\Users\\Hp\\dev",
+            Category: "Forge",
+            Aliases: new[] { "bash", "git bash", "linux shell" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                var (ok, msg) = AppLauncher.OpenInTerminal(config.DevRoot, gitBash: true);
+                return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "vaults.open",
+            DisplayName: "Open Obsidian Vaults Folder",
+            Description: "Open C:\\Users\\Hp\\Vaults in Explorer",
+            Category: "Forge",
+            Aliases: new[] { "vaults", "obsidian", "notes" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                var (ok, msg) = AppLauncher.OpenInExplorer(config.VaultsRoot);
+                return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
+            }));
+
+        // ==================== VECTOR PROJECT COMMANDS ====================
+        RegisterProjectRunnerCmd(registry, "project.test", "Run Project Tests", "Execute repository test suite (dotnet test / uv run pytest / npm build)", "Project", new[] { "test", "pytest", "dotnet test", "run tests" }, "test", CommandRiskLevel.ReadOnly, executesCode: true);
+        RegisterProjectRunnerCmd(registry, "project.lint", "Run Linter / Build Check", "Execute stack linter or build check (ruff / dotnet build / npm lint)", "Project", new[] { "lint", "ruff", "build", "check" }, "lint", CommandRiskLevel.Mutating, executesCode: true);
+        RegisterProjectRunnerCmd(registry, "project.prek", "Run Pre-Commit Hooks (prek)", "Run `prek run --all-files` in the active repository", "Project", new[] { "prek", "hooks", "pre-commit" }, "prek", CommandRiskLevel.Mutating, executesCode: true);
+        RegisterProjectRunnerCmd(registry, "git.fetch", "Git Fetch (--all --prune)", "Fetch remote tracking branches and prune stale refs", "Git", new[] { "fetch", "git fetch", "remote sync" }, "fetch", CommandRiskLevel.Mutating, executesCode: false);
+        RegisterProjectRunnerCmd(registry, "git.status", "Git Status (-sb)", "Inspect short branch and working-tree status", "Git", new[] { "status", "git status" }, "status", CommandRiskLevel.ReadOnly, executesCode: false);
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "git.gsw-switch",
+            DisplayName: "Switch Git Account (gsw + Pin GCM)",
+            Description: "Switch local Git author, active gh CLI account, and pin Git Credential Manager username",
+            Category: "Git",
+            Aliases: new[] { "gsw", "switch account", "git identity", "switch identity" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("profile", "Identity Profile", "personal | academic | reset", Required: true, AllowedValues: new[] { "personal", "academic", "reset" })
+            },
+            PreviewCommandLine: ctx => $"pwsh -NoProfile -File gsw.ps1 {ctx.GetParam("profile")} (+pin GCM)",
+            Handler: async (ctx, ct) =>
+            {
+                var proj = ctx.ActiveProject!;
+                var profile = ctx.GetParam("profile");
+                ctx.EmitLine?.Invoke($"Switching Git/GitHub identity for '{proj.Name}' -> {profile}…");
+                var (ok, msg) = await gsw.SwitchProfileAsync(proj.FullPath, profile, alignGcmUsername: true, writeAudit: false, ct: ct).ConfigureAwait(false);
+                ctx.EmitLine?.Invoke(msg);
+                return new CommandExecutionResult(ok, msg, msg, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.trust",
+            DisplayName: "Trust Active Repository",
+            Description: "Approve this repository to execute tests, linters, and hooks",
+            Category: "Security",
+            Aliases: new[] { "trust", "approve repo" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (ctx, _) =>
+            {
+                var p = ctx.ActiveProject!;
+                host.SetTrust(p, ProjectTrustState.Trusted);
+                return Task.FromResult(new CommandExecutionResult(true, $"Marked '{p.Name}' as Trusted"));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.untrust",
+            DisplayName: "Revoke Repository Trust",
+            Description: "Reset repository to Untrusted (prompts before running repo code)",
+            Category: "Security",
+            Aliases: new[] { "untrust", "revoke trust" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (ctx, _) =>
+            {
+                var p = ctx.ActiveProject!;
+                host.SetTrust(p, ProjectTrustState.Untrusted);
+                return Task.FromResult(new CommandExecutionResult(true, $"Revoked trust for '{p.Name}'"));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.pin",
+            DisplayName: "Toggle Pin (Favorite Star)",
+            Description: "Pin or unpin the active repository to the top of Forge lists",
+            Category: "Project",
+            Aliases: new[] { "pin", "star", "favorite" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (ctx, _) =>
+            {
+                host.TogglePin(ctx.ActiveProject!);
+                return Task.FromResult(new CommandExecutionResult(true, $"Toggled pin on '{ctx.ActiveProject!.Name}'"));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "project.archive",
+            DisplayName: "Toggle Archive / Ignore",
+            Description: "Archive or restore the active repository",
+            Category: "Project",
+            Aliases: new[] { "archive", "ignore", "restore" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (ctx, _) =>
+            {
+                host.ToggleArchive(ctx.ActiveProject!);
+                return Task.FromResult(new CommandExecutionResult(true, $"Toggled archive on '{ctx.ActiveProject!.Name}'"));
+            }));
+
+        RegisterProjectLauncher(registry, "project.open-ag", "Continue / Open Antigravity Chat", "Resume the latest Antigravity chat for this repository", new[] { "ag", "antigravity", "chat" }, p => AppLauncher.OpenInAntigravity(p.FullPath, p.Conversations.FirstOrDefault()?.ConversationId, p.Name));
+        RegisterProjectLauncher(registry, "project.new-ag", "Start New Antigravity Chat", "Launch a fresh Antigravity prompt scoped to this repository", new[] { "new ag", "new chat" }, p => AppLauncher.StartNewAntigravityChat(p.FullPath, p.Name));
+        RegisterProjectLauncher(registry, "project.open-vscode", "Open in VS Code", "Open active repository in Visual Studio Code", new[] { "code", "vscode", "editor" }, p => AppLauncher.OpenInVsCode(p.FullPath));
+        RegisterProjectLauncher(registry, "project.open-pw7", "Open PowerShell 7 in Project", "Open Windows Terminal (PW7) inside this repository", new[] { "pw7", "terminal", "shell" }, p => AppLauncher.OpenInTerminal(p.FullPath, false));
+        RegisterProjectLauncher(registry, "project.open-bash", "Open Git Bash in Project", "Open Git Bash inside this repository", new[] { "bash", "git bash" }, p => AppLauncher.OpenInTerminal(p.FullPath, true));
+        RegisterProjectLauncher(registry, "project.open-lazygit", "Open LazyGit in Project", "Launch LazyGit terminal UI inside this repository", new[] { "lazygit", "lg" }, p => AppLauncher.OpenLazyGit(p.FullPath));
+        RegisterProjectLauncher(registry, "project.open-explorer", "Open Project in Explorer", "Reveal repository folder in Windows Explorer", new[] { "explorer", "folder" }, p => AppLauncher.OpenInExplorer(p.FullPath));
+        RegisterProjectLauncher(registry, "project.open-github", "Open GitHub Remote in Browser", "Open repository origin URL in default browser", new[] { "github", "remote", "browser" }, p => AppLauncher.OpenUrl(p.Git.WebRemoteUrl));
+
+        // ==================== OPERATIONS MANAGEMENT ====================
+        registry.Register(new DevCommandDescriptor(
+            Id: "ops.cancel-all",
+            DisplayName: "Cancel All Running Operations",
+            Description: "Send cancellation & process-tree termination to all active background jobs",
+            Category: "Operations",
+            Aliases: new[] { "stop all", "kill ops", "cancel jobs" },
+            Risk: CommandRiskLevel.Destructive,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "Cancel all running Operations Center jobs",
+            Handler: (_, _) =>
+            {
+                var n = host.CancelAllOperations();
+                return Task.FromResult(new CommandExecutionResult(true, n > 0 ? $"Requested cancellation for {n} running operation(s)" : "No running operations."));
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "ops.clear-finished",
+            DisplayName: "Clear Completed Operations",
+            Description: "Clear finished operations from the live queue (SQLite audit_log stays intact)",
+            Category: "Operations",
+            Aliases: new[] { "clear ops", "clean queue" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                var n = host.ClearCompletedOperations();
+                return Task.FromResult(new CommandExecutionResult(true, $"Cleared {n} completed operation(s) from live view"));
+            }));
+
+        _ = db;
+    }
+
+    private static void RegisterNav(
+        ICommandRegistry registry,
+        string id,
+        string name,
+        string desc,
+        string category,
+        string[] aliases,
+        string shortcut,
+        string route,
+        CommandHostHooks host)
+    {
+        registry.Register(new DevCommandDescriptor(
+            Id: id,
+            DisplayName: name,
+            Description: desc,
+            Category: category,
+            Aliases: aliases,
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: shortcut,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (_, _) =>
+            {
+                host.Navigate(route);
+                return Task.FromResult(new CommandExecutionResult(true, $"Navigated to {route}", NavigateToRoute: route));
+            }));
+    }
+
+    private static void RegisterProjectRunnerCmd(
+        ICommandRegistry registry,
+        string id,
+        string name,
+        string desc,
+        string category,
+        string[] aliases,
+        string runnerAction,
+        CommandRiskLevel risk,
+        bool executesCode)
+    {
+        registry.Register(new DevCommandDescriptor(
+            Id: id,
+            DisplayName: name,
+            Description: desc,
+            Category: category,
+            Aliases: aliases,
+            Risk: risk,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: executesCode,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: ctx => ctx.ActiveProject is not null
+                ? ProjectCommandRunner.ResolveSpec(ctx.ActiveProject, runnerAction).DisplayLabel
+                : runnerAction,
+            Handler: async (ctx, ct) =>
+            {
+                var proj = ctx.ActiveProject!;
+                var res = await ProjectCommandRunner.RunActionAsync(
+                    proj,
+                    runnerAction,
+                    auditDb: null, // OperationExecutor logs the canonical audit entry
+                    onOutputLine: line => ctx.EmitLine?.Invoke(line),
+                    ct: ct).ConfigureAwait(false);
+
+                var firstLine = res.Output.Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? (res.Ok ? "Passed" : "Failed");
+                if (firstLine.Length > 140) firstLine = firstLine[..140] + "…";
+                return new CommandExecutionResult(
+                    Ok: res.Ok,
+                    Summary: firstLine,
+                    Output: res.Output,
+                    ExitCode: res.ExitCode,
+                    DurationSec: res.DurationSec,
+                    Cancelled: res.Cancelled,
+                    RequestGitRefresh: runnerAction == "fetch");
+            }));
+    }
+
+    private static void RegisterProjectLauncher(
+        ICommandRegistry registry,
+        string id,
+        string name,
+        string desc,
+        string[] aliases,
+        Func<ProjectInfo, (bool Ok, string Message)> launcher)
+    {
+        registry.Register(new DevCommandDescriptor(
+            Id: id,
+            DisplayName: name,
+            Description: desc,
+            Category: "Project",
+            Aliases: aliases,
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            Handler: (ctx, _) =>
+            {
+                var (ok, msg) = launcher(ctx.ActiveProject!);
+                return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
+            }));
+    }
+}

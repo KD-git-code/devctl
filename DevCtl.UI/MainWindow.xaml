@@ -21,11 +21,12 @@
             <RowDefinition Height="42"/>
             <RowDefinition Height="2"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="26"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="28"/>
         </Grid.RowDefinitions>
 
         <!-- ==================== FORGE TOP CHROME BAR ==================== -->
-        <Border Grid.Row="0" Background="{StaticResource Theme.SidebarBackground}"
+        <Border Grid.Row="0" Background="{StaticResource Surface.SidebarGradient}"
                 BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,0,0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -42,7 +43,7 @@
                               Stroke="{StaticResource Text.Secondary}" StrokeThickness="1.6" Fill="Transparent"/>
                     </Button>
                     <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource Accent.ForgeSoft}"
-                            BorderBrush="{StaticResource Accent.Forge}" BorderThickness="1.4" Margin="0,0,9,0">
+                            BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1.4" Margin="0,0,9,0">
                         <Path Data="M6,8 L9.5,11 L6,14 M11.5,14 L16,14" Stroke="{StaticResource Accent.Forge}" StrokeThickness="1.7"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                     </Border>
@@ -55,17 +56,17 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Center: Ctrl+K Command Palette Trigger -->
+                <!-- Center: Ctrl+K Universal Command Palette Trigger -->
                 <Button Grid.Column="1" Click="BtnPalette_Click" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Height="28" MinWidth="320" MaxWidth="420" Padding="11,0"
+                        Height="28" MinWidth="360" MaxWidth="460" Padding="11,0"
                         Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
-                        Style="{StaticResource BtnGhost}" ToolTip="Command Palette (Ctrl+K)"
+                        Style="{StaticResource BtnGhost}" ToolTip="Universal Command Palette (Ctrl+K)"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Grid Width="300">
+                    <Grid Width="336">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
                             <Path Data="{StaticResource Icon.Search}" Width="11" Height="11" Stretch="Uniform"
                                   Stroke="{StaticResource Text.Muted}" StrokeThickness="1.7" Fill="Transparent" Margin="0,0,8,0"/>
-                            <TextBlock Text="Jump to repository, chat, or command…" FontSize="11.5" Foreground="{StaticResource Text.Muted}"/>
+                            <TextBlock Text="Command palette (gsw, open, sync, repos…)" FontSize="11.5" Foreground="{StaticResource Text.Muted}"/>
                         </StackPanel>
                         <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{StaticResource Surface.Base}"
                                 BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="3" Padding="5,1">
@@ -77,7 +78,7 @@
                 <!-- Right Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Style="{StaticResource BtnGhost}" Padding="9,3" Margin="0,0,6,0" Click="NavDoctor_Click" ToolTip="Meridian Observatory (5)">
+                    <Button Style="{StaticResource BtnGhost}" Padding="9,3" Margin="0,0,6,0" Click="NavDoctor_Click" ToolTip="Meridian Observatory (6)">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse x:Name="DotTitleHealth" Width="7" Height="7" Fill="{StaticResource Semantic.Success}" Margin="0,0,6,0"/>
                             <TextBlock x:Name="TxtTitleHealth" Text="Scanning…" FontFamily="{StaticResource Font.Mono}" FontSize="11" FontWeight="SemiBold"/>
@@ -98,18 +99,18 @@
             </Grid>
         </Border>
 
-        <!-- Contextual 2px Workspace Accent Line (Copper=Forge | Steel-Blue=Vector | Teal=Meridian) -->
-        <Border x:Name="AccentStripe" Grid.Row="1" Background="{StaticResource Accent.Forge}"/>
+        <!-- Brushed Metallic 2px Workspace Accent Stripe (Copper=Forge | Steel-Blue=Vector | Teal=Meridian) -->
+        <Border x:Name="AccentStripe" Grid.Row="1" Background="{StaticResource Accent.ForgeStripe}"/>
 
         <!-- ==================== MAIN WORKSTATION SHELL ==================== -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="SidebarCol" Width="210"/>
+                <ColumnDefinition x:Name="SidebarCol" Width="212"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Categorized Left Navigation Rail -->
-            <Border Grid.Column="0" Background="{StaticResource Theme.SidebarBackground}"
+            <Border Grid.Column="0" Background="{StaticResource Surface.SidebarGradient}"
                     BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,0,1,0" Padding="9,12">
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Top" Style="{StaticResource BtnPrimary}" Height="34" Margin="2,0,2,14" Padding="10,0"
@@ -147,15 +148,21 @@
                                 <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.MlRuns}"/><TextBlock x:Name="LblMl" Text="ML Runs"/></StackPanel>
                             </DockPanel>
                         </Button>
+                        <Button x:Name="NavOperations" Style="{StaticResource NavButton}" Click="NavOperations_Click" ToolTip="Operations Center (5)">
+                            <DockPanel LastChildFill="True">
+                                <TextBlock x:Name="TxtCntOps" DockPanel.Dock="Right" Text="0" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Operations}"/><TextBlock x:Name="LblOps" Text="Operations"/></StackPanel>
+                            </DockPanel>
+                        </Button>
 
                         <TextBlock x:Name="HdrDiag" Text="MERIDIAN" Style="{StaticResource Text.Section}" FontSize="9.5" Margin="10,14,0,5"/>
-                        <Button x:Name="NavDoctor" Style="{StaticResource NavButton}" Click="NavDoctor_Click" ToolTip="Environment Doctor (5)">
+                        <Button x:Name="NavDoctor" Style="{StaticResource NavButton}" Click="NavDoctor_Click" ToolTip="Environment Doctor (6)">
                             <DockPanel LastChildFill="True">
                                 <Ellipse x:Name="DotNavDoctor" DockPanel.Dock="Right" Width="7" Height="7" Fill="{StaticResource Semantic.Success}" VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Doctor}"/><TextBlock x:Name="LblDoc" Text="Doctor"/></StackPanel>
                             </DockPanel>
                         </Button>
-                        <Button x:Name="NavAudit" Style="{StaticResource NavButton}" Click="NavAudit_Click" ToolTip="Audit History (6)">
+                        <Button x:Name="NavAudit" Style="{StaticResource NavButton}" Click="NavAudit_Click" ToolTip="Audit History (7)">
                             <DockPanel LastChildFill="True">
                                 <TextBlock x:Name="TxtCntAudit" DockPanel.Dock="Right" Text="0" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Audit}"/><TextBlock x:Name="LblAudit" Text="Audit Log"/></StackPanel>
@@ -165,30 +172,71 @@
 
                     <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
                         <Border Height="1" Background="{StaticResource Border.Subtle}" Margin="4,0,4,8"/>
-                        <Button x:Name="NavSettings" Style="{StaticResource NavButton}" Click="NavSettings_Click" ToolTip="Security &amp; Preferences (7)">
+                        <Button x:Name="NavSettings" Style="{StaticResource NavButton}" Click="NavSettings_Click" ToolTip="Security &amp; Preferences (8)">
                             <StackPanel Orientation="Horizontal"><Path Style="{StaticResource NavIcon}" Data="{StaticResource Icon.Settings}"/><TextBlock x:Name="LblSettings" Text="Settings"/></StackPanel>
                         </Button>
                     </StackPanel>
                 </DockPanel>
             </Border>
 
-            <!-- Active Workspace View Host + Toasts -->
+            <!-- Active Workspace Host with Static GPU-Cached Machined Micro-Texture & Contextual Warm Tint -->
             <Grid Grid.Column="1" Background="{StaticResource Surface.Canvas}">
+                <Border Background="{StaticResource Surface.CanvasTexture}" IsHitTestVisible="False"/>
+                <Border x:Name="AmbientWashLayer" Background="{StaticResource Surface.ForgeAmbientWash}" IsHitTestVisible="False"/>
                 <ContentControl x:Name="ViewHost"/>
                 <ctrl:ToastHost x:Name="Toasts" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,16"/>
             </Grid>
         </Grid>
 
+        <!-- ==================== COLLAPSIBLE BOTTOM OPERATIONS DRAWER (Ctrl+J) ==================== -->
+        <Border x:Name="OpsDrawer" Grid.Row="3" Visibility="Collapsed" Height="188"
+                Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Strong}" BorderThickness="0,1,0,0" Padding="14,8">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnDrawerCancel" Content="Stop Job" Style="{StaticResource BtnDanger}" Padding="8,2" FontSize="10.5" Visibility="Collapsed" Click="BtnDrawerCancel_Click" Margin="0,0,6,0"/>
+                        <Button Content="Operations Center →" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5" Click="NavOperations_Click" Margin="0,0,6,0"/>
+                        <Button Content="✕" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10.5" Click="BtnCloseDrawer_Click" ToolTip="Collapse drawer (Ctrl+J)"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="DrawerStateBadge" Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0">
+                            <TextBlock x:Name="TxtDrawerState" Text="IDLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                        </Border>
+                        <TextBlock x:Name="TxtDrawerTitle" Text="Operations Console" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtDrawerMeta" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+                <Border Background="#0B0A0D" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="4" Padding="10,7">
+                    <ScrollViewer x:Name="DrawerScroll" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="TxtDrawerOutput" Style="{StaticResource Text.Mono}" FontSize="11"
+                                   Foreground="{StaticResource Text.Primary}" TextWrapping="Wrap"
+                                   Text="No active operation yet. Trigger any tracked command via Ctrl+K or Vector to stream redacted output here."/>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
+        </Border>
+
         <!-- ==================== BOTTOM WORKSTATION TELEMETRY BAR ==================== -->
-        <Border Grid.Row="3" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,1,0,0" Padding="14,0">
+        <Border Grid.Row="4" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,1,0,0" Padding="12,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="TxtStatusLeft" Grid.Column="0" Text="VICTUS  ·  Scanning workstation telemetry…"
                            FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
-                <TextBlock x:Name="TxtStatusRight" Grid.Column="1" Text="asInvoker  ·  Ctrl+K Palette  ·  1–7 Views"
+
+                <Button x:Name="BtnOpsDrawerToggle" Grid.Column="1" Style="{StaticResource BtnGhost}" BorderThickness="1"
+                        Padding="8,1" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"
+                        Click="BtnOpsDrawerToggle_Click" ToolTip="Toggle live Operations Drawer (Ctrl+J)">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="DotOpsStatus" Width="6" Height="6" Fill="{StaticResource Text.Muted}" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtOpsStatus" Text="Ops: 0 running" FontFamily="{StaticResource Font.Mono}" FontSize="10" Foreground="{StaticResource Text.Secondary}"/>
+                    </StackPanel>
+                </Button>
+
+                <TextBlock x:Name="TxtStatusRight" Grid.Column="2" Text="asInvoker  ·  Ctrl+K Palette  ·  Ctrl+J Ops  ·  1–8 Views"
                            FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
             </Grid>
         </Border>

@@ -283,4 +283,20 @@ public sealed class DevCtlDb
         cmd.Parameters.AddWithValue("$ts", now);
         cmd.ExecuteNonQuery();
     }
+
+    public Dictionary<string, CommandUsageStat> GetCommandUsageStats()
+    {
+        var map = new Dictionary<string, CommandUsageStat>(StringComparer.OrdinalIgnoreCase);
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "SELECT command_id, use_count, last_used_utc FROM command_usage";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var id = r.GetString(0);
+            DateTime.TryParse(r.GetString(2), out var dt);
+            map[id] = new CommandUsageStat(id, r.GetInt32(1), dt.ToUniversalTime());
+        }
+        return map;
+    }
 }

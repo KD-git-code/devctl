@@ -1,8 +1,10 @@
 using System.IO;
 using System.Windows;
+using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Persistence;
 using DevCtl.UI.Motion;
@@ -29,6 +31,8 @@ public partial class App : Application
         sc.AddSingleton<DevCtlStateStore>();
         sc.AddSingleton<DevCtlDb>();
         sc.AddSingleton<GswService>();
+        sc.AddSingleton<ICommandRegistry, CommandRegistry>();
+        sc.AddSingleton<OperationExecutor>();
         sc.AddSingleton<WorkstationState>();
         sc.AddSingleton<MainWindow>();
         Services = sc.BuildServiceProvider();
@@ -44,6 +48,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { Services?.GetService<OperationExecutor>()?.CancelAllRunning(); } catch { }
         Services?.Dispose();
         base.OnExit(e);
     }

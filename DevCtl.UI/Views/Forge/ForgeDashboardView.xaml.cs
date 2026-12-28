@@ -108,6 +108,8 @@ public partial class ForgeDashboardView : UserControl
     private void BtnAuditLog_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Audit");
     private void BtnAllChats_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Conversations");
 
+    private async void BtnMorningSync_Click(object sender, RoutedEventArgs e)
+        => await _state.ExecuteCommandAsync("git.fetch-all");
     private void BtnPw7_Click(object sender, RoutedEventArgs e) => LaunchToast(AppLauncher.OpenInTerminal(_state.Config.DevRoot, false));
     private void BtnBash_Click(object sender, RoutedEventArgs e) => LaunchToast(AppLauncher.OpenInTerminal(_state.Config.DevRoot, true));
     private void BtnVaults_Click(object sender, RoutedEventArgs e) => LaunchToast(AppLauncher.OpenInExplorer(_state.Config.VaultsRoot));

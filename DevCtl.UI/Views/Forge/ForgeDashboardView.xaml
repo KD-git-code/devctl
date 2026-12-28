@@ -7,6 +7,7 @@
             <!-- Header Strip -->
             <DockPanel Margin="0,0,0,16">
                 <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Content="Morning Sync" Style="{StaticResource BtnSecondary}" Padding="11,6" Click="BtnMorningSync_Click" Margin="0,0,6,0" ToolTip="Fetch all active Git repos via Operations Center"/>
                     <Button Content="PW7 Shell" Style="{StaticResource BtnSubtle}" Padding="11,6" Click="BtnPw7_Click" Margin="0,0,6,0"/>
                     <Button Content="Git Bash" Style="{StaticResource BtnSubtle}" Padding="11,6" Click="BtnBash_Click" Margin="0,0,6,0"/>
                     <Button Content="Vaults" Style="{StaticResource BtnSubtle}" Padding="11,6" Click="BtnVaults_Click" Margin="0,0,6,0"/>

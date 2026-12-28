@@ -5,7 +5,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
-using DevCtl.Infrastructure;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
@@ -25,6 +24,7 @@ public partial class MainWindow : Window
     private bool _sidebarCollapsed;
     private string? _initialView;
     private string? _initialProject;
+    private string? _drawerOpId;
 
     public MainWindow(WorkstationState state)
     {
@@ -35,9 +35,17 @@ public partial class MainWindow : Window
         ApplySidebarState();
 
         _state.StateChanged += () => Dispatcher.Invoke(UpdateChromeTelemetry);
-        _state.ToastRequested += (msg, kind, ms, lbl, act) => Toasts.Show(msg, kind, ms, lbl, act);
+        _state.ToastRequested += (msg, kind, ms, lbl, act) => Dispatcher.Invoke(() => Toasts.Show(msg, kind, ms, lbl, act));
         _state.OpenProjectWorkspaceRequested += proj => Dispatcher.Invoke(() => OpenVectorWorkspace(proj));
         _state.NavigateRequested += route => Dispatcher.Invoke(() => Navigate(route));
+        _state.OpenNewProjectWizardRequested += () => Dispatcher.Invoke(OpenNewProjectWizard);
+        _state.OperationDrawerRevealRequested += _ => Dispatcher.Invoke(() =>
+        {
+            if (_activeRoute != "Operations")
+                OpsDrawer.Visibility = Visibility.Visible;
+        });
+        _state.Operations.OperationsChanged += () => Dispatcher.Invoke(UpdateOperationsChrome);
+        _state.Operations.OperationOutputLine += (opId, line) => Dispatcher.InvokeAsync(() => AppendDrawerLine(opId, line));
         _state.PermissionPrompter = ShowPermissionDialog;
 
         Loaded += async (_, _) =>
@@ -70,6 +78,7 @@ public partial class MainWindow : Window
                     "repositories" or "repos" or "projects" => "Repositories",
                     "conversations" or "convs" or "chats" => "Conversations",
                     "mlruns" or "ml" or "runs" => "MlRuns",
+                    "operations" or "ops" or "jobs" => "Operations",
                     "doctor" or "meridian" or "health" => "Doctor",
                     "audit" or "log" => "Audit",
                     "settings" or "prefs" => "Settings",
@@ -85,9 +94,12 @@ public partial class MainWindow : Window
 
     private PermissionPromptOutcome ShowPermissionDialog(PermissionPromptRequest req)
     {
-        var dlg = new PermissionPromptWindow(req) { Owner = this };
-        dlg.ShowDialog();
-        return dlg.Outcome;
+        return Dispatcher.Invoke(() =>
+        {
+            var dlg = new PermissionPromptWindow(req) { Owner = this };
+            dlg.ShowDialog();
+            return dlg.Outcome;
+        });
     }
 
     // ==================== NAVIGATION & CONTEXTUAL ACCENT ====================
@@ -95,11 +107,14 @@ public partial class MainWindow : Window
     private async void Navigate(string route)
     {
         _activeRoute = route;
+        _state.SetActiveContext(route, null);
+
         UserControl view = route switch
         {
             "Repositories" => new RepositoriesView(_state),
             "Conversations" => new ConversationsView(_state),
             "MlRuns" => new MlRunsView(_state),
+            "Operations" => new OperationsCenterView(_state),
             "Doctor" => new MeridianDoctorView(_state),
             "Audit" => new AuditLogView(_state),
             "Settings" => new SettingsView(_state),
@@ -110,6 +125,9 @@ public partial class MainWindow : Window
         ApplyWorkspaceAccent(identity, route.ToUpperInvariant());
         UpdateNavHighlight(route);
 
+        if (route == "Operations")
+            OpsDrawer.Visibility = Visibility.Collapsed;
+
         ViewHost.Content = view;
         await MotionService.FadeAndSlideYAsync(view, 0.0, 1.0, 10.0, 0.0, 220);
     }
@@ -117,6 +135,7 @@ public partial class MainWindow : Window
     private async void OpenVectorWorkspace(ProjectInfo project)
     {
         _activeRoute = "Vector";
+        _state.SetActiveContext("Vector", project);
         ApplyWorkspaceAccent(WorkspaceIdentity.Vector, $"VECTOR // {project.Name.ToUpperInvariant()}");
         UpdateNavHighlight("Repositories");
 
@@ -127,14 +146,15 @@ public partial class MainWindow : Window
 
     private void ApplyWorkspaceAccent(WorkspaceIdentity identity, string label)
     {
-        var (accentKey, softKey, borderKey) = identity switch
+        var (stripeKey, accentKey, softKey, borderKey, washKey) = identity switch
         {
-            WorkspaceIdentity.Vector => ("Accent.Vector", "Accent.VectorSoft", "Accent.VectorBorder"),
-            WorkspaceIdentity.Meridian => ("Accent.Meridian", "Accent.MeridianSoft", "Accent.MeridianBorder"),
-            _ => ("Accent.Forge", "Accent.ForgeSoft", "Accent.ForgeBorder")
+            WorkspaceIdentity.Vector => ("Accent.VectorStripe", "Accent.Vector", "Accent.VectorSoft", "Accent.VectorBorder", "Surface.VectorAmbientWash"),
+            WorkspaceIdentity.Meridian => ("Accent.MeridianStripe", "Accent.Meridian", "Accent.MeridianSoft", "Accent.MeridianBorder", "Surface.MeridianAmbientWash"),
+            _ => ("Accent.ForgeStripe", "Accent.Forge", "Accent.ForgeSoft", "Accent.ForgeBorder", "Surface.ForgeAmbientWash")
         };
 
-        AccentStripe.Background = Res(accentKey);
+        AccentStripe.Background = Res(stripeKey);
+        AmbientWashLayer.Background = Res(washKey);
         WorkspacePill.Background = Res(softKey);
         WorkspacePill.BorderBrush = Res(borderKey);
         TxtWorkspaceMode.Foreground = Res(accentKey);
@@ -147,7 +167,8 @@ public partial class MainWindow : Window
         {
             ("Dashboard", NavDashboard), ("Repositories", NavRepositories),
             ("Conversations", NavConversations), ("MlRuns", NavMlRuns),
-            ("Doctor", NavDoctor), ("Audit", NavAudit), ("Settings", NavSettings)
+            ("Operations", NavOperations), ("Doctor", NavDoctor),
+            ("Audit", NavAudit), ("Settings", NavSettings)
         };
         foreach (var (k, b) in map)
             b.Style = Application.Current.Resources[k == activeKey ? "NavButtonActive" : "NavButton"] as Style;
@@ -178,56 +199,59 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateOperationsChrome()
+    {
+        var ops = _state.Operations.GetOperations();
+        var running = ops.Count(o => o.IsActive);
+        TxtCntOps.Text = running > 0 ? $"{running}●" : ops.Count.ToString();
+        TxtCntOps.Foreground = running > 0 ? Res("Accent.Vector") : Res("Text.Muted");
+
+        TxtOpsStatus.Text = running > 0
+            ? $"Ops: {running} running · {ops.Count} total"
+            : $"Ops: {ops.Count} recent";
+        DotOpsStatus.Fill = running > 0
+            ? Res("Accent.Vector")
+            : ops.FirstOrDefault()?.State == OperationState.Failed
+                ? Res("Semantic.Danger")
+                : ops.Count > 0 ? Res("Semantic.Success") : Res("Text.Muted");
+
+        var latest = ops.FirstOrDefault();
+        if (latest is null) return;
+
+        _drawerOpId = latest.Id;
+        TxtDrawerTitle.Text = $"{latest.DisplayName} ({latest.Target})";
+        TxtDrawerMeta.Text = latest.IsActive ? latest.StatusMessage : $"{latest.DurationSec:F2}s · exit {latest.ExitCode}";
+        TxtDrawerState.Text = latest.State.ToString().ToUpperInvariant();
+        (DrawerStateBadge.Background, TxtDrawerState.Foreground) = latest.State switch
+        {
+            OperationState.Running or OperationState.Queued => (Res("Accent.VectorSoft"), Res("Accent.Vector")),
+            OperationState.Succeeded => (Res("Semantic.SuccessSoft"), Res("Semantic.Success")),
+            OperationState.Cancelled or OperationState.Blocked => (Res("Semantic.WarningSoft"), Res("Semantic.Warning")),
+            _ => (Res("Semantic.DangerSoft"), Res("Semantic.Danger"))
+        };
+        BtnDrawerCancel.Visibility = latest.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        TxtDrawerOutput.Text = latest.OutputLines.Count > 0
+            ? string.Join("\n", latest.OutputLines.TakeLast(120))
+            : latest.Summary;
+        DrawerScroll.ScrollToEnd();
+    }
+
+    private void AppendDrawerLine(string opId, string line)
+    {
+        if (opId != _drawerOpId || OpsDrawer.Visibility != Visibility.Visible) return;
+        TxtDrawerOutput.Text = string.IsNullOrEmpty(TxtDrawerOutput.Text)
+            ? line
+            : TxtDrawerOutput.Text + "\n" + line;
+        DrawerScroll.ScrollToEnd();
+    }
+
     // ==================== COMMAND PALETTE & SHORTCUTS ====================
 
     private void BtnPalette_Click(object sender, RoutedEventArgs e) => OpenCommandPalette();
 
     private void OpenCommandPalette()
     {
-        var items = new List<PaletteItem>
-        {
-            new() { Category = "Action", Title = "New Project Wizard", Subtitle = "Scaffold canonical repo under C:\\Users\\Hp\\dev", Keywords = "new create scaffold", Execute = OpenNewProjectWizard },
-            new() { Category = "Action", Title = "Refresh Workspace & Diagnostics", Subtitle = "Rescan repos, Antigravity chats & telemetry", Keywords = "reload sync", Execute = () => _ = _state.RefreshAllAsync() },
-            new() { Category = "Forge", Title = "Go to Dashboard", Subtitle = "Global Engineering Control Deck", Keywords = "home overview 1", Execute = () => Navigate("Dashboard") },
-            new() { Category = "Forge", Title = "Go to Repositories", Subtitle = "Filterable repository directory", Keywords = "projects repos 2", Execute = () => Navigate("Repositories") },
-            new() { Category = "Systems", Title = "Go to AG Chats", Subtitle = "Search Antigravity conversations", Keywords = "conversations 3", Execute = () => Navigate("Conversations") },
-            new() { Category = "Systems", Title = "Go to ML Runs", Subtitle = "MLBridge Kaggle & experiment ledger", Keywords = "mlbridge kaggle 4", Execute = () => Navigate("MlRuns") },
-            new() { Category = "Meridian", Title = "Go to Meridian Doctor", Subtitle = "System diagnostics & PATH/Python checks", Keywords = "health doctor 5", Execute = () => Navigate("Doctor") },
-            new() { Category = "Security", Title = "Go to Audit Log", Subtitle = "Redacted SQLite operational history", Keywords = "audit security 6", Execute = () => Navigate("Audit") },
-            new() { Category = "Prefs", Title = "Go to Security & Settings", Subtitle = "Trust boundaries, archived repos & paths", Keywords = "settings trust 7", Execute = () => Navigate("Settings") },
-        };
-
-        foreach (var p in _state.Projects)
-        {
-            var proj = p;
-            items.Add(new PaletteItem
-            {
-                Category = proj.IsArchived ? "Archived" : "Vector",
-                Title = $"Open Vector: {proj.Name}",
-                Subtitle = $"{proj.StackLabel} · {(proj.Git.IsGitRepo ? proj.Git.Branch : "no git")} · {proj.TrustState}",
-                Keywords = $"{proj.Category} {proj.FullPath} {proj.Note}",
-                Execute = () => OpenVectorWorkspace(proj)
-            });
-        }
-
-        foreach (var c in _state.Conversations.Take(20))
-        {
-            var conv = c;
-            items.Add(new PaletteItem
-            {
-                Category = "AG Chat",
-                Title = conv.Title,
-                Subtitle = $"{(string.IsNullOrEmpty(conv.NormalizedWorkspacePath) ? "global" : Path.GetFileName(conv.NormalizedWorkspacePath))} · {conv.StepCount} steps",
-                Keywords = conv.ConversationId,
-                Execute = () =>
-                {
-                    var res = AppLauncher.OpenConversation(conv.NormalizedWorkspacePath, conv.ConversationId);
-                    _state.NotifyToast(res.Message, res.Ok ? ToastKind.Success : ToastKind.Warning);
-                }
-            });
-        }
-
-        var win = new CommandPaletteWindow(items) { Owner = this };
+        var win = new CommandPaletteWindow(_state) { Owner = this };
         win.ShowDialog();
     }
 
@@ -237,6 +261,12 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             OpenCommandPalette();
+            return;
+        }
+        if (e.Key == Key.J && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            ToggleOpsDrawer();
             return;
         }
         if (e.Key == Key.Left && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt && _activeRoute == "Vector")
@@ -253,9 +283,10 @@ public partial class MainWindow : Window
             case Key.D2: Navigate("Repositories"); e.Handled = true; break;
             case Key.D3: Navigate("Conversations"); e.Handled = true; break;
             case Key.D4: Navigate("MlRuns"); e.Handled = true; break;
-            case Key.D5: Navigate("Doctor"); e.Handled = true; break;
-            case Key.D6: Navigate("Audit"); e.Handled = true; break;
-            case Key.D7: Navigate("Settings"); e.Handled = true; break;
+            case Key.D5: Navigate("Operations"); e.Handled = true; break;
+            case Key.D6: Navigate("Doctor"); e.Handled = true; break;
+            case Key.D7: Navigate("Audit"); e.Handled = true; break;
+            case Key.D8: Navigate("Settings"); e.Handled = true; break;
             case Key.N: OpenNewProjectWizard(); e.Handled = true; break;
             case Key.R: _ = _state.RefreshAllAsync(); e.Handled = true; break;
             case Key.F or Key.OemQuestion:
@@ -274,11 +305,26 @@ public partial class MainWindow : Window
     private void NavRepositories_Click(object sender, RoutedEventArgs e) => Navigate("Repositories");
     private void NavConversations_Click(object sender, RoutedEventArgs e) => Navigate("Conversations");
     private void NavMlRuns_Click(object sender, RoutedEventArgs e) => Navigate("MlRuns");
+    private void NavOperations_Click(object sender, RoutedEventArgs e) => Navigate("Operations");
     private void NavDoctor_Click(object sender, RoutedEventArgs e) => Navigate("Doctor");
     private void NavAudit_Click(object sender, RoutedEventArgs e) => Navigate("Audit");
     private void NavSettings_Click(object sender, RoutedEventArgs e) => Navigate("Settings");
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e) => await _state.RefreshAllAsync();
     private void BtnNewProject_Click(object sender, RoutedEventArgs e) => OpenNewProjectWizard();
+    private void BtnOpsDrawerToggle_Click(object sender, RoutedEventArgs e) => ToggleOpsDrawer();
+    private void BtnCloseDrawer_Click(object sender, RoutedEventArgs e) => OpsDrawer.Visibility = Visibility.Collapsed;
+
+    private void BtnDrawerCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_drawerOpId is not null)
+            _state.Operations.Cancel(_drawerOpId);
+    }
+
+    private void ToggleOpsDrawer()
+    {
+        OpsDrawer.Visibility = OpsDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (OpsDrawer.Visibility == Visibility.Visible) UpdateOperationsChrome();
+    }
 
     private async void OpenNewProjectWizard()
     {
@@ -302,12 +348,12 @@ public partial class MainWindow : Window
 
     private void ApplySidebarState()
     {
-        SidebarCol.Width = new GridLength(_sidebarCollapsed ? 58 : 210);
+        SidebarCol.Width = new GridLength(_sidebarCollapsed ? 58 : 212);
         var vis = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         foreach (FrameworkElement el in new FrameworkElement[]
         {
-            LblNew, HdrForge, HdrSystems, HdrDiag, LblDash, LblRepos, LblConvs, LblMl, LblDoc, LblAudit, LblSettings,
-            TxtCntRepos, TxtCntConvs, TxtCntMl, TxtCntAudit
+            LblNew, HdrForge, HdrSystems, HdrDiag, LblDash, LblRepos, LblConvs, LblMl, LblOps, LblDoc, LblAudit, LblSettings,
+            TxtCntRepos, TxtCntConvs, TxtCntMl, TxtCntOps, TxtCntAudit
         }) el.Visibility = vis;
     }
 

@@ -1,8 +1,12 @@
 using System.Diagnostics;
 using DevCtl.Cli;
+using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Commands;
+using DevCtl.Infrastructure.Execution;
+using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Persistence;
 
 ConsoleUi.Init();
@@ -21,6 +25,8 @@ return cmd switch
     "convs" or "conversations" or "ag" => await RunConvsAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "runs" or "ml" => await RunMlRunsAsync(config, args.Skip(1).ToArray()),
     "audit" => RunAudit(db, args.Skip(1).ToArray()),
+    "commands" or "cmd" => RunCommandsCatalog(config, db, args.Skip(1).ToArray()),
+    "sync" => await RunMorningSyncAsync(config, stateStore, db),
     "open" => await RunOpenAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "run" or "exec" => await RunActionAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "trust" => await RunTrustAsync(config, stateStore, db, args.Skip(1).ToArray(), ProjectTrustState.Trusted),
@@ -42,13 +48,15 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.4.0");
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.5.0");
 
     var rows = new List<string[]>
     {
-        new[] { ConsoleUi.Accent("devctl [ui]"), "Launch the native .NET 8 WPF Workstation UI" },
+        new[] { ConsoleUi.Accent("devctl [ui] [--view V] [--project P]"), "Launch native WPF Workstation UI (optionally deep-linked)" },
         new[] { ConsoleUi.Accent("devctl list [--stack S] [--dirty] [--pinned] [--all]"), "List repositories with branch, trust & governance" },
         new[] { ConsoleUi.Accent("devctl doctor"), "Run Meridian telemetry, PATH, Python, Vault & Git checks" },
+        new[] { ConsoleUi.Accent("devctl commands [search]"), "List or search Universal Command Registry descriptors" },
+        new[] { ConsoleUi.Accent("devctl sync"), "Morning Sync: fetch all active Git repos via Operations Engine" },
         new[] { ConsoleUi.Accent("devctl convs [project] [--limit N]"), "Browse Antigravity conversations (all or per project)" },
         new[] { ConsoleUi.Accent("devctl runs [project] [--limit N]"), "Inspect recent mlbridge Kaggle & local experiment runs" },
         new[] { ConsoleUi.Accent("devctl audit [--limit N] [--search Q]"), "Inspect redacted SQLite operational audit history" },
@@ -352,6 +360,86 @@ static Task<int> RunMlRunsAsync(DevCtlConfig cfg, string[] rest)
     ConsoleUi.PrintTable(new[] { "ID", "PROJECT", "ACTION", "STATUS", "SHA", "KAGGLE REF", "TIME" }, rows);
     Console.WriteLine();
     return Task.FromResult(0);
+}
+
+static int RunCommandsCatalog(DevCtlConfig cfg, DevCtlDb db, string[] rest)
+{
+    var q = string.Join(" ", rest).Trim();
+    var registry = new CommandRegistry();
+    BuiltInCommands.RegisterAll(registry, cfg, new GswService(db), db, new CommandHostHooks(
+        GetProjects: () => Array.Empty<ProjectInfo>(),
+        RefreshWorkspaceAsync: () => Task.CompletedTask,
+        Navigate: _ => { },
+        OpenProject: _ => { },
+        OpenNewProjectWizard: () => { },
+        SetTrust: (_, _) => { },
+        TogglePin: _ => { },
+        ToggleArchive: _ => { },
+        CancelAllOperations: () => 0,
+        ClearCompletedOperations: () => 0));
+
+    var usage = db.GetCommandUsageStats();
+    var matches = registry.Search(q, activeProject: new ProjectInfo("ctx", cfg.DevRoot, "systems", ProjectStack.DotNet, new GitRepoStatus(true), new ProjectGovernance(true, true, true, false, false, true), Array.Empty<AntigravityConversation>(), null), "Dashboard", usage, maxResults: 50);
+
+    ConsoleUi.Banner("Universal Command Registry", $"{matches.Count} command(s)" + (string.IsNullOrEmpty(q) ? "" : $" matching '{q}'"));
+    var rows = matches.Select(m =>
+    {
+        var d = m.Descriptor;
+        var risk = d.Risk switch
+        {
+            CommandRiskLevel.Destructive => ConsoleUi.Red("DESTRUCTIVE"),
+            CommandRiskLevel.Mutating => ConsoleUi.Yellow("WRITE"),
+            _ => ConsoleUi.Muted("READ")
+        };
+        var scope = d.RequiresProjectContext ? ConsoleUi.Cyan("Vector") : ConsoleUi.Muted("Global");
+        return new[]
+        {
+            ConsoleUi.Accent(d.Id),
+            scope,
+            risk,
+            ConsoleUi.White(d.DisplayName),
+            ConsoleUi.Muted(ConsoleUi.Truncate(d.Description, 46))
+        };
+    }).ToList();
+
+    ConsoleUi.PrintTable(new[] { "COMMAND ID", "SCOPE", "RISK", "NAME", "DESCRIPTION" }, rows);
+    Console.WriteLine();
+    return 0;
+}
+
+static async Task<int> RunMorningSyncAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db)
+{
+    var scanner = new WorkspaceScanner(cfg, store, db);
+    var (projects, _) = await scanner.ScanAsync();
+    var registry = new CommandRegistry();
+    var executor = new OperationExecutor(registry, db)
+    {
+        // CLI explicit `devctl sync` invocation serves as user consent for read-only remote fetch
+        PermissionPrompter = _ => PermissionPromptOutcome.AllowOnce
+    };
+    BuiltInCommands.RegisterAll(registry, cfg, new GswService(db), db, new CommandHostHooks(
+        GetProjects: () => projects,
+        RefreshWorkspaceAsync: () => Task.CompletedTask,
+        Navigate: _ => { },
+        OpenProject: _ => { },
+        OpenNewProjectWizard: () => { },
+        SetTrust: (_, _) => { },
+        TogglePin: _ => { },
+        ToggleArchive: _ => { },
+        CancelAllOperations: () => executor.CancelAllRunning(),
+        ClearCompletedOperations: () => executor.ClearCompleted()));
+
+    ConsoleUi.Banner("Morning Sync (git.fetch-all)", $"{projects.Count(p => !p.IsArchived && p.Git.IsGitRepo)} active Git repos");
+    var (_, res) = await executor.ExecuteAsync("git.fetch-all", new CommandExecutionContext
+    {
+        EmitLine = line => Console.WriteLine("  " + line)
+    }, promptOnMutating: false);
+
+    Console.WriteLine();
+    Console.WriteLine(res.Ok
+        ? $"  {ConsoleUi.Green("✓ " + res.Summary)} {ConsoleUi.Muted($"({res.DurationSec:F2}s · logged to devctl.db)")}\n"
+        : $"  {ConsoleUi.Red("✕ " + res.Summary)} {ConsoleUi.Muted($"({res.DurationSec:F2}s · logged to devctl.db)")}\n");
+    return res.Ok ? 0 : 1;
 }
 
 static int RunAudit(DevCtlDb db, string[] rest)

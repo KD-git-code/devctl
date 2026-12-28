@@ -178,52 +178,33 @@ public partial class ProjectWorkspaceView : UserControl
     {
         if (sender is not Button { Tag: string profile } || !_project.Git.IsGitRepo) return;
 
-        var outcome = _state.AskPermission(new PermissionPromptRequest(
-            Title: $"Switch Git Account -> {profile}",
-            ActionSummary: $"Updates local Git author (--local user.name/email), switches active `gh` account, and aligns local Git Credential Manager username for '{_project.Name}'.",
-            Executable: "pwsh",
-            Arguments: new[] { "-NoProfile", "-File", "gsw.ps1", profile },
-            WorkingDirectory: _project.FullPath,
-            RiskLevel: CommandRiskLevel.Mutating,
-            RequiresTrustApproval: false,
-            ProjectName: _project.Name,
-            GitIdentitySummary: $"Current: {_project.Git.UserName} <{_project.Git.UserEmail}>"
-        ));
-        if (outcome == PermissionPromptOutcome.Cancelled) return;
-
-        var (ok, msg) = await _state.Gsw.SwitchProfileAsync(_project.FullPath, profile, alignGcmUsername: true);
-        _state.NotifyToast(msg, ok ? ToastKind.Success : ToastKind.Danger, 3200);
-        await _state.RefreshSingleProjectGitAsync(_project);
-        await LoadGswAsync();
+        var (_, result) = await _state.ExecuteCommandAsync(
+            "git.gsw-switch",
+            parameters: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["profile"] = profile },
+            targetProject: _project);
+        if (!result.Cancelled)
+            await LoadGswAsync();
     }
 
     private async void BtnRunAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string action }) return;
+        var cmdId = action.ToLowerInvariant() switch
+        {
+            "test" => "project.test",
+            "lint" => "project.lint",
+            "prek" => "project.prek",
+            "fetch" => "git.fetch",
+            "status" => "git.status",
+            _ => ""
+        };
+        if (string.IsNullOrEmpty(cmdId)) return;
+
         var spec = ProjectCommandRunner.ResolveSpec(_project, action);
         if (!spec.IsSupported)
         {
             _state.NotifyToast(spec.ErrorMessage ?? "Action not supported.", ToastKind.Warning, 3000);
             return;
-        }
-
-        var decision = TrustPolicy.Evaluate(spec.RiskLevel, spec.ExecutesProjectCode, _project.TrustState);
-        if (decision != GuardrailDecision.Allow)
-        {
-            var outcome = _state.AskPermission(new PermissionPromptRequest(
-                Title: $"Execute `{action}` on {_project.Name}",
-                ActionSummary: $"Run {spec.DisplayLabel} inside {_project.Name} with live secret redaction and SQLite audit logging.",
-                Executable: spec.Executable,
-                Arguments: spec.Arguments,
-                WorkingDirectory: _project.FullPath,
-                RiskLevel: spec.RiskLevel,
-                RequiresTrustApproval: decision == GuardrailDecision.RequireTrustAndConfirm,
-                ProjectName: _project.Name,
-                GitIdentitySummary: _project.Git.IsGitRepo ? $"{_project.Git.UserName} <{_project.Git.UserEmail}> ({_project.Git.Branch})" : null
-            ));
-            if (outcome == PermissionPromptOutcome.Cancelled) return;
-            if (outcome == PermissionPromptOutcome.TrustAndAllow)
-                _state.SetTrust(_project, ProjectTrustState.Trusted);
         }
 
         _activeRunCts?.Cancel();
@@ -235,26 +216,24 @@ public partial class ProjectWorkspaceView : UserControl
         TxtRunStatus.Foreground = UiRes.Brush("Accent.Vector");
         TxtRunOutput.Text = "";
 
-        var result = await ProjectCommandRunner.RunActionAsync(
-            _project,
-            action,
-            auditDb: _state.Db,
-            onOutputLine: line => Dispatcher.InvokeAsync(() =>
+        var (_, result) = await _state.ExecuteCommandAsync(
+            cmdId,
+            targetProject: _project,
+            onLine: line => Dispatcher.InvokeAsync(() =>
             {
                 buffer.AppendLine(line);
                 TxtRunOutput.Text = buffer.ToString();
                 RunOutputScroll.ScrollToEnd();
             }),
+            revealDrawerOnTracked: false,
+            silentToast: true,
             ct: _activeRunCts.Token);
 
         BtnCancelRun.Visibility = Visibility.Collapsed;
-        TxtRunStatus.Text = $"{(result.Cancelled ? "■ CANCELLED" : result.Ok ? "✓ PASSED" : "✕ FAILED")}  ·  {result.CommandLine}  ({result.DurationSec:F2}s · exit {result.ExitCode})";
+        TxtRunStatus.Text = $"{(result.Cancelled ? "■ CANCELLED" : result.Ok ? "✓ PASSED" : "✕ FAILED")}  ·  {spec.DisplayLabel}  ({result.DurationSec:F2}s · exit {result.ExitCode})";
         TxtRunStatus.Foreground = result.Cancelled ? UiRes.Brush("Semantic.Warning") : result.Ok ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Semantic.Danger");
         if (string.IsNullOrWhiteSpace(TxtRunOutput.Text))
-            TxtRunOutput.Text = result.Output;
-
-        _state.ReloadAuditOnly();
-        if (action == "fetch") await _state.RefreshSingleProjectGitAsync(_project);
+            TxtRunOutput.Text = string.IsNullOrWhiteSpace(result.Output) ? result.Summary : result.Output;
     }
 
     private void BtnCancelRun_Click(object sender, RoutedEventArgs e)
