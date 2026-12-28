@@ -215,4 +215,53 @@ public sealed class CommandAndOpsTests
                 Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task OperationExecutor_PersistsAndHydratesFullRedactedLogsAcrossRestarts()
+    {
+        var dbFile = Path.Combine(Path.GetTempPath(), "devctl_persist_ops_" + Guid.NewGuid().ToString("N"), "devctl.db");
+        try
+        {
+            var db1 = new DevCtlDb(dbFile);
+            var reg1 = new CommandRegistry();
+            reg1.Register(new DevCommandDescriptor(
+                "demo.lint", "Run Demo Lint", "Test persistence", "Project", Array.Empty<string>(),
+                CommandRiskLevel.ReadOnly, false, false, true, null, Array.Empty<CommandParamSpec>(),
+                Handler: (ctx, _) =>
+                {
+                    ctx.EmitLine?.Invoke("line 1: checked src/model.py");
+                    ctx.EmitLine?.Invoke("line 2: leak KAGGLE_KEY=secretvalue987654321");
+                    return Task.FromResult(new CommandExecutionResult(false, "Lint found 2 issues", ExitCode: 1));
+                }));
+
+            var exec1 = new OperationExecutor(reg1, db1);
+            var (op1, _) = await exec1.ExecuteAsync("demo.lint", new CommandExecutionContext());
+            Assert.NotNull(op1);
+
+            // Simulate app restart: brand new DevCtlDb + OperationExecutor instances
+            var db2 = new DevCtlDb(dbFile);
+            var exec2 = new OperationExecutor(new CommandRegistry(), db2);
+            var hydrated = exec2.GetOperations();
+            Assert.Single(hydrated);
+            Assert.Equal(op1!.Id, hydrated[0].Id);
+            Assert.Equal(OperationState.Failed, hydrated[0].State);
+            Assert.Equal(2, hydrated[0].OutputLines.Count);
+            Assert.Contains("checked src/model.py", hydrated[0].OutputLines[0]);
+            Assert.DoesNotContain("secretvalue987654321", hydrated[0].OutputLines[1]);
+            Assert.Contains("[REDACTED]", hydrated[0].OutputLines[1]);
+
+            // Audit Log output lookup also resolves full redacted log
+            var audit = db2.ReadAuditLog(5);
+            Assert.Single(audit);
+            var linked = db2.FindOperationOutputForAudit(audit[0].CommandId, audit[0].Target, audit[0].TimestampUtc);
+            Assert.NotNull(linked);
+            Assert.Contains("checked src/model.py", linked);
+        }
+        finally
+        {
+            var dir = Path.GetDirectoryName(dbFile);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
 }

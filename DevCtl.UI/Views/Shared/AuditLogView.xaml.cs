@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using DevCtl.UI.Controls;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
 
@@ -40,6 +41,33 @@ public partial class AuditLogView : UserControl
         var list = entries.Select(e => new AuditRowVm(e)).ToList();
         GridAudit.ItemsSource = list;
         TxtSubtitle.Text = $"{list.Count} audited entry(ies) · SecretRedactor active · {_state.Db.DbPath}";
+
+        if (list.Count > 0 && GridAudit.SelectedItem is null)
+            GridAudit.SelectedIndex = 0;
+    }
+
+    private void GridAudit_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (GridAudit.SelectedItem is not AuditRowVm vm) return;
+        var m = vm.Model;
+        TxtDetailTitle.Text = $"{m.CommandId} on {m.Target}  [{m.Outcome}]  ·  {vm.ExactTime}  ·  {vm.Duration}  ·  exit {m.ExitCode}";
+        TxtDetailCmd.Text = $"$ {(string.IsNullOrWhiteSpace(m.ArgsRedacted) ? m.CommandId : m.ArgsRedacted)}";
+
+        var fullOutput = _state.Db.FindOperationOutputForAudit(m.CommandId, m.Target, m.TimestampUtc);
+        TxtDetailOutput.Text = !string.IsNullOrWhiteSpace(fullOutput)
+            ? fullOutput
+            : (string.IsNullOrWhiteSpace(m.SummaryRedacted)
+                ? "(no extended console output captured for this event)"
+                : $"Summary: {m.SummaryRedacted}\n(Recorded prior to persistent operations_history or lightweight non-streaming event.)");
+    }
+
+    private void BtnCopyDetail_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(TxtDetailOutput.Text))
+        {
+            Clipboard.SetText($"{TxtDetailTitle.Text}\n{TxtDetailCmd.Text}\n\n{TxtDetailOutput.Text}");
+            _state.NotifyToast("Copied redacted audit entry & output.", ToastKind.Success, 1800);
+        }
     }
 
     private void Chip_Click(object sender, RoutedEventArgs e)

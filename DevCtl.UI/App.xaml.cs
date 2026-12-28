@@ -16,6 +16,7 @@ namespace DevCtl.UI;
 public partial class App : Application
 {
     public static ServiceProvider Services { get; private set; } = null!;
+    private SingleInstanceGuard? _singleInstance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -23,6 +24,17 @@ public partial class App : Application
             WriteCrashLog(args.ExceptionObject as Exception);
         DispatcherUnhandledException += (_, args) =>
             WriteCrashLog(args.Exception);
+
+        // Single-instance guardrail: focus existing window & forward deep-link args instead of spawning duplicate instances
+        _singleInstance = new SingleInstanceGuard();
+        if (!_singleInstance.TryAcquirePrimary())
+        {
+            SingleInstanceGuard.SignalRunningInstance(e.Args);
+            _singleInstance.Dispose();
+            _singleInstance = null;
+            Shutdown(0);
+            return;
+        }
 
         base.OnStartup(e);
 
@@ -46,11 +58,15 @@ public partial class App : Application
         main.ApplyStartupArgs(e.Args);
         MainWindow = main;
         main.Show();
+
+        _singleInstance.StartListening(forwardedArgs =>
+            Dispatcher.Invoke(() => main.HandleSecondInstanceActivation(forwardedArgs)));
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         try { Services?.GetService<OperationExecutor>()?.CancelAllRunning(); } catch { }
+        try { _singleInstance?.Dispose(); } catch { }
         Services?.Dispose();
         base.OnExit(e);
     }

@@ -66,6 +66,44 @@ public sealed class OperationExecutor
     {
         _registry = registry;
         _db = db;
+        HydrateFromDb();
+    }
+
+    private void HydrateFromDb()
+    {
+        try
+        {
+            var saved = _db.LoadRecentOperations(MaxTrackedOperations);
+            // Load oldest -> newest so _history order matches live appends (GetOperations reverses)
+            lock (_listLock)
+            {
+                foreach (var snap in saved.Reverse())
+                {
+                    var m = new MutableOperation
+                    {
+                        Id = snap.Id,
+                        CommandId = snap.CommandId,
+                        DisplayName = snap.DisplayName,
+                        Category = snap.Category,
+                        Target = snap.Target,
+                        RiskLevel = snap.RiskLevel,
+                        CommandPreview = snap.CommandPreview,
+                        StartedUtc = snap.StartedUtc,
+                        FinishedUtc = snap.FinishedUtc,
+                        State = snap.State,
+                        DurationSec = snap.DurationSec,
+                        ExitCode = snap.ExitCode,
+                        ProgressPercent = snap.ProgressPercent,
+                        StatusMessage = snap.StatusMessage,
+                        Summary = snap.Summary
+                    };
+                    m.OutputLines.AddRange(snap.OutputLines);
+                    _history.Add(m);
+                    _byId[m.Id] = m;
+                }
+            }
+        }
+        catch { }
     }
 
     public IReadOnlyList<OperationSnapshot> GetOperations()
@@ -131,7 +169,11 @@ public sealed class OperationExecutor
                 }
             }
         }
-        if (removed > 0) OperationsChanged?.Invoke();
+        if (removed > 0)
+        {
+            try { _db.ClearCompletedOperationsHistory(); } catch { }
+            OperationsChanged?.Invoke();
+        }
         return removed;
     }
 
@@ -344,8 +386,10 @@ public sealed class OperationExecutor
             durationSec: duration,
             summaryRaw: safeSummary);
 
-        OperationsChanged?.Invoke();
         var snap = op.ToSnapshot();
+        try { _db.SaveOperation(snap); } catch { }
+
+        OperationsChanged?.Invoke();
         return (snap, result with { Summary = safeSummary, Output = safeOutput, DurationSec = duration });
     }
 

@@ -98,16 +98,18 @@ public partial class VectorMlBridgeView : UserControl
     private async void BtnDryRun_Click(object sender, RoutedEventArgs e)
     {
         var msg = (TxtPushMessage.Text ?? "Sync code & notebooks").Trim();
+        var skip = ChkSkipChecks.IsChecked == true ? "true" : "false";
         await _state.ExecuteCommandAsync("mlbridge.push-dry",
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["message"] = msg },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["message"] = msg, ["skip_checks"] = skip },
             targetProject: _project);
     }
 
     private async void BtnPushDataset_Click(object sender, RoutedEventArgs e)
     {
         var msg = (TxtPushMessage.Text ?? "Sync code & notebooks").Trim();
+        var skip = ChkSkipChecks.IsChecked == true ? "true" : "false";
         await _state.ExecuteCommandAsync("mlbridge.push",
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["message"] = msg },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["message"] = msg, ["skip_checks"] = skip },
             targetProject: _project);
         await ReloadAsync();
     }

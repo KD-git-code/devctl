@@ -532,12 +532,13 @@ public static class BuiltInCommands
             {
                 new CommandParamSpec("message", "Version Note", "Sync code & notebooks", Required: false, DefaultValue: "Sync code & notebooks")
             },
-            PreviewCommandLine: ctx => $"mlbridge push --dry-run -m \"{ctx.GetParam("message", "Sync code & notebooks")}\"",
+            PreviewCommandLine: ctx => $"mlbridge push --dry-run{(ctx.GetParam("skip_checks") == "true" ? " --skip-checks" : "")} -m \"{ctx.GetParam("message", "Sync code & notebooks")}\"",
             Handler: async (ctx, ct) =>
             {
+                var skip = ctx.GetParam("skip_checks").Equals("true", StringComparison.OrdinalIgnoreCase);
                 var (ok, msg, output) = await mlBridge.PushDatasetAsync(
                     ctx.ActiveProject!.FullPath, ctx.GetParam("message", "Sync code & notebooks"),
-                    dryRun: true, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                    dryRun: true, skipChecks: skip, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
 
@@ -556,12 +557,13 @@ public static class BuiltInCommands
             {
                 new CommandParamSpec("message", "Version Message", "Sync code & notebooks", Required: false, DefaultValue: "Sync code & notebooks")
             },
-            PreviewCommandLine: ctx => $"mlbridge push -m \"{ctx.GetParam("message", "Sync code & notebooks")}\"",
+            PreviewCommandLine: ctx => $"mlbridge push{(ctx.GetParam("skip_checks") == "true" ? " --skip-checks" : "")} -m \"{ctx.GetParam("message", "Sync code & notebooks")}\"",
             Handler: async (ctx, ct) =>
             {
+                var skip = ctx.GetParam("skip_checks").Equals("true", StringComparison.OrdinalIgnoreCase);
                 var (ok, msg, output) = await mlBridge.PushDatasetAsync(
                     ctx.ActiveProject!.FullPath, ctx.GetParam("message", "Sync code & notebooks"),
-                    dryRun: false, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                    dryRun: false, skipChecks: skip, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestFullRefresh: ok);
             }));
 

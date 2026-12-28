@@ -77,7 +77,7 @@ public static partial class SecretRedactor
     [GeneratedRegex(@"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{12,}", RegexOptions.Compiled)]
     private static partial Regex BearerHeaderRegex();
 
-    [GeneratedRegex(@"(?i)\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|KAGGLE_KEY|PRIVATE_KEY)[A-Z0-9_]*)(\s*[:=]\s*)(?:""[^""\r\n]{4,}""|'[^'\r\n]{4,}'|[^\s,;'"")}\]]{6,})", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?i)\b((?:[A-Z0-9_]+_)?(?:API_?KEY|SECRET(?:_?KEY)?|ACCESS_?TOKEN|AUTH_?TOKEN|REFRESH_?TOKEN|BEARER_?TOKEN|ID_?TOKEN|GITHUB_?TOKEN|GH_?TOKEN|HF_?TOKEN|BOT_?TOKEN|SESSION_?TOKEN|CSRF_?TOKEN|KAGGLE_?KEY|PRIVATE_?KEY|PASSWORD|PASSWD|CLIENT_?SECRET)|(?:SECRET|TOKEN))(\s*[:=]\s*)(?:""[^""\r\n]{4,}""|'[^'\r\n]{4,}'|[^\s,;'"")}\]]{6,})", RegexOptions.Compiled)]
     private static partial Regex KeyValueSecretRegex();
 
     [GeneratedRegex(@"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----", RegexOptions.Compiled)]

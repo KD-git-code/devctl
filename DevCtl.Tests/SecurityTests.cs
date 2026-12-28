@@ -158,4 +158,15 @@ public sealed class SecurityTests
         Assert.Contains("before", redacted);
         Assert.Contains("after", redacted);
     }
+
+    [Fact]
+    public void SecretRedactor_DoesNotFalsePositiveOnMlTokenVariables()
+    {
+        var code = "patch_tokens = feats[:, n_prefix:, :]\ncls_token = hidden[:, 0]\nGITHUB_TOKEN=super_secret_gh_val_99";
+        var redacted = SecretRedactor.Redact(code);
+        Assert.Contains("patch_tokens = feats[:, n_prefix:, :]", redacted);
+        Assert.Contains("cls_token = hidden[:, 0]", redacted);
+        Assert.DoesNotContain("super_secret_gh_val_99", redacted);
+        Assert.Contains("GITHUB_TOKEN=[REDACTED]", redacted);
+    }
 }

@@ -5,7 +5,9 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="1.35*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="0.95*"/>
         </Grid.RowDefinitions>
 
         <DockPanel Grid.Row="0" Margin="0,0,0,12">
@@ -35,7 +37,8 @@
             <Button x:Name="ChipFailures" Content="Failed / Cancelled" Style="{StaticResource ChipButton}" Tag="Failures" Click="Chip_Click"/>
         </WrapPanel>
 
-        <DataGrid x:Name="GridAudit" Grid.Row="2">
+        <!-- Audit Table -->
+        <DataGrid x:Name="GridAudit" Grid.Row="2" SelectionChanged="GridAudit_SelectionChanged">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="TIME" Binding="{Binding ExactTime}" Width="166" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
                 <DataGridTextColumn Header="COMMAND" Binding="{Binding CommandId}" Width="150" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Vector}"/>
@@ -61,5 +64,31 @@
                 <DataGridTextColumn Header="SUMMARY (REDACTED)" Binding="{Binding Summary}" Width="*"/>
             </DataGrid.Columns>
         </DataGrid>
+
+        <!-- Spacer -->
+        <GridSplitter Grid.Row="3" Height="10" HorizontalAlignment="Stretch" Background="Transparent" ShowsPreview="False"/>
+
+        <!-- Selected Audit Entry Full Output Inspector -->
+        <Border Grid.Row="4" Style="{StaticResource Panel}" Padding="12,10">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" Content="Copy Redacted Details" Style="{StaticResource BtnGhost}" Padding="9,3" FontSize="10.5" Click="BtnCopyDetail_Click"/>
+                    <StackPanel>
+                        <TextBlock x:Name="TxtDetailTitle" Text="Click any audit entry above to inspect full command details &amp; persisted output"
+                                   FontWeight="SemiBold" FontSize="12.5"/>
+                        <TextBlock x:Name="TxtDetailCmd" Text="$ —" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Accent.Vector}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+                <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="4" Padding="10,8">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <TextBox x:Name="TxtDetailOutput" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                 FontFamily="{StaticResource Font.Mono}" FontSize="11.5"
+                                 Foreground="{StaticResource Text.Primary}" VerticalContentAlignment="Top"
+                                 Text="Full redacted output for tracked operations is persisted in %LOCALAPPDATA%\DevCtl\devctl.db and linked automatically here."/>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
+        </Border>
     </Grid>
 </UserControl>

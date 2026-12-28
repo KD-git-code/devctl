@@ -96,6 +96,25 @@ public sealed class DevCtlDb : IProjectTaskStore
                 updated_utc TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_tasks_proj ON project_tasks(project_path);
+
+            CREATE TABLE IF NOT EXISTS operations_history (
+                id TEXT PRIMARY KEY,
+                command_id TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                target TEXT NOT NULL,
+                risk_level TEXT NOT NULL,
+                state TEXT NOT NULL,
+                started_utc TEXT NOT NULL,
+                finished_utc TEXT,
+                duration_sec REAL NOT NULL DEFAULT 0.0,
+                exit_code INTEGER NOT NULL DEFAULT 0,
+                status_message TEXT NOT NULL DEFAULT '',
+                command_preview TEXT NOT NULL DEFAULT '',
+                output_redacted TEXT NOT NULL DEFAULT '',
+                summary_redacted TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_ops_started ON operations_history(started_utc DESC);
             """;
         cmd.ExecuteNonQuery();
     }
@@ -407,5 +426,151 @@ public sealed class DevCtlDb : IProjectTaskStore
     {
         try { return Path.GetFullPath(p).TrimEnd('\\', '/'); }
         catch { return (p ?? "").Trim(); }
+    }
+
+    // ==================== PERSISTENT OPERATIONS HISTORY ====================
+
+    public void SaveOperation(OperationSnapshot op, int maxRetained = 100)
+    {
+        const int maxOutputChars = 131_072; // 128 KB cap per op to keep devctl.db lean
+        var joinedOutput = string.Join("\n", op.OutputLines);
+        if (joinedOutput.Length > maxOutputChars)
+            joinedOutput = joinedOutput[..maxOutputChars] + "\n... [truncated at 128 KB]";
+
+        var safeOutput = SecretRedactor.Redact(joinedOutput);
+        var safePreview = SecretRedactor.Redact(op.CommandPreview);
+        var safeSummary = SecretRedactor.Redact(op.Summary);
+        var safeStatus = SecretRedactor.Redact(op.StatusMessage);
+
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO operations_history(
+                id, command_id, display_name, category, target, risk_level, state,
+                started_utc, finished_utc, duration_sec, exit_code, status_message,
+                command_preview, output_redacted, summary_redacted
+            ) VALUES (
+                $id, $cid, $name, $cat, $tgt, $risk, $st,
+                $start, $fin, $dur, $code, $msg,
+                $prev, $out, $sum
+            )
+            ON CONFLICT(id) DO UPDATE SET
+                state = excluded.state,
+                finished_utc = excluded.finished_utc,
+                duration_sec = excluded.duration_sec,
+                exit_code = excluded.exit_code,
+                status_message = excluded.status_message,
+                output_redacted = excluded.output_redacted,
+                summary_redacted = excluded.summary_redacted;
+
+            DELETE FROM operations_history
+            WHERE id NOT IN (
+                SELECT id FROM operations_history ORDER BY started_utc DESC LIMIT $keep
+            );
+            """;
+        cmd.Parameters.AddWithValue("$id", op.Id);
+        cmd.Parameters.AddWithValue("$cid", op.CommandId);
+        cmd.Parameters.AddWithValue("$name", op.DisplayName);
+        cmd.Parameters.AddWithValue("$cat", op.Category);
+        cmd.Parameters.AddWithValue("$tgt", op.Target);
+        cmd.Parameters.AddWithValue("$risk", op.RiskLevel.ToString());
+        cmd.Parameters.AddWithValue("$st", op.State.ToString());
+        cmd.Parameters.AddWithValue("$start", op.StartedUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("$fin", op.FinishedUtc.HasValue ? op.FinishedUtc.Value.ToString("O") : DBNull.Value);
+        cmd.Parameters.AddWithValue("$dur", Math.Round(op.DurationSec, 2));
+        cmd.Parameters.AddWithValue("$code", op.ExitCode);
+        cmd.Parameters.AddWithValue("$msg", safeStatus);
+        cmd.Parameters.AddWithValue("$prev", safePreview);
+        cmd.Parameters.AddWithValue("$out", safeOutput);
+        cmd.Parameters.AddWithValue("$sum", safeSummary);
+        cmd.Parameters.AddWithValue("$keep", Math.Clamp(maxRetained, 10, 500));
+        cmd.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<OperationSnapshot> LoadRecentOperations(int limit = 80)
+    {
+        var list = new List<OperationSnapshot>();
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, command_id, display_name, category, target, risk_level, state,
+                   started_utc, finished_utc, duration_sec, exit_code, status_message,
+                   command_preview, output_redacted, summary_redacted
+            FROM operations_history
+            ORDER BY started_utc DESC
+            LIMIT $lim
+            """;
+        cmd.Parameters.AddWithValue("$lim", Math.Clamp(limit, 1, 200));
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            Enum.TryParse<CommandRiskLevel>(r.GetString(5), true, out var risk);
+            Enum.TryParse<OperationState>(r.GetString(6), true, out var state);
+            // Any op that was still Running when the app crashed/closed is marked Cancelled
+            if (state is OperationState.Queued or OperationState.Running)
+                state = OperationState.Cancelled;
+
+            DateTime.TryParse(r.GetString(7), out var started);
+            DateTime? finished = !r.IsDBNull(8) && DateTime.TryParse(r.GetString(8), out var finDt)
+                ? finDt.ToUniversalTime() : null;
+
+            var rawOut = r.GetString(13);
+            var lines = string.IsNullOrEmpty(rawOut)
+                ? Array.Empty<string>()
+                : rawOut.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+
+            list.Add(new OperationSnapshot(
+                Id: r.GetString(0),
+                CommandId: r.GetString(1),
+                DisplayName: r.GetString(2),
+                Category: r.GetString(3),
+                Target: r.GetString(4),
+                RiskLevel: risk,
+                State: state,
+                StartedUtc: started.ToUniversalTime(),
+                FinishedUtc: finished,
+                DurationSec: r.GetDouble(9),
+                ExitCode: r.GetInt32(10),
+                ProgressPercent: state == OperationState.Succeeded ? 100 : null,
+                StatusMessage: r.GetString(11),
+                CommandPreview: r.GetString(12),
+                OutputLines: lines,
+                Summary: r.GetString(14)));
+        }
+        return list;
+    }
+
+    public int ClearCompletedOperationsHistory()
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM operations_history";
+        return cmd.ExecuteNonQuery();
+    }
+
+    public string? FindOperationOutputForAudit(string commandId, string target, DateTime auditUtc)
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            SELECT output_redacted, started_utc
+            FROM operations_history
+            WHERE command_id = $cid AND target = $tgt
+            ORDER BY ABS(strftime('%s', started_utc) - strftime('%s', $ts)) ASC
+            LIMIT 1
+            """;
+        cmd.Parameters.AddWithValue("$cid", commandId);
+        cmd.Parameters.AddWithValue("$tgt", target);
+        cmd.Parameters.AddWithValue("$ts", auditUtc.ToUniversalTime().ToString("O"));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        if (DateTime.TryParse(r.GetString(1), out var opStart))
+        {
+            // Only match if within 10 minutes of the audit event
+            if (Math.Abs((auditUtc.ToUniversalTime() - opStart.ToUniversalTime()).TotalMinutes) > 10)
+                return null;
+        }
+        return r.GetString(0);
     }
 }

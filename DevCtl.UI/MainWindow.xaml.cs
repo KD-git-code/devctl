@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             WindowBackdrop.Apply(this, dark: true);
+            UpdateOperationsChrome();
             Navigate(_initialView ?? "Dashboard");
             await _state.RefreshAllAsync(silent: true);
 
@@ -65,6 +66,50 @@ public partial class MainWindow : Window
                     OpenVectorWorkspace(match, _initialTab);
             }
         };
+    }
+
+    public void HandleSecondInstanceActivation(string[] forwardedArgs)
+    {
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        if (!IsVisible) Show();
+
+        // Reliable Windows foreground handoff without staying Topmost
+        bool wasTop = Topmost;
+        Topmost = true;
+        Activate();
+        Focus();
+        Topmost = wasTop;
+
+        if (forwardedArgs.Length > 0)
+        {
+            _initialView = null;
+            _initialProject = null;
+            _initialTab = null;
+            ApplyStartupArgs(forwardedArgs);
+
+            if (!string.IsNullOrWhiteSpace(_initialProject))
+            {
+                var match = _state.Projects.FirstOrDefault(p =>
+                    p.Name.Equals(_initialProject, StringComparison.OrdinalIgnoreCase))
+                    ?? _state.Projects.FirstOrDefault(p =>
+                        p.Name.Contains(_initialProject, StringComparison.OrdinalIgnoreCase));
+                if (match is not null)
+                {
+                    OpenVectorWorkspace(match, _initialTab);
+                    _state.NotifyToast($"DevCtl already running — jumped to Vector // {match.Name}", ToastKind.Info, 2400);
+                    return;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(_initialView))
+            {
+                Navigate(_initialView);
+                _state.NotifyToast($"DevCtl already running — switched to {_initialView}", ToastKind.Info, 2400);
+                return;
+            }
+        }
+
+        _state.NotifyToast("DevCtl is already running — focused existing window.", ToastKind.Info, 2400);
     }
 
     public void ApplyStartupArgs(string[] args)
