@@ -96,8 +96,9 @@
                         <StackPanel>
                             <TextBlock Text="PERFORMANCE &amp; MOTION" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
                             <CheckBox x:Name="ChkMotion" Content="Enable smooth workspace transitions, color morphs &amp; popups" Click="ChkMotion_Click"/>
-                            <TextBlock Text="All continuous background render loops are disabled (0% idle CPU)."
-                                       Style="{StaticResource Text.Meta}" Margin="27,6,0,12" TextWrapping="Wrap"/>
+                            <CheckBox x:Name="ChkAutoUpdater" Content="Enable lightweight Dynamic Auto-Updater (Watchers + Focus Sync)" Click="ChkAutoUpdater_Click" Margin="0,9,0,0"/>
+                            <TextBlock Text="FileSystemWatchers + 15s focus cooldown + visibility-gated telemetry (0% idle CPU when minimized)."
+                                       Style="{StaticResource Text.Meta}" Margin="27,5,0,12" TextWrapping="Wrap"/>
 
                             <DockPanel Margin="0,2,0,6">
                                 <TextBlock x:Name="TxtTransitionMs" DockPanel.Dock="Right" Text="380 ms" Style="{StaticResource Text.Mono}"

@@ -167,6 +167,13 @@ public sealed class DevCtlStateStore
         Save(st);
     }
 
+    public void SetAutoUpdater(bool enabled)
+    {
+        var st = Load();
+        st.AutoUpdaterEnabled = enabled;
+        Save(st);
+    }
+
     public void SetSidebarCollapsed(bool collapsed)
     {
         var st = Load();

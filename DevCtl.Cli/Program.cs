@@ -8,6 +8,7 @@ using DevCtl.Infrastructure.Commands;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Integrations;
+using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Persistence;
 
 ConsoleUi.Init();
@@ -25,6 +26,8 @@ return cmd switch
     "doctor" or "health" => await RunDoctorAsync(config, stateStore, db),
     "convs" or "conversations" or "ag" => await RunConvsAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "runs" or "ml" => await RunMlRunsAsync(config, args.Skip(1).ToArray()),
+    "envs" or "python" => await RunEnvsAsync(config, stateStore, db),
+    "kaggle" => await RunKaggleAsync(args.Skip(1).ToArray()),
     "audit" => RunAudit(db, args.Skip(1).ToArray()),
     "commands" or "cmd" => RunCommandsCatalog(config, db, args.Skip(1).ToArray()),
     "sync" => await RunMorningSyncAsync(config, stateStore, db),
@@ -52,13 +55,15 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.7.2");
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.8.0");
 
     var rows = new List<string[]>
     {
         new[] { ConsoleUi.Accent("devctl [ui] [--view V] [--project P] [--tab T]"), "Launch native WPF Workstation UI (optionally deep-linked)" },
         new[] { ConsoleUi.Accent("devctl list [--stack S] [--dirty] [--pinned] [--all]"), "List repositories with branch, trust & governance" },
         new[] { ConsoleUi.Accent("devctl doctor"), "Run Meridian telemetry, PATH, Python, Vault & Git checks" },
+        new[] { ConsoleUi.Accent("devctl envs"), "Inspect discovered Python environments & .dist-info package counts" },
+        new[] { ConsoleUi.Accent("devctl kaggle [status <slug>]"), "List your Kaggle notebooks or query live Save & Run All status" },
         new[] { ConsoleUi.Accent("devctl commands [search]"), "List or search Universal Command Registry descriptors" },
         new[] { ConsoleUi.Accent("devctl sync"), "Morning Sync: fetch all active Git repos via Operations Engine" },
         new[] { ConsoleUi.Accent("devctl clone <url> [--scope personal|academic] [--stack S] [--name N] [--branch B]"), "Securely clone HTTPS/SSH .git repo into canonical dev\\ (Untrusted)" },
@@ -780,6 +785,72 @@ static async Task<int> RunCloneAsync(DevCtlConfig cfg, DevCtlDb db, string[] res
         ? $"\n  {ConsoleUi.Green("✓")} {msg}\n  {ConsoleUi.Muted("Path: " + targetPath)}\n"
         : $"\n  {ConsoleUi.Red("✕")} {msg}\n");
     return ok ? 0 : 1;
+}
+
+static async Task<int> RunEnvsAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db)
+{
+    var scanner = new WorkspaceScanner(cfg, store, db);
+    var (projects, _) = await scanner.ScanAsync();
+    var svc = new PythonEnvService();
+    var envs = svc.DiscoverEnvironments(cfg.DevRoot, projects);
+
+    ConsoleUi.Banner("Meridian Python Environments", $"{envs.Count} environment(s) · direct .dist-info scan");
+    if (envs.Count == 0)
+    {
+        Console.WriteLine($"  {ConsoleUi.Muted("No uv or .venv environments found.")}\n");
+        return 0;
+    }
+
+    var rows = envs.Select(e => new[]
+    {
+        ConsoleUi.Bold(ConsoleUi.White(e.DisplayName)),
+        ConsoleUi.Cyan($"Py {e.PythonVersion}"),
+        ConsoleUi.Accent(e.PackageCount.ToString()),
+        ConsoleUi.Muted($"{e.ScanMs:F0} ms"),
+        ConsoleUi.Muted(e.BoundProjects.Count > 0 ? string.Join(", ", e.BoundProjects.Take(4)) : e.Kind)
+    }).ToList();
+
+    ConsoleUi.PrintTable(new[] { "ENVIRONMENT", "PYTHON", "PKGS", "SCAN", "BOUND REPOS / KIND" }, rows, new[] { false, false, true, true, false });
+    Console.WriteLine();
+    return 0;
+}
+
+static async Task<int> RunKaggleAsync(string[] rest)
+{
+    var svc = new KaggleConnectorService();
+    if (rest.Length >= 2 && rest[0].Equals("status", StringComparison.OrdinalIgnoreCase))
+    {
+        var (st, detail) = await svc.GetKernelStatusAsync(rest[1]);
+        var color = st == "COMPLETE" ? ConsoleUi.Green(st) : st == "RUNNING" ? ConsoleUi.Cyan(st) : ConsoleUi.Yellow(st);
+        Console.WriteLine($"\n  {ConsoleUi.Bold(rest[1])}  →  {color}\n  {ConsoleUi.Muted(detail)}\n");
+        return st is "INVALID" or "UNAVAILABLE" or "ERROR" ? 1 : 0;
+    }
+
+    var kernels = await svc.ListMyKernelsAsync(limit: 12, probeTopStatuses: true);
+    ConsoleUi.Banner("Kaggle Live Bridge", $"{kernels.Count} recent notebook(s) · official kaggle CLI");
+    if (kernels.Count == 0)
+    {
+        Console.WriteLine($"  {ConsoleUi.Muted("No kernels returned (verify `kaggle` CLI authentication).")}\n");
+        return 0;
+    }
+
+    var rows = kernels.Select(k =>
+    {
+        var st = k.Status switch
+        {
+            "COMPLETE" => ConsoleUi.Green("✓ COMPLETE"),
+            "RUNNING" => ConsoleUi.Cyan("● RUNNING"),
+            "QUEUED" => ConsoleUi.Yellow("◷ QUEUED"),
+            "ERROR" => ConsoleUi.Red("✕ ERROR"),
+            _ => ConsoleUi.Muted("—")
+        };
+        var ran = k.LastRunTime.Length >= 16 ? k.LastRunTime[..16].Replace("T", " ") : k.LastRunTime;
+        return new[] { ConsoleUi.White(k.Title), ConsoleUi.Accent(k.Ref), ConsoleUi.Muted(ran), st };
+    }).ToList();
+
+    ConsoleUi.PrintTable(new[] { "TITLE", "SLUG", "LAST RUN", "STATUS" }, rows);
+    Console.WriteLine($"  {ConsoleUi.Muted("Tip: Stream live logs via `mlbridge logs -f <slug>` or open Meridian → 03 Kaggle Live.")}\n");
+    return 0;
 }
 
 static async Task<ProjectInfo?> FindProjectAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string query)

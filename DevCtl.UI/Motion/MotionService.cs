@@ -114,6 +114,99 @@ public static class MotionService
         return AnimateDouble(element, FrameworkElement.WidthProperty, from, to, ms);
     }
 
+    /// <summary>
+    /// Smooth directional carousel transition between two full-viewport Observatory decks.
+    /// direction: +1 slides incoming from right -> center (outgoing center -> left); -1 reverses.
+    /// </summary>
+    public static async Task CarouselSlideAsync(
+        FrameworkElement? outgoing,
+        FrameworkElement incoming,
+        int direction,
+        int? ms = null)
+    {
+        if (incoming is null) return;
+        int dur = ClampDuration(ms ?? Math.Max(TransitionDurationMs, 340));
+        double dir = direction >= 0 ? 1.0 : -1.0;
+
+        var inGroup = EnsurePopTransform(incoming);
+        var inScale = (ScaleTransform)inGroup.Children[0];
+        var inTrans = (TranslateTransform)inGroup.Children[1];
+
+        if (!EffectiveEnabled)
+        {
+            if (outgoing is not null && !ReferenceEquals(outgoing, incoming))
+                outgoing.Visibility = Visibility.Collapsed;
+            incoming.Visibility = Visibility.Visible;
+            incoming.Opacity = 1.0;
+            inScale.ScaleX = 1.0;
+            inScale.ScaleY = 1.0;
+            inTrans.X = 0.0;
+            inTrans.Y = 0.0;
+            return;
+        }
+
+        incoming.RenderTransformOrigin = new Point(0.5, 0.5);
+        incoming.Opacity = 0.0;
+        inScale.ScaleX = 0.985;
+        inScale.ScaleY = 0.985;
+        inTrans.X = 56.0 * dir;
+        inTrans.Y = 0.0;
+        incoming.Visibility = Visibility.Visible;
+
+        var tasks = new List<Task>
+        {
+            AnimateDouble(incoming, UIElement.OpacityProperty, 0.0, 1.0, dur),
+            AnimateDouble(inTrans, TranslateTransform.XProperty, 56.0 * dir, 0.0, dur),
+            AnimateDouble(inScale, ScaleTransform.ScaleXProperty, 0.985, 1.0, dur),
+            AnimateDouble(inScale, ScaleTransform.ScaleYProperty, 0.985, 1.0, dur)
+        };
+
+        if (outgoing is not null && !ReferenceEquals(outgoing, incoming) && outgoing.Visibility == Visibility.Visible)
+        {
+            var outGroup = EnsurePopTransform(outgoing);
+            var outScale = (ScaleTransform)outGroup.Children[0];
+            var outTrans = (TranslateTransform)outGroup.Children[1];
+            outgoing.RenderTransformOrigin = new Point(0.5, 0.5);
+
+            int outDur = Math.Max(140, (int)(dur * 0.72));
+            tasks.Add(AnimateDouble(outgoing, UIElement.OpacityProperty, outgoing.Opacity, 0.0, outDur));
+            tasks.Add(AnimateDouble(outTrans, TranslateTransform.XProperty, 0.0, -42.0 * dir, outDur));
+            tasks.Add(AnimateDouble(outScale, ScaleTransform.ScaleXProperty, 1.0, 0.985, outDur));
+            tasks.Add(AnimateDouble(outScale, ScaleTransform.ScaleYProperty, 1.0, 0.985, outDur));
+        }
+
+        await Task.WhenAll(tasks);
+
+        if (outgoing is not null && !ReferenceEquals(outgoing, incoming))
+        {
+            outgoing.Visibility = Visibility.Collapsed;
+            outgoing.Opacity = 1.0;
+            var outGroup = EnsurePopTransform(outgoing);
+            ((ScaleTransform)outGroup.Children[0]).ScaleX = 1.0;
+            ((ScaleTransform)outGroup.Children[0]).ScaleY = 1.0;
+            ((TranslateTransform)outGroup.Children[1]).X = 0.0;
+        }
+    }
+
+    public static void RotateTo(RotateTransform rotate, double toAngle, int? ms = null)
+    {
+        if (rotate is null) return;
+        int dur = ClampDuration(ms ?? Math.Max(TransitionDurationMs, 340));
+        if (!EffectiveEnabled)
+        {
+            rotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            rotate.Angle = toAngle;
+            return;
+        }
+        var anim = new DoubleAnimation
+        {
+            To = toAngle,
+            Duration = TimeSpan.FromMilliseconds(dur),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        rotate.BeginAnimation(RotateTransform.AngleProperty, anim);
+    }
+
     private static TranslateTransform EnsureTranslate(UIElement el)
     {
         if (el.RenderTransform is TranslateTransform existing) return existing;

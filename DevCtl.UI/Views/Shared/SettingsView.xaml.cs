@@ -32,6 +32,7 @@ public partial class SettingsView : UserControl
     {
         var st = _state.StateStore.Load();
         ChkMotion.IsChecked = st.AnimationsEnabled;
+        ChkAutoUpdater.IsChecked = st.AutoUpdaterEnabled;
         SldTransitionMs.Value = MotionService.TransitionDurationMs;
         SldTransitionMs.IsEnabled = st.AnimationsEnabled;
         TxtTransitionMs.Text = $"{MotionService.TransitionDurationMs} ms";
@@ -74,6 +75,14 @@ public partial class SettingsView : UserControl
         SldTransitionMs.IsEnabled = enabled;
         _state.StateStore.SetAnimations(enabled);
         _state.NotifyToast(enabled ? "Transitions enabled" : "Reduced motion enabled", ToastKind.Info, 1800);
+    }
+
+    private void ChkAutoUpdater_Click(object sender, RoutedEventArgs e)
+    {
+        var enabled = ChkAutoUpdater.IsChecked == true;
+        _state.AutoUpdater.SetEnabled(enabled);
+        _state.StateStore.SetAutoUpdater(enabled);
+        _state.NotifyToast(enabled ? "Dynamic Auto-Updater enabled" : "Dynamic Auto-Updater paused", ToastKind.Info, 2000);
     }
 
     private void SldTransitionMs_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

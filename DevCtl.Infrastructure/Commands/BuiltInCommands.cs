@@ -4,6 +4,7 @@ using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Integrations;
+using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.Infrastructure.Commands;
@@ -637,6 +638,140 @@ public static class BuiltInCommands
         // ==================== MLBRIDGE, ROADMAP & TASKS ====================
         var mlBridge = new MlBridgeService();
         var roadmapSvc = new RoadmapFileService();
+        var pyEnvs = new PythonEnvService();
+        var kaggleSvc = new KaggleConnectorService();
+
+        // ==================== PYTHON ENVIRONMENTS (GUARDED UV) ====================
+        registry.Register(new DevCommandDescriptor(
+            Id: "uv.install",
+            DisplayName: "Install Python Package (uv pip)",
+            Description: "Install a PEP 508 package into the selected Python interpreter (default: dev\\.venv)",
+            Category: "Environment",
+            Aliases: new[] { "uv install", "pip install", "add package" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("package", "Package Specifier", "e.g. polars>=1.0", Required: true)
+            },
+            PreviewCommandLine: ctx =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                return $"uv pip install --python \"{py}\" {ctx.GetParam("package")}";
+            },
+            Handler: async (ctx, ct) =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var (ok, msg, output) = await pyEnvs.InstallOrUpgradeAsync(py, ctx.GetParam("package"), upgrade: false, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "uv.upgrade",
+            DisplayName: "Upgrade Python Package (uv pip)",
+            Description: "Upgrade an installed Python package in the selected interpreter",
+            Category: "Environment",
+            Aliases: new[] { "uv upgrade", "pip upgrade" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("package", "Package Name", "e.g. ruff", Required: true)
+            },
+            PreviewCommandLine: ctx =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                return $"uv pip install --upgrade --python \"{py}\" {ctx.GetParam("package")}";
+            },
+            Handler: async (ctx, ct) =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var (ok, msg, output) = await pyEnvs.InstallOrUpgradeAsync(py, ctx.GetParam("package"), upgrade: true, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "uv.uninstall",
+            DisplayName: "Uninstall Python Package (uv pip)",
+            Description: "Remove an installed package from the selected Python environment",
+            Category: "Environment",
+            Aliases: new[] { "uv uninstall", "pip uninstall", "remove package" },
+            Risk: CommandRiskLevel.Destructive,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("package", "Package Name", "e.g. old-pkg", Required: true)
+            },
+            PreviewCommandLine: ctx =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                return $"uv pip uninstall --python \"{py}\" {ctx.GetParam("package")}";
+            },
+            Handler: async (ctx, ct) =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var (ok, msg, output) = await pyEnvs.UninstallAsync(py, ctx.GetParam("package"), onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "uv.check",
+            DisplayName: "Verify Python Dependency Integrity (uv pip check)",
+            Description: "Check all installed packages in dev\\.venv for broken or conflicting requirements",
+            Category: "Environment",
+            Aliases: new[] { "uv check", "pip check", "env check" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: ctx =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                return $"uv pip check --python \"{py}\"";
+            },
+            Handler: async (ctx, ct) =>
+            {
+                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var (ok, msg, output) = await pyEnvs.CheckEnvironmentAsync(py, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
+            }));
+
+        // ==================== KAGGLE LIVE BRIDGE ====================
+        registry.Register(new DevCommandDescriptor(
+            Id: "kaggle.status",
+            DisplayName: "Kaggle — Check Kernel Run Status",
+            Description: "Query live Kaggle worker status (`QUEUED / RUNNING / COMPLETE / ERROR`) via kaggle CLI",
+            Category: "MLBridge",
+            Aliases: new[] { "kaggle status", "kernel status", "kaggle live" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: false,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("slug", "Kaggle Kernel Slug", "e.g. krishnealdutta/08-ensemble-submit", Required: true)
+            },
+            PreviewCommandLine: ctx => $"kaggle kernels status {ctx.GetParam("slug")}",
+            Handler: async (ctx, ct) =>
+            {
+                var slug = ctx.GetParam("slug");
+                var (st, detail) = await kaggleSvc.GetKernelStatusAsync(slug, ct).ConfigureAwait(false);
+                ctx.EmitLine?.Invoke(detail);
+                bool ok = st is not ("INVALID" or "UNAVAILABLE" or "ERROR");
+                return new CommandExecutionResult(ok, $"{slug} -> {st}", detail, ExitCode: ok ? 0 : 1);
+            }));
 
         registry.Register(new DevCommandDescriptor(
             Id: "mlbridge.init",

@@ -5,6 +5,8 @@ using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Commands;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Integrations;
+using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Persistence;
 using DevCtl.UI.Controls;
 
@@ -29,6 +31,10 @@ public sealed class WorkstationState
     public GswService Gsw { get; }
     public ICommandRegistry Commands { get; }
     public OperationExecutor Operations { get; }
+    public PythonEnvService PythonEnvs { get; } = new();
+    public KaggleConnectorService Kaggle { get; } = new();
+    public ToolchainInspectorService Toolchain { get; } = new();
+    public WorkstationAutoUpdater AutoUpdater { get; }
 
     public IReadOnlyList<ProjectInfo> Projects { get; private set; } = Array.Empty<ProjectInfo>();
     public IReadOnlyList<AntigravityConversation> Conversations { get; private set; } = Array.Empty<AntigravityConversation>();
@@ -67,6 +73,7 @@ public sealed class WorkstationState
         Gsw = gsw;
         Commands = commands;
         Operations = operations;
+        AutoUpdater = new WorkstationAutoUpdater(this, StateStore.Load().AutoUpdaterEnabled);
 
         Operations.OnTrustUpdated = (proj, trust) =>
         {
@@ -191,6 +198,62 @@ public sealed class WorkstationState
     {
         AuditEntries = Db.ReadAuditLog(150);
         StateChanged?.Invoke();
+    }
+
+    public async Task RefreshMlRunsOnlyAsync()
+    {
+        var reader = new MlBridgeReader(Config.MlBridgeDbPath);
+        MlRuns = await Task.Run(() => reader.ReadRecentRuns(200));
+        StateChanged?.Invoke();
+    }
+
+    public async Task RefreshConversationsOnlyAsync()
+    {
+        var ag = new AntigravityReader(Config.AntigravityDataDir, Config.AntigravityConfigDir);
+        Conversations = await Task.Run(() => ag.ReadAllConversations(topLevelOnly: true));
+        StateChanged?.Invoke();
+    }
+
+    public async Task RefreshActiveGitSummaryAsync()
+    {
+        var active = Projects.Where(p => !p.IsArchived && p.Git.IsGitRepo).ToList();
+        if (active.Count == 0) return;
+
+        var inspector = new GitInspector();
+        using var sem = new SemaphoreSlim(4);
+        var updatedMap = new Dictionary<string, GitRepoStatus>(StringComparer.OrdinalIgnoreCase);
+        var tasks = active.Select(async p =>
+        {
+            await sem.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var g = await inspector.InspectAsync(p.FullPath).ConfigureAwait(false);
+                lock (updatedMap) updatedMap[p.FullPath] = g;
+            }
+            finally { sem.Release(); }
+        });
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        bool changed = false;
+        var next = Projects.Select(p =>
+        {
+            if (updatedMap.TryGetValue(p.FullPath, out var g) &&
+                (g.DirtyCount != p.Git.DirtyCount || g.Branch != p.Git.Branch || g.ShortSha != p.Git.ShortSha || g.Ahead != p.Git.Ahead || g.Behind != p.Git.Behind))
+            {
+                changed = true;
+                return p with { Git = g };
+            }
+            return p;
+        }).ToList();
+
+        if (changed)
+        {
+            Projects = next;
+            if (ActiveProject is not null)
+                ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
+            StateChanged?.Invoke();
+        }
     }
 
     public ProjectInfo? FindProject(string fullPath)

@@ -1,67 +1,641 @@
 <UserControl x:Class="DevCtl.UI.Views.Meridian.MeridianDoctorView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ctrl="clr-namespace:DevCtl.UI.Controls">
-    <Grid Margin="22,18,22,14">
+             xmlns:sp="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF">
+    <Grid Margin="18,14,18,12">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="0,0,0,14">
+        <!-- ==================== DECORATED MERIDIAN INSTRUMENT RIBBON ==================== -->
+        <Border Grid.Row="0" Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                Padding="0" Margin="0,0,0,10" ClipToBounds="True">
+            <Grid>
+                <!-- Forge-style brushed Copper <-> Mineral-Teal top specular stripe -->
+                <Border VerticalAlignment="Top" Height="2" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
+
+                <!-- Precision Corner Registration Brackets (Machined Forge/Meridian Reticles) -->
+                <Path Data="M0,12 L0,0 L12,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.3" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,6,0,0" IsHitTestVisible="False"/>
+                <Path Data="M0,0 L12,0 L12,12" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.3" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,5,0" IsHitTestVisible="False"/>
+                <Path Data="M0,0 L0,12 L12,12" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.3" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="5,0,0,5" IsHitTestVisible="False"/>
+                <Path Data="M12,0 L12,12 L0,12" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.3" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
+
+                <StackPanel Margin="14,10,14,9">
+                    <!-- Row 1: Azimuth Compass Emblem + Title (Left) | Live Sampler & Actions (Right) -->
+                    <DockPanel Margin="0,0,0,9">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnAutoCycle" Content="Auto-Cycle" Style="{StaticResource BtnGhost}" Padding="9,4" FontSize="10.5"
+                                    Click="BtnAutoCycle_Click" Margin="0,0,6,0" ToolTip="Automatically carousel across all 4 decks every 12s (pauses on mouse hover)"/>
+                            <Button x:Name="BtnLiveToggle" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="10.5"
+                                    Click="BtnLiveToggle_Click" Margin="0,0,6,0" ToolTip="Pause or resume live 3s telemetry sampling">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="DotLive" Width="7" Height="7" Fill="{StaticResource Accent.Meridian}" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="TxtLiveLabel" Text="LIVE · 3s" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Content="↻" Style="{StaticResource BtnGhost}" Padding="8,4" FontSize="11.5" Click="BtnRefreshAll_Click" ToolTip="Refresh active deck &amp; doctor checks" Margin="0,0,5,0"/>
+                            <Button Content="Copy" Style="{StaticResource BtnGhost}" Padding="8,4" FontSize="10.5" Click="BtnCopyReport_Click" ToolTip="Copy Meridian diagnostic snapshot"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <!-- Outer precision degree ring -->
+                                <Ellipse Stroke="{StaticResource Accent.MeridianBorder}" StrokeThickness="1.1" StrokeDashArray="2 2"/>
+                                <Ellipse Margin="5" Stroke="{StaticResource Border.Strong}" StrokeThickness="1"/>
+                                <!-- Cardinal azimuth ticks -->
+                                <Path Data="M20,1 L20,5 M20,35 L20,39 M1,20 L5,20 M35,20 L39,20"
+                                      Stroke="{StaticResource Accent.Forge}" StrokeThickness="1.3" IsHitTestVisible="False"/>
+                                <!-- Rotating sector pointer (smoothly rotates 0/90/180/270 deg per carousel deck!) -->
+                                <Grid RenderTransformOrigin="0.5,0.5">
+                                    <Grid.RenderTransform>
+                                        <RotateTransform x:Name="CompassNeedleRotate" Angle="0"/>
+                                    </Grid.RenderTransform>
+                                    <Path Data="M20,5 L23,13 L17,13 Z" Fill="{StaticResource Accent.Meridian}"/>
+                                    <Line X1="20" Y1="13" X2="20" Y2="27" Stroke="{StaticResource Accent.Meridian}" StrokeThickness="1.4"/>
+                                    <Ellipse Width="6" Height="6" Fill="{StaticResource Accent.Forge}" Stroke="{StaticResource Surface.Sunken}" StrokeThickness="1"/>
+                                </Grid>
+                            </Grid>
+
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                                            BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,7,0">
+                                        <TextBlock Text="MERIDIAN" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                                    </Border>
+                                    <Border Background="{StaticResource Accent.ForgeSoft}" BorderBrush="{StaticResource Accent.ForgeBorder}"
+                                            BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,9,0">
+                                        <TextBlock x:Name="TxtDeckIndex" Text="DECK 01 / 04" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtDeckTitle" Text="Systems Observatory" Style="{StaticResource Text.Subheading}" FontSize="16"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtHeaderCoord" Text="VICTUS-NODE-01  ·  Health —  ·  Auto-Updater Active"
+                                           Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Row 2: Unclipped Precision Milled 4-Deck Carousel Navigator -->
+                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                            BorderThickness="1" CornerRadius="6" Padding="4,3">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="‹" Style="{StaticResource BtnGhost}" Width="30" Height="26" Padding="0" FontSize="15"
+                                    Click="BtnPrevDeck_Click" ToolTip="Previous Observatory Deck"/>
+                            <UniformGrid Grid.Column="1" Columns="4" Margin="6,0">
+                                <Button x:Name="TabDeck0" Content="01 · Telemetry &amp; Doctor" Tag="0" Style="{StaticResource ChipButtonActive}" Click="DeckTab_Click" Margin="2,0"/>
+                                <Button x:Name="TabDeck1" Content="02 · Python Envs" Tag="1" Style="{StaticResource ChipButton}" Click="DeckTab_Click" Margin="2,0"/>
+                                <Button x:Name="TabDeck2" Content="03 · Kaggle Live Bridge" Tag="2" Style="{StaticResource ChipButton}" Click="DeckTab_Click" Margin="2,0"/>
+                                <Button x:Name="TabDeck3" Content="04 · Toolchain &amp; Vault" Tag="3" Style="{StaticResource ChipButton}" Click="DeckTab_Click" Margin="2,0"/>
+                            </UniformGrid>
+                            <Button Grid.Column="2" Content="›" Style="{StaticResource BtnGhost}" Width="30" Height="26" Padding="0" FontSize="15"
+                                    Click="BtnNextDeck_Click" ToolTip="Next Observatory Deck"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ==================== DECORATED 4-PIP CAROUSEL TELEMETRY RAIL ==================== -->
+        <Grid Grid.Row="1" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="270"/>
-                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-
-            <ctrl:RingGauge x:Name="GaugeHealth" Grid.Column="0"/>
-
-            <Border Grid.Column="2" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="16,14">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Copy Report" Style="{StaticResource BtnGhost}" Click="BtnCopy_Click" Margin="0,0,8,0"/>
-                        <Button Content="Re-run Diagnostics" Style="{StaticResource BtnMeridian}" Click="BtnRefresh_Click"/>
-                    </StackPanel>
-                    <StackPanel VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
-                            <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
-                                    BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,9,0">
-                                <TextBlock Text="MERIDIAN" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
-                            </Border>
-                            <TextBlock Text="Systems Observatory &amp; Environment Doctor" Style="{StaticResource Text.Subheading}" FontSize="18"/>
-                        </StackPanel>
-                        <TextBlock x:Name="TxtMeta" Text="Probing hardware, PATH, Python, Vaults &amp; Git hygiene…"
-                                   Style="{StaticResource Text.Subtitle}" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
+            <Border x:Name="Pip0" Grid.Column="0" Height="3" CornerRadius="1.5" Background="{StaticResource Accent.MeridianForgeStripe}" Cursor="Hand" MouseLeftButtonUp="Pip_Click" Tag="0"/>
+            <Border x:Name="Pip1" Grid.Column="2" Height="3" CornerRadius="1.5" Background="{StaticResource Border.Subtle}" Cursor="Hand" MouseLeftButtonUp="Pip_Click" Tag="1"/>
+            <Border x:Name="Pip2" Grid.Column="4" Height="3" CornerRadius="1.5" Background="{StaticResource Border.Subtle}" Cursor="Hand" MouseLeftButtonUp="Pip_Click" Tag="2"/>
+            <Border x:Name="Pip3" Grid.Column="6" Height="3" CornerRadius="1.5" Background="{StaticResource Border.Subtle}" Cursor="Hand" MouseLeftButtonUp="Pip_Click" Tag="3"/>
         </Grid>
 
-        <DataGrid x:Name="GridChecks" Grid.Row="1">
-            <DataGrid.Columns>
-                <DataGridTemplateColumn Header="STATUS" Width="76">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Border Background="{Binding BadgeBg}" CornerRadius="3" Padding="7,2" HorizontalAlignment="Left">
-                                <TextBlock Text="{Binding SeverityLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{Binding BadgeFg}"/>
+        <!-- ==================== FULL-VIEWPORT ANIMATED 4-DECK CAROUSEL STAGE ==================== -->
+        <Grid x:Name="CarouselStage" Grid.Row="2" ClipToBounds="True"
+              MouseEnter="CarouselStage_MouseEnter" MouseLeave="CarouselStage_MouseLeave">
+
+            <!-- ==================== DECK 01: LIVE TELEMETRY & DOCTOR ==================== -->
+            <Grid x:Name="DeckTelemetry" Visibility="Visible">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="1.05*" MinHeight="235"/>
+                    <RowDefinition Height="10"/>
+                    <RowDefinition Height="1.15*" MinHeight="220"/>
+                </Grid.RowDefinitions>
+
+                <!-- TOP ROW: Synchronized Live Oscilloscope (Left) + GPU & Storage Scope (Right) -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.45*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="1*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Memory & Compute Live ScottPlot 5 Oscilloscope -->
+                    <Border Grid.Column="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="0" ClipToBounds="True">
+                        <Grid>
+                            <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.MeridianStripe}" IsHitTestVisible="False"/>
+                            <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
+                            <Path Data="M10,0 L10,10 L0,10" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
+
+                            <DockPanel Margin="12,10,12,10">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="{StaticResource Accent.MeridianSoft}" CornerRadius="3" Padding="6,2" Margin="0,0,6,0">
+                                            <TextBlock x:Name="TxtHudRam" Text="RAM —" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                                        </Border>
+                                        <Border Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="6,2" Margin="0,0,6,0">
+                                            <TextBlock x:Name="TxtHudCommit" Text="CMT —" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                                        </Border>
+                                        <Border Background="{StaticResource Accent.ForgeSoft}" CornerRadius="3" Padding="6,2">
+                                            <TextBlock x:Name="TxtHudCpu" Text="CPU —" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="MEMORY &amp; COMPUTE OSCILLOSCOPE" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                        <TextBlock x:Name="TxtPlotHover" Text="Native Win32 GlobalMemoryStatusEx + GetSystemTimes · Warn 75% / Crit 85%"
+                                                   Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="BtnWin2m" Content="2m" Tag="40" Style="{StaticResource ChipButtonActive}" Padding="7,1" FontSize="10" Click="BtnTimeWindow_Click" Margin="0,0,4,0"/>
+                                        <Button x:Name="BtnWin5m" Content="5m" Tag="100" Style="{StaticResource ChipButton}" Padding="7,1" FontSize="10" Click="BtnTimeWindow_Click" Margin="0,0,4,0"/>
+                                        <Button x:Name="BtnWin15m" Content="15m" Tag="300" Style="{StaticResource ChipButton}" Padding="7,1" FontSize="10" Click="BtnTimeWindow_Click"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtSampleCount" Text="Sampling live every 3s · auto-paused when minimized" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" ClipToBounds="True">
+                                    <sp:WpfPlot x:Name="PlotMemCpu" MouseMove="PlotMemCpu_MouseMove" MouseLeave="PlotMemCpu_MouseLeave"/>
+                                </Border>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right: RTX 4050 GPU Scope + NVMe C: / D: Storage Ribbon -->
+                    <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0" ClipToBounds="True">
+                        <Grid>
+                            <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.ForgeStripe}" IsHitTestVisible="False"/>
+                            <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
+                            <Path Data="M10,0 L10,10 L0,10" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
+
+                            <DockPanel Margin="12,10,12,10">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <CheckBox x:Name="ChkGpuWake" DockPanel.Dock="Right" Content="Probe GPU" FontSize="10.5"
+                                              ToolTip="Periodically query nvidia-smi (off by default to keep RTX 4050 in Optimus D3 standby)"
+                                              Click="ChkGpuWake_Click" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="RTX 4050 · 6 GB VRAM &amp; THERMAL" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                        <TextBlock x:Name="TxtGpuMeta" Text="Optimus D3 Standby · 0 W draw" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- Bottom: NVMe Storage Capacity Bars -->
+                                <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                        BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock x:Name="TxtDriveCVal" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Forge}"/>
+                                            <TextBlock Text="NVMe C: (System &amp; dev\)" FontSize="10.5" FontWeight="SemiBold"/>
+                                        </DockPanel>
+                                        <Grid Height="6" Margin="0,0,0,7">
+                                            <Border Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
+                                            <Border x:Name="BarDriveC" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="{StaticResource Accent.ForgeStripe}"/>
+                                        </Grid>
+
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock x:Name="TxtDriveDVal" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Vector}"/>
+                                            <TextBlock Text="Drive D: (Bulk &amp; Media)" FontSize="10.5" FontWeight="SemiBold"/>
+                                        </DockPanel>
+                                        <Grid Height="6">
+                                            <Border Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
+                                            <Border x:Name="BarDriveD" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="{StaticResource Accent.VectorStripe}"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Center: GPU Plot + D3 Standby Overlay -->
+                                <Grid>
+                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" ClipToBounds="True">
+                                        <sp:WpfPlot x:Name="PlotGpu"/>
+                                    </Border>
+                                    <Border x:Name="OverlayGpuIdle" Background="#B8131214" CornerRadius="5" IsHitTestVisible="False">
+                                        <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                                                BorderThickness="1" CornerRadius="5" Padding="12,6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="D3 OPTIMUS STANDBY  ·  0 / 6144 MiB" FontFamily="{StaticResource Font.Mono}"
+                                                       FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                                        </Border>
+                                    </Border>
+                                </Grid>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Resizable Splitter between Oscilloscope & Doctor Matrix -->
+                <GridSplitter Grid.Row="1" Height="10" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS"/>
+
+                <!-- BOTTOM ROW: Diagnostic Ledger (Left) + Interactive Remediation Inspector (Right) -->
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.65*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="1*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Filterable Doctor Matrix -->
+                    <Border Grid.Column="0" Style="{StaticResource Panel}" Padding="11">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="DocChipAll" Content="All" Tag="ALL" Style="{StaticResource ChipButtonActive}" Padding="8,2" FontSize="10.5" Click="DocChip_Click" Margin="0,0,4,0"/>
+                                    <Button x:Name="DocChipAttn" Content="Attention" Tag="ATTENTION" Style="{StaticResource ChipButton}" Padding="8,2" FontSize="10.5" Click="DocChip_Click" Margin="0,0,4,0"/>
+                                    <Button x:Name="DocChipPy" Content="Python" Tag="Python" Style="{StaticResource ChipButton}" Padding="8,2" FontSize="10.5" Click="DocChip_Click" Margin="0,0,4,0"/>
+                                    <Button x:Name="DocChipGit" Content="Git" Tag="Git Hygiene" Style="{StaticResource ChipButton}" Padding="8,2" FontSize="10.5" Click="DocChip_Click"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="DIAGNOSTIC LEDGER" Style="{StaticResource Text.Section}" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <Border x:Name="BadgeHealthScore" Background="{StaticResource Semantic.SuccessSoft}" CornerRadius="3" Padding="6,1">
+                                        <TextBlock x:Name="TxtHealthScore" Text="100% HEALTHY" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Semantic.Success}"/>
+                                    </Border>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <DataGrid x:Name="GridChecks" SelectionChanged="GridChecks_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="STATUS" Width="70">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding BadgeBg}" CornerRadius="3" Padding="6,1.5" HorizontalAlignment="Left">
+                                                    <TextBlock Text="{Binding SeverityLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding BadgeFg}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="DOMAIN" Binding="{Binding Category}" Width="98" Foreground="{StaticResource Text.Secondary}"/>
+                                    <DataGridTextColumn Header="CHECK" Binding="{Binding Name}" Width="165" FontWeight="SemiBold"/>
+                                    <DataGridTextColumn Header="FINDING" Binding="{Binding Summary}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Right: Interactive Remediation Inspector + Top RAM Processes -->
+                    <Border Grid.Column="2" Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="0" ClipToBounds="True">
+                        <Grid>
+                            <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
+                            <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
+
+                            <DockPanel Margin="13,11,13,11">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <Border x:Name="RemBadge" DockPanel.Dock="Right" Background="{StaticResource Accent.MeridianSoft}" CornerRadius="3" Padding="7,2" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtRemBadge" Text="INSPECT" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                                    </Border>
+                                    <TextBlock Text="REMEDIATION INSPECTOR" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Meridian}" FontSize="9.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                    <Button x:Name="BtnRemPrimary" Content="Top RAM Processes" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="11" Click="BtnRemPrimary_Click" Margin="0,0,6,0"/>
+                                    <Button Content="Open Python Envs →" Style="{StaticResource BtnSecondary}" Padding="9,4" FontSize="11" Click="BtnJumpEnvs_Click"/>
+                                </WrapPanel>
+
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtRemTitle" Text="Select any diagnostic check" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="TxtRemSummary" Text="Click a row on the left to inspect paths, top RAM consumers, or jump directly to the fix."
+                                                   Style="{StaticResource Text.Meta}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+                                        <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                                BorderThickness="1" CornerRadius="5" Padding="10,8">
+                                            <TextBlock x:Name="TxtRemDetails" Style="{StaticResource Text.Mono}" FontSize="10.5"
+                                                       Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" LineHeight="17"/>
+                                        </Border>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== DECK 02: PYTHON ENVIRONMENT MANAGER ==================== -->
+            <Grid x:Name="DeckPythonEnvs" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="265"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="295"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Discovered Python Interpreters -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="11">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="↻" Style="{StaticResource BtnGhost}" Padding="6,2" FontSize="11" Click="BtnRescanEnvs_Click" ToolTip="Rescan .dist-info/METADATA"/>
+                            <TextBlock Text="PYTHON ENVIRONMENTS" Style="{StaticResource Text.Section}" FontSize="9.5" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ListBox x:Name="LstEnvs" SelectionChanged="LstEnvs_SelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{Binding BorderBrush}"
+                                            BorderThickness="1" CornerRadius="5" Padding="10,8" Cursor="Hand">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding PythonVersion}" FontFamily="{StaticResource Font.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}"/>
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding ShortPath}" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,3,0,2" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding StatsLine}" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Accent.Vector}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+
+                <!-- Center: Virtualized Package Ledger + Guarded uv Actions -->
+                <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="11">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <DockPanel Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <TextBox x:Name="TxtUvInstallSpec" Width="170" Tag="pkg (e.g. polars>=1.0)" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4" Margin="0,0,5,0" KeyDown="TxtUvInstallSpec_KeyDown"/>
+                                    <Button Content="+ uv install" Style="{StaticResource BtnPrimary}" Padding="9,4" FontSize="11" Click="BtnUvInstall_Click" Margin="0,0,5,0"/>
+                                    <Button Content="uv pip check" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="11" Click="BtnUvCheck_Click"/>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtEnvHeader" Text="INSTALLED PACKAGES" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                    <TextBlock x:Name="TxtEnvScanMeta" Text="Parsing .dist-info/METADATA…" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="PkgChipAll" Content="All" Tag="ALL" Style="{StaticResource ChipButtonActive}" Padding="7,2" FontSize="10" Click="PkgChip_Click" Margin="0,0,4,0"/>
+                                    <Button x:Name="PkgChipMl" Content="ML / DL" Tag="ML / DL" Style="{StaticResource ChipButton}" Padding="7,2" FontSize="10" Click="PkgChip_Click" Margin="0,0,4,0"/>
+                                    <Button x:Name="PkgChipSci" Content="Sci / Data" Tag="Sci / Data" Style="{StaticResource ChipButton}" Padding="7,2" FontSize="10" Click="PkgChip_Click" Margin="0,0,4,0"/>
+                                    <Button x:Name="PkgChipTool" Content="Tooling" Tag="Tooling" Style="{StaticResource ChipButton}" Padding="7,2" FontSize="10" Click="PkgChip_Click"/>
+                                </StackPanel>
+                                <TextBox x:Name="TxtPkgSearch" Tag="Filter installed packages…" FontSize="11.5" Padding="8,4" Margin="0,0,10,0" TextChanged="TxtPkgSearch_TextChanged"/>
+                            </DockPanel>
+                        </StackPanel>
+
+                        <DataGrid x:Name="GridPackages" SelectionChanged="GridPackages_SelectionChanged">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="PACKAGE" Binding="{Binding Name}" Width="1.2*" FontFamily="{StaticResource Font.Mono}" FontWeight="SemiBold"/>
+                                <DataGridTextColumn Header="VERSION" Binding="{Binding Version}" Width="0.85*" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Meridian}"/>
+                                <DataGridTextColumn Header="DOMAIN" Binding="{Binding Category}" Width="0.75*" Foreground="{StaticResource Text.Secondary}"/>
+                                <DataGridTextColumn Header="SUMMARY" Binding="{Binding Summary}" Width="1.8*" Foreground="{StaticResource Text.Muted}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Border>
+
+                <!-- Right: Package Inspector + Guarded Upgrade / Uninstall -->
+                <Border Grid.Column="4" Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.VectorBorder}" Padding="0" ClipToBounds="True">
+                    <Grid>
+                        <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.VectorStripe}" IsHitTestVisible="False"/>
+                        <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
+
+                        <DockPanel Margin="13,11,13,11">
+                            <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                <Button x:Name="BtnUvUninstall" DockPanel.Dock="Right" Content="Uninstall" Style="{StaticResource BtnDanger}" Padding="10,4" FontSize="11" Click="BtnUvUninstall_Click" IsEnabled="False"/>
+                                <Button x:Name="BtnUvUpgrade" Content="Upgrade (uv)" Style="{StaticResource BtnSecondary}" Padding="10,4" FontSize="11" Click="BtnUvUpgrade_Click" IsEnabled="False" Margin="0,0,6,0"/>
+                            </DockPanel>
+
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Border Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="6,1" DockPanel.Dock="Right">
+                                            <TextBlock x:Name="TxtPkgVer" Text="—" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                                        </Border>
+                                        <TextBlock Text="PACKAGE INSPECTOR" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Vector}" FontSize="9.5" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="TxtPkgName" Text="Select a package" FontFamily="{StaticResource Font.Mono}" FontSize="15" FontWeight="Bold"/>
+                                    <TextBlock x:Name="TxtPkgSummary" Text="Inspect version, license, runtime dependencies, and bound projects."
+                                               Style="{StaticResource Text.Meta}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+
+                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Text="BOUND PROJECTS &amp; INTERPRETER" Style="{StaticResource Text.Section}" FontSize="9" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="TxtPkgImpact" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock Text="RUNTIME REQUIRES-DIST" Style="{StaticResource Text.Section}" FontSize="9" Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="TxtPkgDeps" Text="—" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Accent.Meridian}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ==================== DECK 03: KAGGLE LIVE BRIDGE ==================== -->
+            <Grid x:Name="DeckKaggleBridge" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.92*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="1.38*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: My Kaggle Notebooks Radar -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="11">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Content="↻ Refresh Radar" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="10.5" Click="BtnRefreshKaggle_Click"/>
+                                <StackPanel>
+                                    <TextBlock Text="MY KAGGLE NOTEBOOKS RADAR" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                    <TextBlock x:Name="TxtKaggleRadarMeta" Text="Official kaggle CLI · Save &amp; Run All + mlbridge push-kernel" Style="{StaticResource Text.Meta}" FontSize="10" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtCustomSlug" Grid.Column="0" Tag="Custom slug: owner/kernel-name" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4" Margin="0,0,6,0" KeyDown="TxtCustomSlug_KeyDown"/>
+                                <Button Grid.Column="1" Content="Inspect Slug" Style="{StaticResource BtnSecondary}" Padding="9,4" FontSize="10.5" Click="BtnInspectSlug_Click"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                BorderThickness="1" CornerRadius="4" Padding="9,7" Margin="0,8,0,0">
+                            <TextBlock Text="Tip: Save &amp; Run All and mlbridge push-kernel stream live here via `kaggle kernels logs -f`. Clicking Watch polls status every 30s and notifies you when COMPLETE."
+                                       Style="{StaticResource Text.Meta}" FontSize="10" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <ListBox x:Name="LstKaggleKernels" SelectionChanged="LstKaggleKernels_SelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                            BorderThickness="1" CornerRadius="5" Padding="10,8" Cursor="Hand">
+                                        <DockPanel>
+                                            <Border DockPanel.Dock="Right" Background="{Binding StatusBg}" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StatusFg}"/>
+                                            </Border>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding MetaLine}" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+
+                <!-- Right: Live Streaming Execution Log Console -->
+                <Border Grid.Column="2" Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="0" ClipToBounds="True">
+                    <Grid>
+                        <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
+                        <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
+                        <Path Data="M10,0 L10,10 L0,10" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
+
+                        <DockPanel Margin="13,11,13,11">
+                            <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <CheckBox x:Name="ChkHidePydevd" Content="Hide pydevd" IsChecked="True" FontSize="10.5"
+                                              Click="ChkHidePydevd_Click" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Hide Kaggle frozen-module debugger warnings"/>
+                                    <Button x:Name="BtnStreamLogs" Content="▶ Stream (-f)" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="10.5" Click="BtnStreamLogs_Click" Margin="0,0,5,0"/>
+                                    <Button x:Name="BtnStopStream" Content="■ Stop" Style="{StaticResource BtnDanger}" Visibility="Collapsed" Padding="9,4" FontSize="10.5" Click="BtnStopStream_Click" Margin="0,0,5,0"/>
+                                    <Button x:Name="BtnPullKaggle" Content="Pull Outputs ↓" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="10.5" Click="BtnPullKaggle_Click"/>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <DockPanel LastChildFill="True">
+                                        <Border x:Name="KagStatusBadge" DockPanel.Dock="Left" Background="{StaticResource Surface.Sunken}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TxtKagStatus" Text="IDLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}"/>
+                                        </Border>
+                                        <TextBlock x:Name="TxtKagActiveSlug" Text="Select a Kaggle notebook" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="TxtKagCmdPreview" Text="$ kaggle kernels logs -f &lt;owner&gt;/&lt;slug&gt;" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" Padding="11,9">
+                                <ScrollViewer x:Name="KaggleLogScroll" VerticalScrollBarVisibility="Auto">
+                                    <TextBox x:Name="TxtKaggleLogs" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                             Background="Transparent" BorderThickness="0" Padding="0"
+                                             FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                                             Foreground="{StaticResource Text.Primary}" VerticalContentAlignment="Top"
+                                             Text="Click any notebook on the left to fetch its latest status &amp; execution logs, or click ▶ Stream (-f) to tail a running Kaggle session live."/>
+                                </ScrollViewer>
                             </Border>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="DOMAIN" Binding="{Binding Category}" Width="115" Foreground="{StaticResource Text.Secondary}"/>
-                <DataGridTextColumn Header="DIAGNOSTIC CHECK" Binding="{Binding Name}" Width="195" FontWeight="SemiBold"/>
-                <DataGridTemplateColumn Header="FINDING &amp; DETAILS" Width="*">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <StackPanel>
-                                <TextBlock Text="{Binding Summary}" FontSize="12.5" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-            </DataGrid.Columns>
-        </DataGrid>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ==================== DECK 04: TOOLCHAIN & MASKED ENV VAULT ==================== -->
+            <Grid x:Name="DeckToolchain" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.05*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="1.15*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Core CLI Toolchain Matrix -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="11">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <TextBlock x:Name="TxtToolCount" DockPanel.Dock="Right" Text="Probing…" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}"/>
+                            <TextBlock Text="CORE CLI TOOLCHAIN MATRIX" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                        </DockPanel>
+
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="LstToolchain">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                                BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,6" ToolTip="{Binding ResolvedPath}">
+                                            <DockPanel>
+                                                <Border DockPanel.Dock="Right" Background="{Binding BadgeBg}" CornerRadius="3" Padding="5,1" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                    <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{Binding BadgeFg}"/>
+                                                </Border>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" FontFamily="{StaticResource Font.Mono}" FontSize="12" FontWeight="Bold"/>
+                                                    <TextBlock Text="{Binding Version}" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Role}" FontSize="10" Foreground="{StaticResource Text.Muted}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+
+                <!-- Right: Masked Environment Vault + User PATH Inspector -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1.45*"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="0.85*"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Style="{StaticResource Panel}" Padding="11">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <TextBox x:Name="TxtEnvFilter" DockPanel.Dock="Right" Width="190" Tag="Filter env vars…" FontSize="11" Padding="7,3" TextChanged="TxtEnvFilter_TextChanged"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="MASKED ENVIRONMENT VARIABLE VAULT" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                    <TextBlock Text="All KEY / TOKEN / SECRET / PASS / AUTH values auto-masked · Zero copy-secret exposure" Style="{StaticResource Text.Meta}" FontSize="10"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <DataGrid x:Name="GridEnvVault">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="VARIABLE" Width="1.15*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" FontFamily="{StaticResource Font.Mono}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding NameFg}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="VALUE (REDACTED)" Binding="{Binding ValueRedacted}" Width="1.55*" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Secondary}"/>
+                                    <DataGridTextColumn Header="SCOPE" Binding="{Binding Scope}" Width="82" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Text.Muted}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="11">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                <TextBlock x:Name="TxtPathSummary" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}"/>
+                                <TextBlock Text="USER PATH INTEGRITY" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                            </DockPanel>
+                            <DataGrid x:Name="GridPathEntries">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="STATE" Width="64">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding StateLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{Binding StateFg}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="DIRECTORY" Binding="{Binding DirectoryPath}" Width="*" FontFamily="{StaticResource Font.Mono}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
     </Grid>
 </UserControl>

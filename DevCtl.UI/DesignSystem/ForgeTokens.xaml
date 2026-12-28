@@ -141,6 +141,18 @@
         <GradientStop Color="#2B5E59" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- Dual-Tone Forge Copper <-> Mineral Teal Brushed Instrument Accent -->
+    <LinearGradientBrush x:Key="Accent.MeridianForgeStripe" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#C97D53" Offset="0"/>
+        <GradientStop Color="#E09A71" Offset="0.22"/>
+        <GradientStop Color="#59AFA7" Offset="0.62"/>
+        <GradientStop Color="#6EC5BC" Offset="0.84"/>
+        <GradientStop Color="#2B5E59" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="Border.MeridianReticle" Color="#7A59AFA7"/>
+    <SolidColorBrush x:Key="Border.ForgeReticle" Color="#7AD2865C"/>
+
     <!-- Restrained Semantic Operational Tones (Never Neon) -->
     <SolidColorBrush x:Key="Semantic.Success" Color="#62AC7A"/>
     <SolidColorBrush x:Key="Semantic.SuccessSoft" Color="#2462AC7A"/>

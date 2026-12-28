@@ -68,6 +68,10 @@ public partial class MainWindow : Window
                     OpenVectorWorkspace(match, _initialTab);
             }
         };
+
+        Activated += (_, _) => _state.AutoUpdater.SetWindowFocusState(active: true, minimized: WindowState == WindowState.Minimized);
+        Deactivated += (_, _) => _state.AutoUpdater.SetWindowFocusState(active: false, minimized: WindowState == WindowState.Minimized);
+        Closed += (_, _) => _state.AutoUpdater.Dispose();
     }
 
     public void HandleSecondInstanceActivation(string[] forwardedArgs)
@@ -147,6 +151,8 @@ public partial class MainWindow : Window
                     "run" or "verify" => "Run",
                     "chats" or "ag" => "Chats",
                     "ml" or "mlbridge" or "kaggle" => "Ml",
+                    "envs" or "python" => "Envs",
+                    "toolchain" or "vault" => "Toolchain",
                     _ => "Overview"
                 };
             }
@@ -176,7 +182,13 @@ public partial class MainWindow : Window
             "Conversations" => new ConversationsView(_state),
             "MlRuns" => new MlRunsView(_state),
             "Operations" => new OperationsCenterView(_state),
-            "Doctor" => new MeridianDoctorView(_state),
+            "Doctor" => new MeridianDoctorView(_state, _initialTab switch
+            {
+                "Envs" => 1,
+                "Ml" => 2,
+                "Toolchain" => 3,
+                _ => 0
+            }),
             "Audit" => new AuditLogView(_state),
             "Settings" => new SettingsView(_state),
             _ => new ForgeDashboardView(_state)
@@ -508,6 +520,7 @@ public partial class MainWindow : Window
     {
         RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         BtnMaxRestore.Content = WindowState == WindowState.Maximized ? "\u2750" : "\u25A1";
+        _state.AutoUpdater.SetWindowFocusState(active: IsActive, minimized: WindowState == WindowState.Minimized);
     }
 
     private static Brush Res(string key) => Application.Current.Resources[key] as Brush ?? Brushes.White;

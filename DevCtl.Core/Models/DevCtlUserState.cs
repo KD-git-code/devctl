@@ -4,6 +4,7 @@ public sealed class DevCtlUserState
 {
     public string ThemeId { get; set; } = ThemeCatalog.DefaultId;
     public bool AnimationsEnabled { get; set; } = true;
+    public bool AutoUpdaterEnabled { get; set; } = true;
     public bool SidebarCollapsed { get; set; } = false;
     public List<string> PinnedProjects { get; set; } = new();
     public List<string> ArchivedProjects { get; set; } = new();

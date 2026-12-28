@@ -23,10 +23,12 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] Editable `ProjectStage.md` Implementation Roadmap with priority reordering & Raw Markdown mode
 - [x] Calm Project Task List backed by `devctl.db` (`IProjectTaskStore`, TaskDash API v1.0 ready)
 
-## Stage 5: Meridian Systems Observatory & Environment Manager [upcoming]
-- [ ] Live `ScottPlot 5` RAM, VRAM, and GPU temperature timelines (paused when hidden/minimized)
-- [ ] Python Environment Manager (`dev\.venv` + global + project venvs) with guarded `uv` install/upgrade/uninstall
-- [ ] Toolchain & Integrations Inspector with masked environment variable viewer
+## Stage 5: Meridian Systems Observatory & Environment Manager [done]
+- [x] Live `ScottPlot 5` RAM, Commit, CPU, VRAM, and GPU temperature timelines (paused when hidden/minimized)
+- [x] Decorated Forge/Meridian 4-deck animated carousel with Azimuth Compass & Remediation Inspector
+- [x] Python Environment Manager (`dev\.venv` + uv tools + project venvs) with guarded `uv` install/upgrade/uninstall
+- [x] Kaggle Live Bridge (`kaggle kernels list/status/logs -f` + `mlbridge watch`) & lightweight Dynamic Auto-Updater
+- [x] Toolchain Matrix & Masked Environment Variable Vault (`SecretRedactor` + User PATH integrity)
 
 ## Stage 6: Dependency Intelligence & Impact Graph [upcoming]
 - [ ] Direct `.dist-info/METADATA` + `pyproject.toml`/`.csproj`/`package.json` dependency graph (`QuikGraph`)

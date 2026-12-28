@@ -6,6 +6,27 @@ namespace DevCtl.Infrastructure;
 
 public sealed class ProjectScaffolder
 {
+    public const string DefaultMlRuffToml = """
+        # ML/DL-tuned Ruff template (catches real bugs & imports without research-ML pedantry)
+        target-version = "py314"
+        line-length = 100
+
+        [lint]
+        select = ["E", "F", "I", "W", "B"]
+        ignore = [
+            "E501",   # long comments/log lines in research scripts
+            "B905",   # zip() without explicit strict=
+            "B007",   # unused loop control variable
+            "B008",   # function calls in default arguments (Typer/FastAPI/PyTorch)
+            "B023",   # synchronous lambda capturing loop variable
+            "B028",   # warnings.warn without explicit stacklevel
+        ]
+
+        [lint.per-file-ignores]
+        "notebooks/**/*.ipynb" = ["E402", "F401", "B018"]
+        "tests/**/*.py" = ["F401", "F841"]
+        """;
+
     public static string ResolveTargetDirectory(string devRoot, string name, string stack, string scope)
     {
         if (scope.Equals("academic", StringComparison.OrdinalIgnoreCase))
@@ -105,6 +126,7 @@ public sealed class ProjectScaffolder
         {
             Directory.CreateDirectory(Path.Combine(target, "src"));
             Directory.CreateDirectory(Path.Combine(target, "tests"));
+            await File.WriteAllTextAsync(Path.Combine(target, "ruff.toml"), DefaultMlRuffToml + "\n", ct).ConfigureAwait(false);
         }
 
         await ProcessRunner.RunAsync("git", new[] { "init", "-b", "main" }, target, 5000, ct: ct).ConfigureAwait(false);
