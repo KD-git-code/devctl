@@ -7,6 +7,7 @@ using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Commands;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Integrations;
 using DevCtl.Infrastructure.Persistence;
 
 ConsoleUi.Init();
@@ -27,6 +28,8 @@ return cmd switch
     "audit" => RunAudit(db, args.Skip(1).ToArray()),
     "commands" or "cmd" => RunCommandsCatalog(config, db, args.Skip(1).ToArray()),
     "sync" => await RunMorningSyncAsync(config, stateStore, db),
+    "roadmap" => await RunRoadmapAsync(config, stateStore, db, args.Skip(1).ToArray()),
+    "tasks" or "todo" => await RunTasksAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "open" => await RunOpenAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "run" or "exec" => await RunActionAsync(config, stateStore, db, args.Skip(1).ToArray()),
     "trust" => await RunTrustAsync(config, stateStore, db, args.Skip(1).ToArray(), ProjectTrustState.Trusted),
@@ -48,15 +51,17 @@ static int PrintUnknown(string cmd)
 
 static int PrintHelp()
 {
-    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.6.0");
+    ConsoleUi.Banner("Engineering Control Center · Forge / Vector / Meridian", "v0.7.0");
 
     var rows = new List<string[]>
     {
-        new[] { ConsoleUi.Accent("devctl [ui] [--view V] [--project P]"), "Launch native WPF Workstation UI (optionally deep-linked)" },
+        new[] { ConsoleUi.Accent("devctl [ui] [--view V] [--project P] [--tab T]"), "Launch native WPF Workstation UI (optionally deep-linked)" },
         new[] { ConsoleUi.Accent("devctl list [--stack S] [--dirty] [--pinned] [--all]"), "List repositories with branch, trust & governance" },
         new[] { ConsoleUi.Accent("devctl doctor"), "Run Meridian telemetry, PATH, Python, Vault & Git checks" },
         new[] { ConsoleUi.Accent("devctl commands [search]"), "List or search Universal Command Registry descriptors" },
         new[] { ConsoleUi.Accent("devctl sync"), "Morning Sync: fetch all active Git repos via Operations Engine" },
+        new[] { ConsoleUi.Accent("devctl roadmap <project>"), "Inspect ProjectStage.md implementation roadmap & progress" },
+        new[] { ConsoleUi.Accent("devctl tasks <project> [add \"<text>\" [--group G]]"), "View or add lightweight project tasks (devctl.db)" },
         new[] { ConsoleUi.Accent("devctl convs [project] [--limit N]"), "Browse Antigravity conversations (all or per project)" },
         new[] { ConsoleUi.Accent("devctl runs [project] [--limit N]"), "Inspect recent mlbridge Kaggle & local experiment runs" },
         new[] { ConsoleUi.Accent("devctl audit [--limit N] [--search Q]"), "Inspect redacted SQLite operational audit history" },
@@ -441,6 +446,90 @@ static async Task<int> RunMorningSyncAsync(DevCtlConfig cfg, DevCtlStateStore st
         ? $"  {ConsoleUi.Green("✓ " + res.Summary)} {ConsoleUi.Muted($"({res.DurationSec:F2}s · logged to devctl.db)")}\n"
         : $"  {ConsoleUi.Red("✕ " + res.Summary)} {ConsoleUi.Muted($"({res.DurationSec:F2}s · logged to devctl.db)")}\n");
     return res.Ok ? 0 : 1;
+}
+
+static async Task<int> RunRoadmapAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest)
+{
+    if (rest.Length == 0)
+    {
+        Console.WriteLine($"  Usage: {ConsoleUi.Accent("devctl roadmap <project>")}");
+        return 1;
+    }
+    var match = await FindProjectAsync(cfg, store, db, rest[0]);
+    if (match is null) return 1;
+
+    var svc = new RoadmapFileService();
+    var doc = svc.Load(match.FullPath);
+    if (doc is null)
+    {
+        Console.WriteLine($"  {ConsoleUi.Yellow("No ProjectStage.md or ROADMAP.md found")} in {match.Name}. Open Vector → Roadmap tab to create one.\n");
+        return 0;
+    }
+
+    ConsoleUi.Banner($"{match.Name} · {doc.FileName}", $"{doc.CompletedSteps}/{doc.TotalSteps} milestones ({doc.ProgressPercent:F0}%)");
+    var rows = doc.Stages.Select((s, i) =>
+    {
+        var st = s.Status switch
+        {
+            RoadmapStageStatus.Done => ConsoleUi.Green("DONE"),
+            RoadmapStageStatus.Active => ConsoleUi.Cyan("ACTIVE"),
+            _ => ConsoleUi.Muted("UPCOMING")
+        };
+        return new[]
+        {
+            ConsoleUi.Muted($"Stage {i + 1}"),
+            st,
+            ConsoleUi.White(s.Title),
+            ConsoleUi.Accent($"{s.DoneCount}/{s.TotalCount}")
+        };
+    }).ToList();
+    ConsoleUi.PrintTable(new[] { "STAGE", "STATUS", "TITLE", "STEPS" }, rows);
+    Console.WriteLine();
+    return 0;
+}
+
+static async Task<int> RunTasksAsync(DevCtlConfig cfg, DevCtlStateStore store, DevCtlDb db, string[] rest)
+{
+    if (rest.Length == 0)
+    {
+        Console.WriteLine($"  Usage: {ConsoleUi.Accent("devctl tasks <project> [add \"<title>\" [--group G]]")}");
+        return 1;
+    }
+    var match = await FindProjectAsync(cfg, store, db, rest[0]);
+    if (match is null) return 1;
+
+    if (rest.Length >= 3 && rest[1].Equals("add", StringComparison.OrdinalIgnoreCase))
+    {
+        string group = "General";
+        var parts = new List<string>();
+        for (int i = 2; i < rest.Length; i++)
+        {
+            if (rest[i] is "--group" or "-g" && i + 1 < rest.Length) group = rest[++i];
+            else parts.Add(rest[i]);
+        }
+        var title = string.Join(" ", parts).Trim();
+        if (string.IsNullOrWhiteSpace(title)) return 1;
+        var added = db.AddProjectTask(match.FullPath, title, group);
+        Console.WriteLine($"  {ConsoleUi.Green("✓")} Added task [{ConsoleUi.Cyan(added.GroupName)}]: {ConsoleUi.Bold(added.Title)}\n");
+        return 0;
+    }
+
+    var tasks = db.GetProjectTasks(match.FullPath);
+    ConsoleUi.Banner($"{match.Name} · Project Tasks", $"{tasks.Count(t => !t.IsCompleted)} active · {tasks.Count(t => t.IsCompleted)} completed");
+    if (tasks.Count == 0)
+    {
+        Console.WriteLine($"  {ConsoleUi.Muted("No tasks recorded yet.")} Add one via `devctl tasks {match.Name} add \"...\"`.\n");
+        return 0;
+    }
+    var rows = tasks.Select(t => new[]
+    {
+        t.IsCompleted ? ConsoleUi.Green("[x]") : ConsoleUi.Yellow("[ ]"),
+        ConsoleUi.Cyan(t.GroupName),
+        t.IsCompleted ? ConsoleUi.Muted(t.Title) : ConsoleUi.White(t.Title)
+    }).ToList();
+    ConsoleUi.PrintTable(new[] { "DONE", "GROUP", "TASK" }, rows);
+    Console.WriteLine();
+    return 0;
 }
 
 static int RunAudit(DevCtlDb db, string[] rest)

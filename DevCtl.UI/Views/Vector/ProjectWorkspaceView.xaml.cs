@@ -20,6 +20,9 @@ public partial class ProjectWorkspaceView : UserControl
     private CancellationTokenSource? _activeRunCts;
     private GswIdentityReport? _gswReport;
     private GitWorkbenchView? _gitWorkbench;
+    private VectorRoadmapView? _roadmapView;
+    private VectorTasksView? _tasksView;
+    private VectorMlBridgeView? _mlBridgeView;
 
     public ProjectInfo CurrentProject => _project;
 
@@ -49,6 +52,9 @@ public partial class ProjectWorkspaceView : UserControl
             {
                 _project = refreshed;
                 _gitWorkbench?.UpdateProject(refreshed);
+                _roadmapView?.UpdateProject(refreshed);
+                _tasksView?.UpdateProject(refreshed);
+                _mlBridgeView?.UpdateProject(refreshed);
                 RenderProject();
             }
         });
@@ -105,15 +111,12 @@ public partial class ProjectWorkspaceView : UserControl
         if (!TxtNote.IsFocused) TxtNote.Text = _project.Note;
 
         TabChats.Content = $"AG Chats ({_project.ConversationCount})";
+        var openTaskCount = _state.Db.GetProjectTasks(_project.FullPath).Count(t => !t.IsCompleted);
+        TabTasks.Content = $"Tasks ({openTaskCount})";
+        TabMl.Content = _project.Governance.HasMlBridgeToml ? "MLBridge ●" : "MLBridge";
+
         LstChats.ItemsSource = _project.Conversations.Select(c => new ConvRowVm(c, scanArtifacts: true)).ToList();
         EmptyChats.Visibility = _project.ConversationCount == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        var projRuns = _state.MlRuns.Where(r => r.Project.Equals(_project.Name, StringComparison.OrdinalIgnoreCase))
-            .Select(r => new MlRunRowVm(r)).ToList();
-        GridProjMlRuns.ItemsSource = projRuns;
-        TxtMlSummary.Text = _project.Governance.HasMlBridgeToml
-            ? $".mlbridge.toml detected · {projRuns.Count} run(s) logged in ~/.local/share/mlbridge/runs.db. Full interactive push/pull deck arrives in Phase 4."
-            : "No .mlbridge.toml detected in this project. Run `mlbridge init` inside this repo to link Kaggle datasets & kernels.";
     }
 
     private async Task LoadGswAsync()
@@ -160,24 +163,49 @@ public partial class ProjectWorkspaceView : UserControl
         _activeTab = tab;
         TabOverview.Style = Application.Current.Resources[tab == "Overview" ? "VectorTabActive" : "VectorTab"] as Style;
         TabGit.Style = Application.Current.Resources[tab == "Git" ? "VectorTabActive" : "VectorTab"] as Style;
+        TabRoadmap.Style = Application.Current.Resources[tab == "Roadmap" ? "VectorTabActive" : "VectorTab"] as Style;
+        TabTasks.Style = Application.Current.Resources[tab == "Tasks" ? "VectorTabActive" : "VectorTab"] as Style;
+        TabMl.Style = Application.Current.Resources[tab == "Ml" ? "VectorTabActive" : "VectorTab"] as Style;
         TabRun.Style = Application.Current.Resources[tab == "Run" ? "VectorTabActive" : "VectorTab"] as Style;
         TabChats.Style = Application.Current.Resources[tab == "Chats" ? "VectorTabActive" : "VectorTab"] as Style;
-        TabMl.Style = Application.Current.Resources[tab == "Ml" ? "VectorTabActive" : "VectorTab"] as Style;
 
         bool isGit = tab == "Git";
+        bool isRoadmap = tab == "Roadmap";
+        bool isTasks = tab == "Tasks";
+        bool isMl = tab == "Ml";
+
         if (isGit && _gitWorkbench is null)
         {
             _gitWorkbench = new GitWorkbenchView(_state, _project);
             PanelGitWorkbench.Content = _gitWorkbench;
         }
+        if (isRoadmap && _roadmapView is null)
+        {
+            _roadmapView = new VectorRoadmapView(_state, _project);
+            PanelRoadmapHost.Content = _roadmapView;
+        }
+        if (isTasks && _tasksView is null)
+        {
+            _tasksView = new VectorTasksView(_state, _project, activeCount => TabTasks.Content = $"Tasks ({activeCount})");
+            PanelTasksHost.Content = _tasksView;
+        }
+        if (isMl && _mlBridgeView is null)
+        {
+            _mlBridgeView = new VectorMlBridgeView(_state, _project);
+            PanelMlHost.Content = _mlBridgeView;
+        }
 
         PanelGitWorkbench.Visibility = isGit ? Visibility.Visible : Visibility.Collapsed;
-        StandardTabsScroll.Visibility = isGit ? Visibility.Collapsed : Visibility.Visible;
+        PanelRoadmapHost.Visibility = isRoadmap ? Visibility.Visible : Visibility.Collapsed;
+        PanelTasksHost.Visibility = isTasks ? Visibility.Visible : Visibility.Collapsed;
+        PanelMlHost.Visibility = isMl ? Visibility.Visible : Visibility.Collapsed;
+
+        bool isStandard = !(isGit || isRoadmap || isTasks || isMl);
+        StandardTabsScroll.Visibility = isStandard ? Visibility.Visible : Visibility.Collapsed;
 
         PanelOverview.Visibility = tab == "Overview" ? Visibility.Visible : Visibility.Collapsed;
         PanelRun.Visibility = tab == "Run" ? Visibility.Visible : Visibility.Collapsed;
         PanelChats.Visibility = tab == "Chats" ? Visibility.Visible : Visibility.Collapsed;
-        PanelMl.Visibility = tab == "Ml" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void BtnBack_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Repositories");

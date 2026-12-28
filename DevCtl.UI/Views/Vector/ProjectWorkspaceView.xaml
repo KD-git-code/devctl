@@ -81,16 +81,21 @@
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="TabOverview" Content="Overview" Style="{StaticResource VectorTabActive}" Tag="Overview" Click="Tab_Click"/>
                 <Button x:Name="TabGit" Content="Git Workbench" Style="{StaticResource VectorTab}" Tag="Git" Click="Tab_Click"/>
+                <Button x:Name="TabRoadmap" Content="Roadmap" Style="{StaticResource VectorTab}" Tag="Roadmap" Click="Tab_Click"/>
+                <Button x:Name="TabTasks" Content="Tasks (0)" Style="{StaticResource VectorTab}" Tag="Tasks" Click="Tab_Click"/>
+                <Button x:Name="TabMl" Content="MLBridge" Style="{StaticResource VectorTab}" Tag="Ml" Click="Tab_Click"/>
                 <Button x:Name="TabRun" Content="Run &amp; Verify" Style="{StaticResource VectorTab}" Tag="Run" Click="Tab_Click"/>
                 <Button x:Name="TabChats" Content="AG Chats (0)" Style="{StaticResource VectorTab}" Tag="Chats" Click="Tab_Click"/>
-                <Button x:Name="TabMl" Content="MLBridge" Style="{StaticResource VectorTab}" Tag="Ml" Click="Tab_Click"/>
             </StackPanel>
         </Border>
 
-        <!-- FULL-VIEWPORT GIT WORKBENCH HOST (Own internal virtualized scrolling) -->
+        <!-- FULL-VIEWPORT MODULE HOSTS (Own internal scrolling / virtualization) -->
         <ContentControl x:Name="PanelGitWorkbench" Grid.Row="2" Visibility="Collapsed"/>
+        <ContentControl x:Name="PanelRoadmapHost" Grid.Row="2" Visibility="Collapsed"/>
+        <ContentControl x:Name="PanelTasksHost" Grid.Row="2" Visibility="Collapsed"/>
+        <ContentControl x:Name="PanelMlHost" Grid.Row="2" Visibility="Collapsed"/>
 
-        <!-- SCROLLABLE TAB CONTENT HOST (Overview, Run, Chats, MLBridge) -->
+        <!-- SCROLLABLE TAB CONTENT HOST (Overview, Run, Chats) -->
         <ScrollViewer x:Name="StandardTabsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <Grid>
                 <!-- TAB 1: OVERVIEW, GIT & DUAL-CONTEXT GSW GUARD -->
@@ -261,34 +266,6 @@
                             <Button Content="+ Start New AG Chat" Style="{StaticResource BtnPrimary}" Click="BtnNewAg_Click"/>
                         </StackPanel>
                     </Border>
-                </StackPanel>
-
-                <!-- TAB 4: MLBRIDGE STATUS PREVIEW -->
-                <StackPanel x:Name="PanelMl" Visibility="Collapsed">
-                    <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Text="MLBRIDGE / KAGGLE INTEGRATION" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
-                            <TextBlock x:Name="TxtMlSummary" Text="" Style="{StaticResource Text.Subtitle}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                    <DataGrid x:Name="GridProjMlRuns" MaxHeight="340">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="ID" Binding="{Binding IdLabel}" Width="56" FontFamily="{StaticResource Font.Mono}"/>
-                            <DataGridTextColumn Header="ACTION" Binding="{Binding Action}" Width="120" FontFamily="{StaticResource Font.Mono}"/>
-                            <DataGridTemplateColumn Header="STATUS" Width="90">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{Binding StatusBg}" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
-                                            <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusFg}"/>
-                                        </Border>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="SHA" Binding="{Binding ShortSha}" Width="80" FontFamily="{StaticResource Font.Mono}"/>
-                            <DataGridTextColumn Header="KAGGLE REF" Binding="{Binding KaggleRef}" Width="*"/>
-                            <DataGridTextColumn Header="DURATION" Binding="{Binding DurationLabel}" Width="80" FontFamily="{StaticResource Font.Mono}"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

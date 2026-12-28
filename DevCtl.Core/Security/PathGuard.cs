@@ -8,7 +8,7 @@ public static class PathGuard
 {
     private static readonly HashSet<string> SafeTextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".md", ".markdown", ".txt", ".toml", ".json", ".jsonc", ".yaml", ".yml",
+        ".md", ".markdown", ".txt", ".toml", ".json", ".jsonc", ".ipynb", ".yaml", ".yml",
         ".py", ".cs", ".xaml", ".csproj", ".sln", ".props", ".targets",
         ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css", ".scss", ".html", ".xml",
         ".gitignore", ".gitattributes", ".editorconfig", ".cfg", ".ini", ".log", ".csv"

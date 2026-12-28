@@ -9,7 +9,7 @@ namespace DevCtl.Infrastructure.Persistence;
 /// Replaces ad-hoc JSON writes for audit logs, trust state, project metadata,
 /// command MRU history, and project tasks (TaskDash bridge ready).
 /// </summary>
-public sealed class DevCtlDb
+public sealed class DevCtlDb : IProjectTaskStore
 {
     public string DbPath { get; }
 
@@ -298,5 +298,114 @@ public sealed class DevCtlDb
             map[id] = new CommandUsageStat(id, r.GetInt32(1), dt.ToUniversalTime());
         }
         return map;
+    }
+
+    // ==================== PROJECT TASKS (TASKDASH BRIDGE READY) ====================
+
+    public IReadOnlyList<ProjectTaskItem> GetProjectTasks(string projectPath)
+    {
+        var list = new List<ProjectTaskItem>();
+        var norm = NormalizeProjectPath(projectPath);
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, project_path, title, group_name, is_completed, taskdash_id, created_utc, updated_utc
+            FROM project_tasks
+            WHERE project_path = $p
+            ORDER BY is_completed ASC, group_name ASC, created_utc DESC
+            """;
+        cmd.Parameters.AddWithValue("$p", norm);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            DateTime.TryParse(r.GetString(6), out var created);
+            DateTime.TryParse(r.GetString(7), out var updated);
+            Guid? tdGuid = !r.IsDBNull(5) && Guid.TryParse(r.GetString(5), out var parsedGuid) ? parsedGuid : null;
+            list.Add(new ProjectTaskItem(
+                Id: r.GetString(0),
+                ProjectPath: r.GetString(1),
+                Title: r.GetString(2),
+                GroupName: r.GetString(3),
+                IsCompleted: r.GetInt32(4) != 0,
+                TaskDashTaskId: tdGuid,
+                CreatedUtc: created.ToUniversalTime(),
+                UpdatedUtc: updated.ToUniversalTime()));
+        }
+        return list;
+    }
+
+    public ProjectTaskItem AddProjectTask(string projectPath, string title, string groupName = "General")
+    {
+        var id = Guid.NewGuid().ToString("D");
+        var norm = NormalizeProjectPath(projectPath);
+        var cleanTitle = (title ?? "").Trim();
+        var cleanGroup = string.IsNullOrWhiteSpace(groupName) ? "General" : groupName.Trim();
+        var now = DateTime.UtcNow;
+        var iso = now.ToString("O");
+
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO project_tasks(id, project_path, title, group_name, is_completed, taskdash_id, created_utc, updated_utc)
+            VALUES ($id, $p, $t, $g, 0, NULL, $c, $u)
+            """;
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$p", norm);
+        cmd.Parameters.AddWithValue("$t", cleanTitle);
+        cmd.Parameters.AddWithValue("$g", cleanGroup);
+        cmd.Parameters.AddWithValue("$c", iso);
+        cmd.Parameters.AddWithValue("$u", iso);
+        cmd.ExecuteNonQuery();
+
+        return new ProjectTaskItem(id, norm, cleanTitle, cleanGroup, false, null, now, now);
+    }
+
+    public bool ToggleProjectTask(string taskId, bool isCompleted)
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "UPDATE project_tasks SET is_completed = $c, updated_utc = $u WHERE id = $id";
+        cmd.Parameters.AddWithValue("$c", isCompleted ? 1 : 0);
+        cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", taskId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public bool UpdateProjectTask(string taskId, string title, string groupName)
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "UPDATE project_tasks SET title = $t, group_name = $g, updated_utc = $u WHERE id = $id";
+        cmd.Parameters.AddWithValue("$t", (title ?? "").Trim());
+        cmd.Parameters.AddWithValue("$g", string.IsNullOrWhiteSpace(groupName) ? "General" : groupName.Trim());
+        cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", taskId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public bool DeleteProjectTask(string taskId)
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "DELETE FROM project_tasks WHERE id = $id";
+        cmd.Parameters.AddWithValue("$id", taskId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public bool LinkTaskDashId(string taskId, Guid? taskDashTaskId)
+    {
+        using var con = OpenConnection();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "UPDATE project_tasks SET taskdash_id = $td, updated_utc = $u WHERE id = $id";
+        cmd.Parameters.AddWithValue("$td", taskDashTaskId.HasValue ? taskDashTaskId.Value.ToString("D") : DBNull.Value);
+        cmd.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", taskId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    private static string NormalizeProjectPath(string p)
+    {
+        try { return Path.GetFullPath(p).TrimEnd('\\', '/'); }
+        catch { return (p ?? "").Trim(); }
     }
 }

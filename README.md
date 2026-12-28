@@ -2,12 +2,16 @@
 
 Native Windows `.NET 8` WPF + CLI **Engineering Control Center** for `C:\Users\Hp\dev`.
 
-## Architecture & Visual Identity (v0.6.0 — Phase 3)
+## Architecture & Visual Identity (v0.7.0 — Phase 4)
 
 DevCtl uses **one permanent tactile visual system** (0% idle CPU — static GPU-cached machined micro-texture, brushed metallic tonal depth, cross-fading contextual accents, and configurable transition speed in Settings) across three contextual workspace identities:
 
 - **FORGE** (Warm obsidian charcoal + brushed satin copper `#D2865C`): Global Control Deck, Morning Sync, Repository directory, smooth-resizing Universal Command Palette (`Ctrl+K`), collapsible Operations Drawer (`Ctrl+J`), and bottom telemetry strip.
-- **VECTOR** (Brushed steel-blue `#74A1C8` accent): Dedicated full-page Project Workspaces featuring the isolated **Vector Git Workbench** (vertical interactive commit DAG with drag-to-pan + Newest/Chronological toggle, inline native **`git-delta`** ANSI diff viewer, Working Tree explorer, stdin-safe `git commit -F -`, branch switcher/creator, live `.git` FileSystemWatcher, and dual-context `gsw` author + `gh`/GCM pre-push guard), guarded Run & Verify deck, linked Antigravity conversations, and MLBridge preview.
+- **VECTOR** (Brushed steel-blue `#74A1C8` accent): Dedicated full-page Project Workspaces featuring:
+  - **Isolated Git Workbench:** Vertical commit DAG with drag-to-pan + Newest/Chronological toggle, inline native **`git-delta`** ANSI diff viewer, Working Tree explorer, stdin-safe `git commit -F -`, branch switcher/creator, live `.git` watcher, and dual-context `gsw` author + `gh`/GCM pre-push guard.
+  - **MLBridge Control Deck:** Spec-compliant `.mlbridge.toml` parsing (`Tomlyn`), local synced assets & notebooks inventory, guarded `Dry Run`, `Push Dataset`, `Push Kernel`, `Pull Outputs`, and project `runs.db` history.
+  - **Implementation Roadmap Editor:** Auto-detects `ProjectStage.md` / `ROADMAP.md` with structured stage cards, interactive checkboxes, stage priority reordering (`▲`/`▼`), status cycling, non-destructive prose preservation, and Raw Markdown editing.
+  - **Project Task List:** Calm, grouped checklist persisted in `devctl.db` (`project_tasks`) with GUID + `taskdash_id` sync schema ready for TaskDash Plugin API v1.0.
 - **MERIDIAN** (Mineral teal `#59AFA7` accent): Systems Observatory, Environment Doctor (RAM, NVMe drives, RTX 4050 GPU/VRAM, PATH, Python `.venv`, 14-tool CLI suite, Obsidian vaults, Antigravity rules, Git hygiene), and filterable SQLite Audit Log.
 
 ## Universal Command Registry & Async Operations Center

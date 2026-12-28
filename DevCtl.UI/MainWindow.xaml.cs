@@ -95,9 +95,11 @@ public partial class MainWindow : Window
                 _initialTab = args[++i].ToLowerInvariant() switch
                 {
                     "git" or "workbench" => "Git",
+                    "roadmap" or "stage" or "stages" => "Roadmap",
+                    "tasks" or "todo" => "Tasks",
                     "run" or "verify" => "Run",
                     "chats" or "ag" => "Chats",
-                    "ml" or "mlbridge" => "Ml",
+                    "ml" or "mlbridge" or "kaggle" => "Ml",
                     _ => "Overview"
                 };
             }

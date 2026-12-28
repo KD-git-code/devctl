@@ -3,6 +3,7 @@ using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
+using DevCtl.Infrastructure.Integrations;
 using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.Infrastructure.Commands;
@@ -492,6 +493,168 @@ public static class BuiltInCommands
         RegisterProjectLauncher(registry, "project.open-lazygit", "Open LazyGit in Project", "Launch LazyGit terminal UI inside this repository", new[] { "lazygit", "lg" }, p => AppLauncher.OpenLazyGit(p.FullPath));
         RegisterProjectLauncher(registry, "project.open-explorer", "Open Project in Explorer", "Reveal repository folder in Windows Explorer", new[] { "explorer", "folder" }, p => AppLauncher.OpenInExplorer(p.FullPath));
         RegisterProjectLauncher(registry, "project.open-github", "Open GitHub Remote in Browser", "Open repository origin URL in default browser", new[] { "github", "remote", "browser" }, p => AppLauncher.OpenUrl(p.Git.WebRemoteUrl));
+
+        // ==================== MLBRIDGE, ROADMAP & TASKS ====================
+        var mlBridge = new MlBridgeService();
+        var roadmapSvc = new RoadmapFileService();
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "mlbridge.init",
+            DisplayName: "MLBridge — Initialize .mlbridge.toml",
+            Description: "Create a canonical .mlbridge.toml Kaggle sync configuration in this repository",
+            Category: "MLBridge",
+            Aliases: new[] { "mlbridge init", "init kaggle", "setup mlbridge" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: _ => "mlbridge init --user krishnealdutta",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await mlBridge.InitAsync(ctx.ActiveProject!.FullPath, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestFullRefresh: ok);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "mlbridge.push-dry",
+            DisplayName: "MLBridge — Dry-Run Dataset Sync",
+            Description: "Stage & validate configured src/ and notebooks/ without uploading to Kaggle",
+            Category: "MLBridge",
+            Aliases: new[] { "mlbridge dry run", "kaggle dry run", "mlbridge preview" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: true, // Runs repo lint_cmd/smoke_cmd pre-push checks
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("message", "Version Note", "Sync code & notebooks", Required: false, DefaultValue: "Sync code & notebooks")
+            },
+            PreviewCommandLine: ctx => $"mlbridge push --dry-run -m \"{ctx.GetParam("message", "Sync code & notebooks")}\"",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await mlBridge.PushDatasetAsync(
+                    ctx.ActiveProject!.FullPath, ctx.GetParam("message", "Sync code & notebooks"),
+                    dryRun: true, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "mlbridge.push",
+            DisplayName: "MLBridge — Push Dataset to Kaggle",
+            Description: "Run pre-push checks and upload configured code & notebooks to Kaggle Dataset",
+            Category: "MLBridge",
+            Aliases: new[] { "mlbridge push", "mlbridge sync", "kaggle push" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: true,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("message", "Version Message", "Sync code & notebooks", Required: false, DefaultValue: "Sync code & notebooks")
+            },
+            PreviewCommandLine: ctx => $"mlbridge push -m \"{ctx.GetParam("message", "Sync code & notebooks")}\"",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await mlBridge.PushDatasetAsync(
+                    ctx.ActiveProject!.FullPath, ctx.GetParam("message", "Sync code & notebooks"),
+                    dryRun: false, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestFullRefresh: ok);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "mlbridge.push-kernel",
+            DisplayName: "MLBridge — Push Kaggle Kernel Notebook",
+            Description: "Push a registered kernel from [kaggle.kernels.<name>] in .mlbridge.toml",
+            Category: "MLBridge",
+            Aliases: new[] { "push kernel", "mlbridge kernel" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("kernel", "Kernel Key", "e.g. train", Required: true, ValidationPattern: @"^[A-Za-z0-9._\-]+$")
+            },
+            PreviewCommandLine: ctx => $"mlbridge push-kernel {ctx.GetParam("kernel")}",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await mlBridge.PushKernelAsync(
+                    ctx.ActiveProject!.FullPath, ctx.GetParam("kernel"), dryRun: false,
+                    onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestFullRefresh: ok);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "mlbridge.pull",
+            DisplayName: "MLBridge — Pull Finished Kaggle Outputs",
+            Description: "Download finished Kaggle notebook outputs & summary into models/",
+            Category: "MLBridge",
+            Aliases: new[] { "mlbridge pull", "kaggle pull", "pull outputs" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: true,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("slug", "Kaggle Kernel Slug", "e.g. krishnealdutta/rsna-train", Required: true, ValidationPattern: @"^[A-Za-z0-9._/\-]+$")
+            },
+            PreviewCommandLine: ctx => $"mlbridge pull {ctx.GetParam("slug")}",
+            Handler: async (ctx, ct) =>
+            {
+                var (ok, msg, output) = await mlBridge.PullKernelOutputsAsync(
+                    ctx.ActiveProject!.FullPath, ctx.GetParam("slug"), ctx.GetParam("tag"),
+                    onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestFullRefresh: ok);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "roadmap.create",
+            DisplayName: "Create ProjectStage.md Roadmap",
+            Description: "Scaffold a structured ProjectStage.md implementation roadmap in the active repository",
+            Category: "Roadmap",
+            Aliases: new[] { "new roadmap", "init roadmap", "projectstage" },
+            Risk: CommandRiskLevel.Mutating,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: Array.Empty<CommandParamSpec>(),
+            PreviewCommandLine: ctx => $"Create {ctx.ActiveProject?.Name}/ProjectStage.md",
+            Handler: async (ctx, ct) =>
+            {
+                var p = ctx.ActiveProject!;
+                var (ok, _, msg) = await roadmapSvc.CreateDefaultAsync(p.FullPath, p.Name, ct).ConfigureAwait(false);
+                return new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1);
+            }));
+
+        registry.Register(new DevCommandDescriptor(
+            Id: "tasks.add",
+            DisplayName: "Add Project Task",
+            Description: "Add a lightweight checklist task to the active repository (stored in devctl.db)",
+            Category: "Tasks",
+            Aliases: new[] { "add task", "todo", "new task" },
+            Risk: CommandRiskLevel.ReadOnly,
+            RequiresProjectContext: true,
+            ExecutesProjectCode: false,
+            TrackInOperations: false,
+            DefaultShortcut: null,
+            Parameters: new[]
+            {
+                new CommandParamSpec("title", "Task Description", "e.g. Run ablation on fold 2", Required: true)
+            },
+            Handler: (ctx, _) =>
+            {
+                var p = ctx.ActiveProject!;
+                var title = ctx.GetParam("title");
+                db.AddProjectTask(p.FullPath, title, ctx.GetParam("group", "General"));
+                return Task.FromResult(new CommandExecutionResult(true, $"Added task: {title}"));
+            }));
 
         // ==================== OPERATIONS MANAGEMENT ====================
         registry.Register(new DevCommandDescriptor(
