@@ -87,11 +87,26 @@ jobs:
       - name: Run unit & security tests on Linux
         run: dotnet test DevCtl.Tests/DevCtl.Tests.csproj -c Release --no-build --verbosity normal
 
-      - name: Linux CLI & packaging script smoke check
+      - name: Linux CLI & packaging bundle verification
         run: |
           bash -n build-linux.sh
-          dotnet run --project DevCtl.Cli/DevCtl.Cli.csproj -c Release --no-build -- version
-          DEVCTL_DATA_DIR=/tmp/devctl-ci-smoke dotnet run --project DevCtl.Cli/DevCtl.Cli.csproj -c Release --no-build -- doctor || true
+          SKIP_TESTS=1 bash build-linux.sh
+          (cd dist && sha256sum -c SHA256SUMS-linux.txt)
+          rm -rf /tmp/devctl-linux-pkg /tmp/devctl-pkg-clean
+          mkdir -p /tmp/devctl-linux-pkg /tmp/devctl-pkg-clean
+          tar -xzf dist/DevCtl-v*-linux-x64.tar.gz -C /tmp/devctl-linux-pkg
+          /tmp/devctl-linux-pkg/linux-x64/bin/devctl version
+          DEVCTL_DATA_DIR=/tmp/devctl-pkg-clean /tmp/devctl-linux-pkg/linux-x64/bin/devctl doctor || true
+          test -x /tmp/devctl-linux-pkg/linux-x64/DevCtl.UI.Avalonia
+
+      - name: Upload Linux packaging bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: devctl-linux-x64-bundle
+          path: |
+            dist/DevCtl-v*-linux-x64.tar.gz
+            dist/SHA256SUMS-linux.txt
+          retention-days: 7
 
   security-guardrails:
     name: Static Security & Privilege Gate

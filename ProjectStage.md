@@ -57,7 +57,8 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] **Phase 3 (`v0.9.8`):** Inno Setup 6 Windows Installer (`PrivilegesRequired=lowest`, `asInvoker`, User PATH + bundled `gsw` shim) + C# 6-Step Phase 2 First-Run Onboarding Wizard (`--onboarding` & `DEVCTL_DATA_DIR`)
 - [x] **Phase 4A (`v0.9.9`):** `.NET 10` LTS Upgrade (patched SQLite `10.0.16`), Cross-Platform `PlatformEnv` (`/proc/meminfo`, `/proc/stat`, `/sys/class/drm`, XDG paths, POSIX PATH & venvs), Native Linux CLI & Cloud Dual-OS CI (`windows-latest` + `ubuntu-latest`)
 - [x] **Phase 4B (`v1.0.0`):** Cross-Platform `DevCtl.UI.Avalonia` Desktop UI (`Avalonia 11.3.24` + `ScottPlot.Avalonia` live oscilloscope + Radial Repo Visualizer) + Linux Packaging (`build-linux.sh` tar.gz/AppImage & `devctl.desktop`) verified on `ubuntu-latest` CI
-- [ ] **Phase 5 (`v1.0.0`):** Clean-Machine & Cross-Platform Verification Matrix
+- [x] **Phase 5 (`v1.0.0`):** Clean-Machine & Cross-Platform Verification Matrix (multi-drive/Linux hardware tests, clean-slate `DEVCTL_DATA_DIR` verification script, Windows Sandbox `.wsb`, and live `ubuntu-latest` Linux `tar.gz` bundle verification)
+- [ ] **Phase 6 (`v1.0.0` Release Gate):** Full Avalonia UI Cross-Platform Parity (Command Palette, Ops Drawer, Vector Git Workbench, 4-Deck Meridian, 6-Step Onboarding Modal) -> Dual Windows + Linux `v1.0.0` GitHub Release
 
 ## Stage 8: Optional Ecosystem Bridges [optional]
 - [ ] `TaskDash.Plugin.DevCtlBridge` bi-directional task sync

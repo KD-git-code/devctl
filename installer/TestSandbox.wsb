@@ -1,0 +1,17 @@
+<!--
+  DevCtl Clean-Machine Windows Sandbox Configuration
+  Double-click this file on Windows 11 Pro/Enterprise (with Windows Sandbox enabled)
+  to launch a 100% disposable clean Windows VM with the dist\ folder mounted read-only
+  at C:\Users\WDAGUtilityAccount\Desktop\DevCtlDist for testing the Inno Setup installer.
+-->
+<Configuration>
+  <Networking>Enable</Networking>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\Users\Hp\dev\systems\devctl\dist</HostFolder>
+      <SandboxFolder>C:\Users\WDAGUtilityAccount\Desktop\DevCtlDist</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+</Configuration>
