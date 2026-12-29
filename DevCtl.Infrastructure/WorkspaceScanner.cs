@@ -160,7 +160,10 @@ public sealed class WorkspaceScanner
             return true;
         if (File.Exists(Path.Combine(dir, "AGENTS.md")))
             return true;
-        if (File.Exists(Path.Combine(dir, "pyproject.toml")) || File.Exists(Path.Combine(dir, "package.json")))
+        if (File.Exists(Path.Combine(dir, "pyproject.toml")) ||
+            File.Exists(Path.Combine(dir, "package.json")) ||
+            File.Exists(Path.Combine(dir, "Cargo.toml")) ||
+            File.Exists(Path.Combine(dir, "go.mod")))
             return true;
         try
         {
@@ -175,6 +178,7 @@ public sealed class WorkspaceScanner
     {
         try
         {
+            var norm = dir.Replace('\\', '/');
             if (Directory.EnumerateFiles(dir, "*.sln").Any() || Directory.EnumerateFiles(dir, "*.csproj").Any())
                 return ProjectStack.DotNet;
             if (File.Exists(Path.Combine(dir, "package.json")))
@@ -186,9 +190,11 @@ public sealed class WorkspaceScanner
             if (File.Exists(Path.Combine(dir, "pyproject.toml")) ||
                 Directory.EnumerateFiles(dir, "*.py").Any())
                 return ProjectStack.PythonMl;
-            if (dir.Contains("\\systems\\", StringComparison.OrdinalIgnoreCase))
+            if (File.Exists(Path.Combine(dir, "Cargo.toml")) ||
+                File.Exists(Path.Combine(dir, "go.mod")) ||
+                norm.Contains("/systems/", StringComparison.OrdinalIgnoreCase))
                 return ProjectStack.Systems;
-            if (dir.Contains("\\web\\", StringComparison.OrdinalIgnoreCase))
+            if (norm.Contains("/web/", StringComparison.OrdinalIgnoreCase))
                 return ProjectStack.WebNode;
         }
         catch { }

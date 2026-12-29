@@ -40,9 +40,13 @@ public partial class App : Application
         base.OnStartup(e);
 
         var sc = new ServiceCollection();
-        sc.AddSingleton(_ => DevCtlConfig.CreateDefault());
         sc.AddSingleton<DevCtlStateStore>();
         sc.AddSingleton<DevCtlDb>();
+        sc.AddSingleton(sp =>
+        {
+            var db = sp.GetRequiredService<DevCtlDb>();
+            return DevCtlConfig.CreateDefault(db.GetConfiguredDevRoot(), db.GetConfiguredVaultsRoot());
+        });
         sc.AddSingleton<DevCtlCacheService>();
         sc.AddSingleton<BuildCacheService>();
         sc.AddSingleton<GswService>();
@@ -79,7 +83,7 @@ public partial class App : Application
         if (ex is null) return;
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DevCtl");
+            var dir = DevCtlConfig.ResolveDataDirectory();
             Directory.CreateDirectory(dir);
             var safe = SecretRedactor.Redact($"[{DateTimeOffset.Now:O}]\n{ex}\n");
             File.WriteAllText(Path.Combine(dir, "last-crash.log"), safe);

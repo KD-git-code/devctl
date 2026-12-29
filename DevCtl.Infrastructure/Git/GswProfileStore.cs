@@ -6,7 +6,7 @@ namespace DevCtl.Infrastructure.Git;
 
 /// <summary>
 /// Shared non-secret Git account profile registry at %USERPROFILE%\.config\gsw\accounts.json.
-/// Consumed identically by both DevCtl and C:\Users\Hp\.local\bin\gsw.ps1.
+/// Consumed identically by both DevCtl and the standalone `gsw` CLI.
 /// </summary>
 public sealed partial class GswProfileStore
 {
@@ -207,6 +207,61 @@ public sealed partial class GswProfileStore
 
     private static bool ContainsControlOrShellChars(string s)
         => s.Any(c => char.IsControl(c)) || s.IndexOfAny(new[] { ';', '|', '&', '`', '$', '<', '>' }) >= 0;
+
+    /// <summary>
+    /// Pins a workspace folder fragment (e.g. "academic", "work", "systems") to the target profile
+    /// and removes that exact fragment from other profiles so folder inheritance stays unambiguous.
+    /// </summary>
+    public (bool Ok, string Message) PinFolderFragment(string profileId, string folderFragment)
+    {
+        var cleanId = (profileId ?? "").Trim().ToLowerInvariant();
+        var cleanFrag = (folderFragment ?? "").Trim().Trim('\\', '/');
+        if (string.IsNullOrWhiteSpace(cleanFrag) || ContainsControlOrShellChars(cleanFrag))
+            return (false, "Invalid folder name.");
+
+        var list = LoadAll().ToList();
+        var target = list.FirstOrDefault(p => p.Id.Equals(cleanId, StringComparison.OrdinalIgnoreCase));
+        if (target is null)
+            return (false, $"Profile '{profileId}' not found.");
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            var p = list[i];
+            var frags = p.AutoMatchPathFragments
+                .Where(f => !f.Equals(cleanFrag, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (p.Id.Equals(cleanId, StringComparison.OrdinalIgnoreCase))
+                frags.Add(cleanFrag);
+            list[i] = p with { AutoMatchPathFragments = frags.ToArray() };
+        }
+
+        SaveAll(list);
+        return (true, $"Pinned folder '{cleanFrag}\\' → {target.Label} ({target.GhAccount})");
+    }
+
+    public GswProfile? FindByPathFragment(string fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return null;
+        var norm = fullPath.Replace('\\', '/').TrimEnd('/') + "/";
+        var profiles = LoadAll();
+        GswProfile? best = null;
+        int bestLen = 0;
+        foreach (var p in profiles)
+        {
+            foreach (var rawFrag in p.AutoMatchPathFragments)
+            {
+                var f = (rawFrag ?? "").Trim().Replace('\\', '/').Trim('/');
+                if (string.IsNullOrEmpty(f)) continue;
+                var token = "/" + f + "/";
+                if (norm.Contains(token, StringComparison.OrdinalIgnoreCase) && f.Length > bestLen)
+                {
+                    best = p;
+                    bestLen = f.Length;
+                }
+            }
+        }
+        return best;
+    }
 
     private void SaveAll(IReadOnlyList<GswProfile> profiles)
     {

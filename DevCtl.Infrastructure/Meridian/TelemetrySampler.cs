@@ -7,7 +7,7 @@ namespace DevCtl.Infrastructure.Meridian;
 
 /// <summary>
 /// Ultra-lightweight native Win32 telemetry sampler (GlobalMemoryStatusEx + GetSystemTimes).
-/// Zero PowerShell/WMI overhead; throttles nvidia-smi so Optimus RTX 4050 D3 standby stays cool.
+/// Zero PowerShell/WMI overhead; throttles nvidia-smi so Optimus discrete GPUs stay in D3 standby.
 /// </summary>
 public sealed class TelemetrySampler
 {
@@ -46,7 +46,7 @@ public sealed class TelemetrySampler
     private ulong _prevUser;
     private bool _hasPrevCpu;
     private DateTime _lastGpuProbeUtc = DateTime.MinValue;
-    private (int Used, int Total, int Temp, int Util, bool Active) _cachedGpu = (0, 6144, 0, 0, false);
+    private (int Used, int Total, int Temp, int Util, bool Active) _cachedGpu = (0, 0, 0, 0, false);
 
     public async Task<TelemetrySample> SampleAsync(bool allowGpuProbe = false, CancellationToken ct = default)
     {
@@ -84,7 +84,7 @@ public sealed class TelemetrySampler
                     int.TryParse(parts[2], out var temp);
                     int.TryParse(parts[3], out var util);
                     bool active = used > 64 || util > 0 || temp > 0;
-                    _cachedGpu = (used, total > 0 ? total : 6144, temp, util, active);
+                    _cachedGpu = (used, total, temp, util, active);
                 }
             }
         }

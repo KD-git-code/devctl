@@ -264,7 +264,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="TxtStatusLeft" Grid.Column="0" Text="VICTUS  ·  Scanning workstation telemetry…"
+                <TextBlock x:Name="TxtStatusLeft" Grid.Column="0" Text="DEVCTL  ·  Scanning workstation telemetry…"
                            FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
 
                 <Button x:Name="BtnOpsDrawerToggle" Grid.Column="1" Style="{StaticResource BtnGhost}" BorderThickness="1"

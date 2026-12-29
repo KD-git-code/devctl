@@ -21,6 +21,9 @@ public partial class ForgeDashboardView : UserControl
     private string? _selectedCardPath;
     private WorkspaceLocReport? _locReport;
     private bool _isScanningLoc;
+    private RingGauge? _ramGauge;
+    private RingGauge? _gpuGauge;
+    private readonly List<RingGauge> _driveGauges = new();
 
     public ForgeDashboardView(WorkstationState state)
     {
@@ -47,37 +50,69 @@ public partial class ForgeDashboardView : UserControl
         TxtSummary.Text = $"{active.Count} active repositories ({trusted} trusted, {dirty} dirty) · {_state.Conversations.Count} Antigravity chats · {archived} archived";
         BtnAllRepos.Content = $"View all {active.Count} →";
 
-        // 4 Circular Hardware RingGauges (RAM, Drive C:, Drive D:, RTX 4050)
+        // Dynamic Multi-Drive & Dynamic GPU Hardware RingGauges (zero flicker on refresh)
         if (_state.Health is { } h)
         {
-            GaugeRam.SetMetric("Physical RAM", $"{h.RamUsedGb:F1} / {h.RamTotalGb:F1} GB",
-                $"Commit {h.CommitUsedPercent:F0}%", h.RamUsedPercent,
-                accentBrush: h.RamUsedPercent >= 85 ? UiRes.Brush("Semantic.Danger") : h.RamUsedPercent >= 75 ? UiRes.Brush("Semantic.Warning") : UiRes.Brush("Accent.Meridian"));
+            var drives = h.Drives.Take(5).ToList();
+            EnsureHardwareGauges(drives.Count);
 
-            var c = h.Drives.FirstOrDefault(d => d.DriveLetter.StartsWith("C", StringComparison.OrdinalIgnoreCase));
-            if (c is not null)
-                GaugeDriveC.SetMetric("Drive C:", $"{c.FreeGb:F1} GB free", $"of {c.TotalGb:F0} GB NVMe", c.UsedPercent,
-                    centerText: $"{c.FreeGb:F0}G",
-                    accentBrush: c.UsedPercent >= 90 ? UiRes.Brush("Semantic.Danger") : c.UsedPercent >= 80 ? UiRes.Brush("Semantic.Warning") : UiRes.Brush("Accent.Forge"));
+            _ramGauge!.SetMetric(
+                "Physical RAM",
+                $"{h.RamUsedGb:F1} / {h.RamTotalGb:F1} GB",
+                $"Commit {h.CommitUsedPercent:F0}%",
+                h.RamUsedPercent,
+                accentBrush: h.RamUsedPercent >= 85
+                    ? UiRes.Brush("Semantic.Danger")
+                    : h.RamUsedPercent >= 75
+                        ? UiRes.Brush("Semantic.Warning")
+                        : UiRes.Brush("Accent.Meridian"));
 
-            var d = h.Drives.FirstOrDefault(x => x.DriveLetter.StartsWith("D", StringComparison.OrdinalIgnoreCase));
-            if (d is not null)
-                GaugeDriveD.SetMetric("Drive D:", $"{d.FreeGb:F1} GB free", $"of {d.TotalGb:F0} GB", d.UsedPercent,
-                    centerText: $"{d.FreeGb:F0}G", accentBrush: UiRes.Brush("Accent.Vector"));
+            for (int i = 0; i < drives.Count; i++)
+            {
+                var drv = drives[i];
+                var defaultStroke = (i % 3) switch
+                {
+                    0 => UiRes.Brush("Accent.Forge"),
+                    1 => UiRes.Brush("Accent.Vector"),
+                    _ => UiRes.Brush("Accent.Meridian")
+                };
+                var driveAccent = drv.UsedPercent >= 90
+                    ? UiRes.Brush("Semantic.Danger")
+                    : drv.UsedPercent >= 80
+                        ? UiRes.Brush("Semantic.Warning")
+                        : defaultStroke;
 
-            if (h.Gpu.Available)
+                _driveGauges[i].SetMetric(
+                    drv.DisplayLabel.ToUpperInvariant(),
+                    $"{drv.FreeGb:F1} GB free",
+                    $"of {drv.TotalGb:F0} GB",
+                    drv.UsedPercent,
+                    centerText: $"{drv.FreeGb:F0}G",
+                    accentBrush: driveAccent);
+            }
+
+            var gpuLabel = h.Gpu.ShortName.ToUpperInvariant();
+            if (!h.Gpu.Available)
+            {
+                _gpuGauge!.SetMetric(
+                    gpuLabel,
+                    "No Discrete GPU",
+                    "CPU-only telemetry",
+                    0,
+                    centerText: "INTEGRATED",
+                    accentBrush: UiRes.Brush("Text.Muted"));
+            }
+            else
             {
                 bool idle = h.Gpu.MemoryUsedMb == 0 && h.Gpu.TemperatureC == 0 && h.Gpu.UtilizationPercent == 0;
-                var gpuLabel = string.IsNullOrWhiteSpace(h.Gpu.Name) ? "RTX 4050" : h.Gpu.Name.Replace("NVIDIA GeForce ", "").Replace(" Laptop GPU", "");
-                GaugeGpu.SetMetric(gpuLabel,
+                _gpuGauge!.SetMetric(
+                    gpuLabel,
                     idle ? "Standby (D3)" : $"{h.Gpu.MemoryUsedMb} / {h.Gpu.MemoryTotalMb} MiB",
-                    idle ? $"0 / {h.Gpu.MemoryTotalMb} MiB · Optimus idle" : $"{h.Gpu.TemperatureC}°C · {h.Gpu.UtilizationPercent}% util",
+                    idle ? $"0 / {h.Gpu.MemoryTotalMb} MiB" : $"{h.Gpu.TemperatureC}°C · {h.Gpu.UtilizationPercent}% util",
                     idle ? 0 : Math.Max(h.Gpu.MemoryUsedPercent, h.Gpu.UtilizationPercent),
                     centerText: idle ? "IDLE" : $"{h.Gpu.TemperatureC}°",
                     accentBrush: UiRes.Brush("Accent.Meridian"));
             }
-            else
-                GaugeGpu.SetMetric("GPU", "Standby", "nvidia-smi N/A", 0, centerText: "—");
         }
 
         // 6-Pill Actionable Operational KPI Strip
@@ -362,6 +397,30 @@ public partial class ForgeDashboardView : UserControl
 
     private void LaunchToast((bool Ok, string Message) res)
         => _state.NotifyToast(res.Message, res.Ok ? ToastKind.Success : ToastKind.Danger, 2400);
+
+    private void EnsureHardwareGauges(int driveCount)
+    {
+        if (_ramGauge is not null && _gpuGauge is not null && _driveGauges.Count == driveCount)
+            return;
+
+        HardwareGaugesGrid.Children.Clear();
+        _driveGauges.Clear();
+
+        _ramGauge ??= new RingGauge { Margin = new Thickness(5, 0, 5, 0) };
+        HardwareGaugesGrid.Children.Add(_ramGauge);
+
+        for (int i = 0; i < driveCount; i++)
+        {
+            var g = new RingGauge { Margin = new Thickness(5, 0, 5, 0) };
+            _driveGauges.Add(g);
+            HardwareGaugesGrid.Children.Add(g);
+        }
+
+        _gpuGauge ??= new RingGauge { Margin = new Thickness(5, 0, 5, 0) };
+        HardwareGaugesGrid.Children.Add(_gpuGauge);
+
+        HardwareGaugesGrid.Columns = 1 + driveCount + 1;
+    }
 
     public sealed class RecentRepoCardVm
     {

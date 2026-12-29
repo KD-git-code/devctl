@@ -27,13 +27,14 @@ public enum WorkspaceIdentity
 /// </summary>
 public sealed class WorkstationState
 {
-    public DevCtlConfig Config { get; }
+    public DevCtlConfig Config { get; private set; }
     public DevCtlStateStore StateStore { get; }
     public DevCtlDb Db { get; }
     public DevCtlCacheService Cache { get; }
     public BuildCacheService BuildCaches { get; }
     public WorkstationViewState ViewState { get; } = new();
     public GswService Gsw { get; }
+    public ConnectorRegistryService ConnectorRegistry { get; private set; }
     public ICommandRegistry Commands { get; }
     public OperationExecutor Operations { get; }
     public PythonEnvService PythonEnvs { get; } = new();
@@ -54,6 +55,9 @@ public sealed class WorkstationState
     public long AuditVersion { get; private set; } = 1;
     public long MlRunsVersion { get; private set; } = 1;
     public long ConversationsVersion { get; private set; } = 1;
+
+    public IReadOnlyList<ConnectorDescriptor> Connectors { get; private set; } = Array.Empty<ConnectorDescriptor>();
+    public GitIdentityMode GitIdentityMode { get; private set; } = GitIdentityMode.Gsw;
 
     public IReadOnlyList<ProjectClusterDefinition> Clusters { get; private set; } = ClusterCatalog.BuiltInDefaults();
     public Dictionary<string, OutdatedPackageInfo> OutdatedPythonPackages { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -99,8 +103,11 @@ public sealed class WorkstationState
         Cache = cache;
         BuildCaches = buildCaches;
         Gsw = gsw;
+        ConnectorRegistry = new ConnectorRegistryService(config, db);
         Commands = commands;
         Operations = operations;
+        GitIdentityMode = Db.GetGitIdentityMode();
+        Connectors = ConnectorRegistry.InspectAll();
         AutoUpdater = new WorkstationAutoUpdater(this, StateStore.Load().AutoUpdaterEnabled);
         AutoUpdater.TelemetrySampled += sample => ViewState.AddTelemetrySample(sample);
 
@@ -131,7 +138,8 @@ public sealed class WorkstationState
             ToggleArchive: proj => ToggleArchive(proj),
             CancelAllOperations: () => Operations.CancelAllRunning(),
             ClearCompletedOperations: () => Operations.ClearCompleted(),
-            OpenCloneRepoWizard: () => OpenCloneRepoWizardRequested?.Invoke(null)
+            OpenCloneRepoWizard: () => OpenCloneRepoWizardRequested?.Invoke(null),
+            GetConfig: () => Config
         ));
     }
 
@@ -240,9 +248,11 @@ public sealed class WorkstationState
         try
         {
             var scanner = new WorkspaceScanner(Config, StateStore, Db);
-            var healthSvc = new SystemHealthService(Config);
+            var healthSvc = new SystemHealthService(Config, db: Db);
 
             Clusters = await Task.Run(() => Db.GetClusters());
+            GitIdentityMode = Db.GetGitIdentityMode();
+            Connectors = await Task.Run(() => ConnectorRegistry.InspectAll());
             Health = await Task.Run(() => healthSvc.CaptureAsync(null));
             UpdateAuditEntriesIfChanged(await Task.Run(() => Db.ReadAuditLog(150)));
             StateChanged?.Invoke();
@@ -268,6 +278,79 @@ public sealed class WorkstationState
         {
             _refreshGate.Release();
         }
+    }
+
+    public void RefreshConnectors()
+    {
+        GitIdentityMode = Db.GetGitIdentityMode();
+        Connectors = ConnectorRegistry.InspectAll();
+        StateChanged?.Invoke();
+    }
+
+    public bool IsConnectorOperational(string connectorId)
+        => Connectors.FirstOrDefault(c => c.Id.Equals(connectorId, StringComparison.OrdinalIgnoreCase))?.IsOperational
+           ?? ConnectorRegistry.IsOperational(connectorId);
+
+    public void SetConnectorEnabled(string connectorId, bool enabled)
+    {
+        Db.SetConnectorEnabled(connectorId, enabled);
+        if (connectorId.Equals(ConnectorIds.Gsw, StringComparison.OrdinalIgnoreCase))
+            Db.SetGitIdentityMode(enabled ? GitIdentityMode.Gsw : GitIdentityMode.NativeGcm);
+        RefreshConnectors();
+        AutoUpdater.ReloadWatchersIfEnabled();
+        NotifyToast($"{connectorId} connector {(enabled ? "enabled" : "disabled")}", ToastKind.Info, 2200);
+    }
+
+    public void SetGitIdentityMode(GitIdentityMode mode)
+    {
+        Db.SetGitIdentityMode(mode);
+        Db.SetConnectorEnabled(ConnectorIds.Gsw, mode == GitIdentityMode.Gsw);
+        RefreshConnectors();
+        NotifyToast(mode == GitIdentityMode.NativeGcm
+            ? "Switched to Native Git Credential Manager (GCM)"
+            : "Switched to DevCtl gsw Multi-Account Manager", ToastKind.Success, 2600);
+    }
+
+    public async Task<(bool Ok, string Message)> UpdateWorkspaceRootsAsync(string newDevRoot, string? newVaultsRoot = null)
+    {
+        var cleanDev = (newDevRoot ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanDev) || cleanDev.Any(char.IsControl) || cleanDev.StartsWith(@"\\", StringComparison.Ordinal))
+            return (false, "Workspace root must be a valid local directory path.");
+
+        string fullDev;
+        try { fullDev = Path.GetFullPath(cleanDev); }
+        catch { return (false, "Invalid workspace root path."); }
+
+        if (!Directory.Exists(fullDev))
+            return (false, "Workspace root directory does not exist.");
+
+        var root = Path.GetPathRoot(fullDev);
+        if (!string.IsNullOrEmpty(root) &&
+            fullDev.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Equals(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+            return (false, "Blocked: cannot set a bare drive root as workspace root.");
+
+        string? fullVaults = null;
+        if (!string.IsNullOrWhiteSpace(newVaultsRoot))
+        {
+            var cleanVaults = newVaultsRoot.Trim();
+            if (cleanVaults.Any(char.IsControl) || cleanVaults.StartsWith(@"\\", StringComparison.Ordinal))
+                return (false, "Vaults root must be a valid local path.");
+            try { fullVaults = Path.GetFullPath(cleanVaults); }
+            catch { return (false, "Invalid vaults root path."); }
+        }
+
+        Db.SetConfiguredDevRoot(fullDev);
+        if (fullVaults is not null)
+            Db.SetConfiguredVaultsRoot(fullVaults);
+
+        Config = DevCtlConfig.CreateDefault(Db.GetConfiguredDevRoot(), Db.GetConfiguredVaultsRoot());
+        ConnectorRegistry = new ConnectorRegistryService(Config, Db);
+        Cache.InvalidatePrefix("workspace.");
+        Cache.InvalidatePrefix("intelligence.graph");
+        AutoUpdater.ReloadWatchersIfEnabled();
+        await RefreshAllAsync(silent: true);
+        return (true, $"Workspace root updated to {Config.DevRoot}");
     }
 
     public void ReloadClusters()

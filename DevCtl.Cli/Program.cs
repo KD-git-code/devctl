@@ -12,9 +12,9 @@ using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Persistence;
 
 ConsoleUi.Init();
-var config = DevCtlConfig.CreateDefault();
-var stateStore = new DevCtlStateStore();
 var db = new DevCtlDb();
+var config = DevCtlConfig.CreateDefault(db.GetConfiguredDevRoot(), db.GetConfiguredVaultsRoot());
+var stateStore = new DevCtlStateStore();
 var cmd = args.Length > 0 ? args[0].ToLowerInvariant() : "ui";
 
 return cmd switch
@@ -231,17 +231,17 @@ static async Task<int> RunDoctorAsync(DevCtlConfig cfg, DevCtlStateStore store, 
 {
     var scanner = new WorkspaceScanner(cfg, store, db);
     var (projects, _) = await scanner.ScanAsync();
-    var healthSvc = new SystemHealthService(cfg);
+    var healthSvc = new SystemHealthService(cfg, db: db);
     var snap = await healthSvc.CaptureAsync(projects);
 
-    ConsoleUi.Banner("Meridian Environment Doctor", snap.CapturedAtLocal.ToString("yyyy-MM-dd HH:mm:ss"));
+    ConsoleUi.Banner($"Meridian Environment Doctor · {snap.EffectiveMachineName}", snap.CapturedAtLocal.ToString("yyyy-MM-dd HH:mm:ss"));
 
     Console.WriteLine($"  {ConsoleUi.Bold(ConsoleUi.Cyan("SYSTEM TELEMETRY"))}");
-    Console.WriteLine($"  RAM       {ConsoleUi.Bar(snap.RamUsedPercent, 20, 75, 85)}  {ConsoleUi.Bold($"{snap.RamUsedGb:F2}/{snap.RamTotalGb:F2} GB")} {ConsoleUi.Muted($"({snap.RamUsedPercent:F1}% · Commit {snap.CommitUsedPercent:F1}%)")}");
+    Console.WriteLine($"  {"RAM",-14} {ConsoleUi.Bar(snap.RamUsedPercent, 20, 75, 85)}  {ConsoleUi.Bold($"{snap.RamUsedGb:F2}/{snap.RamTotalGb:F2} GB")} {ConsoleUi.Muted($"({snap.RamUsedPercent:F1}% · Commit {snap.CommitUsedPercent:F1}%)")}");
     foreach (var d in snap.Drives)
-        Console.WriteLine($"  Drive {d.DriveLetter,-3} {ConsoleUi.Bar(d.UsedPercent, 20, 80, 90)}  {ConsoleUi.Bold($"{d.FreeGb:F1} GB free")} {ConsoleUi.Muted($"/ {d.TotalGb:F1} GB ({d.UsedPercent:F1}% used)")}");
+        Console.WriteLine($"  {ConsoleUi.Truncate(d.DisplayLabel, 14),-14} {ConsoleUi.Bar(d.UsedPercent, 20, 80, 90)}  {ConsoleUi.Bold($"{d.FreeGb:F1} GB free")} {ConsoleUi.Muted($"/ {d.TotalGb:F1} GB ({d.UsedPercent:F1}% used)")}");
     if (snap.Gpu.Available)
-        Console.WriteLine($"  RTX 4050  {ConsoleUi.Bar(snap.Gpu.MemoryUsedPercent, 20, 75, 90)}  {ConsoleUi.Bold($"{snap.Gpu.MemoryUsedMb}/{snap.Gpu.MemoryTotalMb} MiB")} {ConsoleUi.Muted($"· {snap.Gpu.TemperatureC}°C · {snap.Gpu.UtilizationPercent}% util")}");
+        Console.WriteLine($"  {ConsoleUi.Truncate(snap.Gpu.ShortName, 14),-14} {ConsoleUi.Bar(snap.Gpu.MemoryUsedPercent, 20, 75, 90)}  {ConsoleUi.Bold($"{snap.Gpu.MemoryUsedMb}/{snap.Gpu.MemoryTotalMb} MiB")} {ConsoleUi.Muted($"· {snap.Gpu.TemperatureC}°C · {snap.Gpu.UtilizationPercent}% util")}");
     Console.WriteLine();
 
     var rows = snap.Checks.Select(c =>

@@ -1,8 +1,73 @@
 using System.Runtime.InteropServices;
 using DevCtl.Core.Models;
 using DevCtl.Infrastructure.Execution;
+using DevCtl.Infrastructure.Integrations;
+using DevCtl.Infrastructure.Persistence;
 
 namespace DevCtl.Infrastructure;
+
+public sealed class OsStorageProvider : IStorageProvider
+{
+    private const double Gb = 1024.0 * 1024.0 * 1024.0;
+    private const long MinRealDriveBytes = 1024L * 1024L * 1024L; // Filter out tiny EFI/recovery/virtual mounts (< 1 GB)
+
+    public IReadOnlyList<DriveHealth> GetFixedDrives()
+    {
+        var list = new List<DriveHealth>();
+        try
+        {
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!d.IsReady || d.DriveType != DriveType.Fixed || d.TotalSize < MinRealDriveBytes)
+                        continue;
+
+                    var total = Math.Round(d.TotalSize / Gb, 1);
+                    var free = Math.Round(d.AvailableFreeSpace / Gb, 1);
+                    var usedPct = total > 0 ? Math.Round(100.0 * (total - free) / total, 1) : 0;
+                    var root = d.Name.Length > 1 ? d.Name.TrimEnd('\\', '/') : d.Name;
+                    var label = "";
+                    try { label = (d.VolumeLabel ?? "").Trim(); } catch { }
+
+                    list.Add(new DriveHealth(root, total, free, usedPct, label));
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return list;
+    }
+}
+
+public sealed class NvidiaSmiGpuProvider : IGpuProvider
+{
+    public async Task<GpuHealth> ProbeAsync(CancellationToken ct = default)
+    {
+        if (ProcessRunner.FindOnPath("nvidia-smi") is null)
+            return new GpuHealth(false, "Integrated / No Discrete GPU", 0, 0, 0, 0);
+
+        var smi = await ProcessRunner.RunAsync(
+            "nvidia-smi",
+            new[] { "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits" },
+            timeoutMs: 3000,
+            ct: ct).ConfigureAwait(false);
+
+        if (!smi.Ok || string.IsNullOrWhiteSpace(smi.StdOut))
+            return new GpuHealth(false, "Integrated / No Discrete GPU", 0, 0, 0, 0);
+
+        var line = smi.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        var parts = line.Split(',').Select(p => p.Trim()).ToArray();
+        if (parts.Length < 5)
+            return new GpuHealth(false, "GPU Unavailable", 0, 0, 0, 0);
+
+        int.TryParse(parts[1], out var used);
+        int.TryParse(parts[2], out var total);
+        int.TryParse(parts[3], out var temp);
+        int.TryParse(parts[4], out var util);
+        return new GpuHealth(true, parts[0], used, total, temp, util);
+    }
+}
 
 public sealed class SystemHealthService
 {
@@ -25,10 +90,20 @@ public sealed class SystemHealthService
     private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
     private readonly DevCtlConfig _config;
+    private readonly IStorageProvider _storageProvider;
+    private readonly IGpuProvider _gpuProvider;
+    private readonly DevCtlDb? _db;
 
-    public SystemHealthService(DevCtlConfig config)
+    public SystemHealthService(
+        DevCtlConfig config,
+        IStorageProvider? storageProvider = null,
+        IGpuProvider? gpuProvider = null,
+        DevCtlDb? db = null)
     {
         _config = config;
+        _storageProvider = storageProvider ?? new OsStorageProvider();
+        _gpuProvider = gpuProvider ?? new NvidiaSmiGpuProvider();
+        _db = db;
     }
 
     public async Task<SystemHealthSnapshot> CaptureAsync(
@@ -47,19 +122,9 @@ public sealed class SystemHealthService
         var commitUsed = Math.Round((mem.ullTotalPageFile - mem.ullAvailPageFile) / gb, 2);
         var commitPct = commitTotal > 0 ? Math.Round(100.0 * commitUsed / commitTotal, 1) : 0;
 
-        var drives = DriveInfo.GetDrives()
-            .Where(d => d.IsReady && d.DriveType == DriveType.Fixed)
-            .Select(d =>
-            {
-                var total = Math.Round(d.TotalSize / gb, 1);
-                var free = Math.Round(d.AvailableFreeSpace / gb, 1);
-                var usedPct = total > 0 ? Math.Round(100.0 * (total - free) / total, 1) : 0;
-                return new DriveHealth(d.Name.TrimEnd('\\'), total, free, usedPct);
-            })
-            .ToList();
-
-        var gpu = await ProbeGpuAsync(ct).ConfigureAwait(false);
-        var checks = BuildDoctorChecks(ramPct, commitPct, drives, gpu, projects);
+        var drives = _storageProvider.GetFixedDrives();
+        var gpu = await _gpuProvider.ProbeAsync(ct).ConfigureAwait(false);
+        var checks = BuildDoctorChecks(ramTotal, ramPct, commitPct, drives, gpu, projects);
 
         return new SystemHealthSnapshot(
             CapturedAtLocal: DateTime.Now,
@@ -71,34 +136,13 @@ public sealed class SystemHealthService
             CommitUsedPercent: commitPct,
             Drives: drives,
             Gpu: gpu,
-            Checks: checks
+            Checks: checks,
+            MachineName: Environment.MachineName
         );
     }
 
-    private static async Task<GpuHealth> ProbeGpuAsync(CancellationToken ct)
-    {
-        var smi = await ProcessRunner.RunAsync(
-            "nvidia-smi",
-            new[] { "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits" },
-            timeoutMs: 3000,
-            ct: ct).ConfigureAwait(false);
-
-        if (!smi.Ok || string.IsNullOrWhiteSpace(smi.StdOut))
-            return new GpuHealth(false, "Unavailable", 0, 0, 0, 0);
-
-        var line = smi.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-        var parts = line.Split(',').Select(p => p.Trim()).ToArray();
-        if (parts.Length < 5)
-            return new GpuHealth(false, "Parse error", 0, 0, 0, 0);
-
-        int.TryParse(parts[1], out var used);
-        int.TryParse(parts[2], out var total);
-        int.TryParse(parts[3], out var temp);
-        int.TryParse(parts[4], out var util);
-        return new GpuHealth(true, parts[0], used, total, temp, util);
-    }
-
     private List<DoctorCheckResult> BuildDoctorChecks(
+        double ramTotalGb,
         double ramPct,
         double commitPct,
         IReadOnlyList<DriveHealth> drives,
@@ -106,74 +150,88 @@ public sealed class SystemHealthService
         IReadOnlyList<ProjectInfo>? projects)
     {
         var checks = new List<DoctorCheckResult>();
+        bool useGsw = _db?.GetGitIdentityMode() != GitIdentityMode.NativeGcm;
+        bool obsidianEnabled = _db is null || _db.IsConnectorEnabled(ConnectorIds.Obsidian, Directory.Exists(_config.VaultsRoot));
+        bool agEnabled = _db is null || _db.IsConnectorEnabled(ConnectorIds.Antigravity, Directory.Exists(_config.AntigravityDataDir));
 
-        // 1. RAM & Commit
+        // 1. Dynamic RAM & Commit thresholds scaled to actual installed RAM
+        double warnAt = ramTotalGb <= 16.5 ? 75.0 : 82.0;
+        double failAt = ramTotalGb <= 16.5 ? 85.0 : 90.0;
         checks.Add(new DoctorCheckResult(
             "Resources",
             "Physical RAM",
-            ramPct >= 85 ? DoctorSeverity.Fail : ramPct >= 75 ? DoctorSeverity.Warn : DoctorSeverity.Pass,
+            ramPct >= failAt ? DoctorSeverity.Fail : ramPct >= warnAt ? DoctorSeverity.Warn : DoctorSeverity.Pass,
             $"{ramPct:F1}% used (Commit {commitPct:F1}%)",
-            ramPct >= 85
-                ? "Close idle Chromium/Electron apps to avoid heavy paging on 16 GB RAM."
-                : ramPct >= 75
-                    ? "Elevated RAM usage on 16 GB laptop — monitor idle browser/Electron apps."
-                    : "Healthy memory headroom."
+            ramPct >= failAt
+                ? $"High memory pressure on {ramTotalGb:F0} GB RAM — close idle browsers or heavy builds."
+                : ramPct >= warnAt
+                    ? $"Elevated RAM usage on {ramTotalGb:F0} GB machine — monitor idle apps."
+                    : $"Healthy memory headroom ({ramTotalGb:F0} GB total)."
         ));
 
-        // 2. Drive Space
+        // 2. Dynamic Fixed Storage Drives (supports 1, 2, 3, or N partitions seamlessly)
         foreach (var d in drives)
         {
-            var sev = d.FreeGb < 25 ? DoctorSeverity.Fail : d.FreeGb < 40 ? DoctorSeverity.Warn : DoctorSeverity.Pass;
+            var sev = d.FreeGb < 20 || d.UsedPercent >= 92 ? DoctorSeverity.Fail
+                : d.FreeGb < 35 || d.UsedPercent >= 85 ? DoctorSeverity.Warn
+                : DoctorSeverity.Pass;
             checks.Add(new DoctorCheckResult(
                 "Storage",
-                $"Drive {d.DriveLetter}",
+                d.DisplayLabel,
                 sev,
                 $"{d.FreeGb:F1} GB free / {d.TotalGb:F1} GB ({d.UsedPercent:F1}% used)",
-                sev == DoctorSeverity.Pass ? "Healthy SSD headroom." : "Low free space degrades NVMe write cache."
+                sev == DoctorSeverity.Pass ? "Healthy storage headroom." : "Low free space degrades SSD write cache."
             ));
         }
 
-        // 3. GPU
+        // 3. Dynamic GPU Status (never warns on integrated / non-NVIDIA machines)
         checks.Add(new DoctorCheckResult(
             "Hardware",
-            "NVIDIA GPU",
-            gpu.Available ? DoctorSeverity.Pass : DoctorSeverity.Warn,
-            gpu.Available ? $"{gpu.Name} ({gpu.MemoryUsedMb}/{gpu.MemoryTotalMb} MiB, {gpu.TemperatureC}°C)" : "nvidia-smi not detected",
-            gpu.Available ? $"GPU utilization: {gpu.UtilizationPercent}%" : "Check NVIDIA driver."
+            gpu.Available ? "Discrete GPU" : "Graphics",
+            DoctorSeverity.Pass,
+            gpu.Available
+                ? $"{gpu.Name} ({gpu.MemoryUsedMb}/{gpu.MemoryTotalMb} MiB, {gpu.TemperatureC}°C)"
+                : "Integrated / CPU-only workstation (no NVIDIA GPU detected)",
+            gpu.Available ? $"GPU utilization: {gpu.UtilizationPercent}%" : "Discrete GPU telemetry inactive."
         ));
 
-        // 4. Python & Universal Dev .venv
+        // 4. Python & Shared Workspace .venv (uses configured _config.DevRoot)
         var pyExe = ProcessRunner.FindOnPath("python");
         bool pyIsStoreStub = pyExe is not null && pyExe.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase);
         checks.Add(new DoctorCheckResult(
             "Python",
             "PATH python resolution",
-            pyExe is null ? DoctorSeverity.Fail : pyIsStoreStub ? DoctorSeverity.Fail : DoctorSeverity.Pass,
-            pyExe ?? "python not found on PATH",
+            pyExe is null ? DoctorSeverity.Warn : pyIsStoreStub ? DoctorSeverity.Fail : DoctorSeverity.Pass,
+            pyExe ?? "python not found on PATH (optional)",
             pyIsStoreStub ? "WindowsApps stub is shadowing Python!" : "Resolves cleanly."
         ));
 
         var devVenvPy = Path.Combine(_config.DevRoot, ".venv", "Scripts", "python.exe");
+        bool hasSharedVenv = File.Exists(devVenvPy);
         checks.Add(new DoctorCheckResult(
             "Python",
-            "Universal dev .venv",
-            File.Exists(devVenvPy) ? DoctorSeverity.Pass : DoctorSeverity.Fail,
-            File.Exists(devVenvPy) ? devVenvPy : "Missing C:\\Users\\Hp\\dev\\.venv",
-            "Shared uv-managed Python environment for dev projects."
+            "Shared Workspace .venv",
+            hasSharedVenv ? DoctorSeverity.Pass : DoctorSeverity.Warn,
+            hasSharedVenv ? devVenvPy : $"No shared .venv at {Path.Combine(_config.DevRoot, ".venv")} (using local venvs or none)",
+            "Optional uv-managed shared Python environment for workspace repositories."
         ));
 
-        // 5. Essential Tooling
-        var requiredTools = new[] { "pwsh", "uv", "git", "gh", "dotnet", "ruff", "prek", "nbstripout", "gsw", "mlbridge", "rg", "zoxide", "just", "delta" };
-        var missingTools = requiredTools.Where(t => ProcessRunner.FindOnPath(t) is null).ToList();
+        // 5. Core vs Optional CLI Toolchain
+        var coreTools = new[] { "git", "pwsh", "uv", "dotnet" };
+        var missingCore = coreTools.Where(t => ProcessRunner.FindOnPath(t) is null).ToList();
+        var optionalTools = new[] { "gh", "ruff", "prek", "delta", "rg", "zoxide", "just", "gsw", "mlbridge" };
+        var presentOpt = optionalTools.Count(t => ProcessRunner.FindOnPath(t) is not null);
         checks.Add(new DoctorCheckResult(
             "Toolchain",
-            "Core CLI Suite",
-            missingTools.Count == 0 ? DoctorSeverity.Pass : DoctorSeverity.Warn,
-            missingTools.Count == 0 ? $"All {requiredTools.Length} core CLI tools found on PATH" : $"Missing: {string.Join(", ", missingTools)}",
-            string.Join(", ", requiredTools)
+            "CLI Toolchain",
+            missingCore.Count == 0 ? DoctorSeverity.Pass : DoctorSeverity.Warn,
+            missingCore.Count == 0
+                ? $"Core tools ready ({coreTools.Length}/{coreTools.Length}) · {presentOpt}/{optionalTools.Length} optional utilities"
+                : $"Missing core tools: {string.Join(", ", missingCore)}",
+            $"Core: {string.Join(", ", coreTools)} | Optional: {string.Join(", ", optionalTools)}"
         ));
 
-        // 6. PATH Hygiene (dead entries check)
+        // 6. PATH Hygiene
         var userPath = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
         var deadEntries = userPath.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(e => !Directory.Exists(e))
@@ -186,49 +244,67 @@ public sealed class SystemHealthService
             string.Join(" | ", deadEntries)
         ));
 
-        // 7. Obsidian Vaults Outside OneDrive
-        var resVault = Path.Combine(_config.VaultsRoot, "Research");
-        var imbVault = Path.Combine(_config.VaultsRoot, "Imbalance");
-        bool vaultsOk = Directory.Exists(resVault) && Directory.Exists(imbVault);
-        checks.Add(new DoctorCheckResult(
-            "Knowledge",
-            "Local Obsidian Vaults",
-            vaultsOk ? DoctorSeverity.Pass : DoctorSeverity.Warn,
-            vaultsOk ? $"Research & Imbalance verified at {_config.VaultsRoot}" : $"Expected vaults under {_config.VaultsRoot}",
-            "Outside OneDrive to prevent workspace.json sync locks."
-        ));
+        // 7. Optional Obsidian Vaults Connector
+        if (obsidianEnabled)
+        {
+            bool vaultsOk = Directory.Exists(_config.VaultsRoot);
+            int vaultCount = vaultsOk ? Directory.GetDirectories(_config.VaultsRoot).Length : 0;
+            checks.Add(new DoctorCheckResult(
+                "Knowledge",
+                "Local Obsidian Vaults",
+                vaultsOk ? DoctorSeverity.Pass : DoctorSeverity.Warn,
+                vaultsOk ? $"{vaultCount} vault folder(s) verified at {_config.VaultsRoot}" : $"Vault folder not found: {_config.VaultsRoot}",
+                "Keep Obsidian vaults outside cloud-sync lock folders."
+            ));
+        }
 
-        // 8. Global GEMINI.md & Skills
-        var geminiMd = Path.Combine(_config.AntigravityConfigDir, "GEMINI.md");
-        var skillsDir = Path.Combine(_config.AntigravityConfigDir, "skills");
-        int skillCount = Directory.Exists(skillsDir) ? Directory.GetDirectories(skillsDir).Length : 0;
-        checks.Add(new DoctorCheckResult(
-            "Antigravity",
-            "Global Rules & Skills",
-            File.Exists(geminiMd) && skillCount >= 3 ? DoctorSeverity.Pass : DoctorSeverity.Warn,
-            $"GEMINI.md={(File.Exists(geminiMd) ? "present" : "missing")} · {skillCount} custom skills",
-            geminiMd
-        ));
+        // 8. Optional Antigravity Connector
+        if (agEnabled)
+        {
+            var geminiMd = Path.Combine(_config.AntigravityConfigDir, "GEMINI.md");
+            var skillsDir = Path.Combine(_config.AntigravityConfigDir, "skills");
+            int skillCount = Directory.Exists(skillsDir) ? Directory.GetDirectories(skillsDir).Length : 0;
+            checks.Add(new DoctorCheckResult(
+                "Antigravity",
+                "Global Rules & Skills",
+                File.Exists(geminiMd) ? DoctorSeverity.Pass : DoctorSeverity.Warn,
+                $"GEMINI.md={(File.Exists(geminiMd) ? "present" : "missing")} · {skillCount} custom skill(s)",
+                geminiMd
+            ));
+        }
 
-        // 9. Repo Governance Summary (excluding archived/retired projects)
+        // 9. Repo Governance Summary
         if (projects is { Count: > 0 })
         {
             var active = projects.Where(p => !p.IsArchived).ToList();
             var archivedCount = projects.Count - active.Count;
-            var archivedNote = archivedCount > 0 ? $" ({archivedCount} archived project(s) ignored)" : "";
+            var archivedNote = archivedCount > 0 ? $" ({archivedCount} archived ignored)" : "";
 
-            var mismatches = active.Where(p => p.Git.IdentityStatus == GitIdentityStatus.Mismatch).Select(p => p.Name).ToList();
-            checks.Add(new DoctorCheckResult(
-                "Git Hygiene",
-                "Git Account Consistency",
-                mismatches.Count == 0 ? DoctorSeverity.Pass : DoctorSeverity.Fail,
-                mismatches.Count == 0
-                    ? $"0 identity mismatches across {active.Count} active repos{archivedNote}"
-                    : $"Mismatch in: {string.Join(", ", mismatches)}",
-                mismatches.Count > 0
-                    ? "Use `gsw personal` or `gsw academic` (or click Switch ID in DevCtl)."
-                    : "All active personal/academic repos match their remotes."
-            ));
+            if (useGsw)
+            {
+                var mismatches = active.Where(p => p.Git.IdentityStatus == GitIdentityStatus.Mismatch).Select(p => p.Name).ToList();
+                checks.Add(new DoctorCheckResult(
+                    "Git Hygiene",
+                    "Git Account Consistency (gsw)",
+                    mismatches.Count == 0 ? DoctorSeverity.Pass : DoctorSeverity.Fail,
+                    mismatches.Count == 0
+                        ? $"0 identity mismatches across {active.Count} active repos{archivedNote}"
+                        : $"Mismatch in: {string.Join(", ", mismatches)}",
+                    mismatches.Count > 0
+                        ? "Use `gsw <profile>` or Settings → Clusters & Accounts → Pin All Unpinned Repos."
+                        : "All active repos match their configured gsw profiles."
+                ));
+            }
+            else
+            {
+                checks.Add(new DoctorCheckResult(
+                    "Git Hygiene",
+                    "Git Identity Mode",
+                    DoctorSeverity.Pass,
+                    $"Native Git Credential Manager (GCM) active across {active.Count} repos",
+                    "gsw profile enforcement opted out in Settings."
+                ));
+            }
 
             var noGit = active.Where(p => !p.Git.IsGitRepo).Select(p => p.Name).ToList();
             if (noGit.Count > 0)

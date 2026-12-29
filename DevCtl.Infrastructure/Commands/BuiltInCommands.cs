@@ -23,7 +23,8 @@ public sealed record CommandHostHooks(
     Action<ProjectInfo> ToggleArchive,
     Func<int> CancelAllOperations,
     Func<int> ClearCompletedOperations,
-    Action? OpenCloneRepoWizard = null
+    Action? OpenCloneRepoWizard = null,
+    Func<DevCtlConfig>? GetConfig = null
 );
 
 /// <summary>
@@ -39,6 +40,8 @@ public static class BuiltInCommands
         DevCtlDb db,
         CommandHostHooks host)
     {
+        DevCtlConfig Cfg() => host.GetConfig?.Invoke() ?? config;
+
         // ==================== NAVIGATION ====================
         RegisterNav(registry, "nav.dashboard", "Go to Forge Dashboard", "Global Engineering Control Deck & repository triage", "Navigation", new[] { "home", "overview", "forge", "dashboard" }, "1", "Dashboard", host);
         RegisterNav(registry, "nav.repositories", "Go to Repositories", "Filterable repository directory & status", "Navigation", new[] { "projects", "repos", "list" }, "2", "Repositories", host);
@@ -66,7 +69,7 @@ public static class BuiltInCommands
             Handler: async (ctx, ct) =>
             {
                 ctx.ReportProgress?.Invoke(20, "Scanning repositories & diagnostics…");
-                ctx.EmitLine?.Invoke("Scanning C:\\Users\\Hp\\dev, Antigravity DB, MLBridge DB & VICTUS telemetry…");
+                ctx.EmitLine?.Invoke($"Scanning {Cfg().DevRoot}, connectors & {Environment.MachineName} telemetry…");
                 await host.RefreshWorkspaceAsync().ConfigureAwait(false);
                 var count = host.GetProjects().Count(p => !p.IsArchived);
                 ctx.EmitLine?.Invoke($"Synced {count} active repositories.");
@@ -76,7 +79,7 @@ public static class BuiltInCommands
         registry.Register(new DevCommandDescriptor(
             Id: "project.new",
             DisplayName: "New Project Wizard",
-            Description: "Scaffold a canonical repository under C:\\Users\\Hp\\dev with AGENTS.md & prek",
+            Description: "Scaffold a canonical repository under your configured dev workspace with AGENTS.md & prek",
             Category: "Forge",
             Aliases: new[] { "new", "create", "scaffold", "init repo" },
             Risk: CommandRiskLevel.ReadOnly,
@@ -168,8 +171,9 @@ public static class BuiltInCommands
                     {
                         ct.ThrowIfCancellationRequested();
                         var fetchArgs = new List<string>();
-                        // Resolve account via local pin -> academic folder -> personal fallback (zero GCM popup!)
-                        if (!string.IsNullOrWhiteSpace(repo.Git.RemoteUrl) &&
+                        // Resolve account via gsw ONLY when gsw identity mode is active; Native GCM mode lets Git handle auth untouched!
+                        bool useGsw = db.GetGitIdentityMode() != GitIdentityMode.NativeGcm;
+                        if (useGsw && !string.IsNullOrWhiteSpace(repo.Git.RemoteUrl) &&
                             repo.Git.RemoteUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
                         {
                             var pinRes = await ProcessRunner.RunGitReadOnlyAsync(
@@ -218,8 +222,8 @@ public static class BuiltInCommands
 
         registry.Register(new DevCommandDescriptor(
             Id: "shell.pw7",
-            DisplayName: "Open PowerShell 7 in dev\\",
-            Description: "Launch Windows Terminal with PowerShell 7 in C:\\Users\\Hp\\dev",
+            DisplayName: "Open PowerShell 7 in Workspace",
+            Description: "Launch PowerShell 7 in your configured workspace root",
             Category: "Forge",
             Aliases: new[] { "terminal", "pwsh", "pw7", "shell" },
             Risk: CommandRiskLevel.ReadOnly,
@@ -230,14 +234,14 @@ public static class BuiltInCommands
             Parameters: Array.Empty<CommandParamSpec>(),
             Handler: (_, _) =>
             {
-                var (ok, msg) = AppLauncher.OpenInTerminal(config.DevRoot, gitBash: false);
+                var (ok, msg) = AppLauncher.OpenInTerminal(Cfg().DevRoot, gitBash: false);
                 return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
             }));
 
         registry.Register(new DevCommandDescriptor(
             Id: "shell.gitbash",
-            DisplayName: "Open Git Bash in dev\\",
-            Description: "Launch Git Bash in C:\\Users\\Hp\\dev",
+            DisplayName: "Open Git Bash in Workspace",
+            Description: "Launch Git Bash in your configured workspace root",
             Category: "Forge",
             Aliases: new[] { "bash", "git bash", "linux shell" },
             Risk: CommandRiskLevel.ReadOnly,
@@ -248,14 +252,14 @@ public static class BuiltInCommands
             Parameters: Array.Empty<CommandParamSpec>(),
             Handler: (_, _) =>
             {
-                var (ok, msg) = AppLauncher.OpenInTerminal(config.DevRoot, gitBash: true);
+                var (ok, msg) = AppLauncher.OpenInTerminal(Cfg().DevRoot, gitBash: true);
                 return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
             }));
 
         registry.Register(new DevCommandDescriptor(
             Id: "vaults.open",
             DisplayName: "Open Obsidian Vaults Folder",
-            Description: "Open C:\\Users\\Hp\\Vaults in Explorer",
+            Description: "Open your configured Obsidian vaults folder in Explorer",
             Category: "Forge",
             Aliases: new[] { "vaults", "obsidian", "notes" },
             Risk: CommandRiskLevel.ReadOnly,
@@ -266,7 +270,7 @@ public static class BuiltInCommands
             Parameters: Array.Empty<CommandParamSpec>(),
             Handler: (_, _) =>
             {
-                var (ok, msg) = AppLauncher.OpenInExplorer(config.VaultsRoot);
+                var (ok, msg) = AppLauncher.OpenInExplorer(Cfg().VaultsRoot);
                 return Task.FromResult(new CommandExecutionResult(ok, msg, ExitCode: ok ? 0 : 1));
             }));
 
@@ -371,7 +375,7 @@ public static class BuiltInCommands
                 var scope = ctx.GetParam("scope", GitActionService.InferScopeFromUrl(url));
                 var stack = ctx.GetParam("stack", "systems");
                 var name = ctx.GetParam("name", GitActionService.ExtractRepoNameFromUrl(url) ?? "<repo>");
-                var dest = ProjectScaffolder.ResolveTargetDirectory(config.DevRoot, name, stack, scope);
+                var dest = ProjectScaffolder.ResolveTargetDirectory(Cfg().DevRoot, name, stack, scope);
                 return $"git clone --progress -- {url} \"{dest}\"";
             },
             Handler: async (ctx, ct) =>
@@ -383,7 +387,7 @@ public static class BuiltInCommands
                 var branch = ctx.GetParam("branch");
 
                 var (ok, targetPath, msg, output) = await gitActions.CloneAsync(
-                    config.DevRoot,
+                    Cfg().DevRoot,
                     url,
                     scope,
                     stack,
@@ -703,12 +707,12 @@ public static class BuiltInCommands
             },
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 return $"uv pip install --python \"{py}\" {ctx.GetParam("package")}";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 var (ok, msg, output) = await pyEnvs.InstallOrUpgradeAsync(py, ctx.GetParam("package"), upgrade: false, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
@@ -730,12 +734,12 @@ public static class BuiltInCommands
             },
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 return $"uv pip install --upgrade --python \"{py}\" {ctx.GetParam("package")}";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 var (ok, msg, output) = await pyEnvs.InstallOrUpgradeAsync(py, ctx.GetParam("package"), upgrade: true, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
@@ -757,12 +761,12 @@ public static class BuiltInCommands
             },
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 return $"uv pip uninstall --python \"{py}\" {ctx.GetParam("package")}";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 var (ok, msg, output) = await pyEnvs.UninstallAsync(py, ctx.GetParam("package"), onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
@@ -781,12 +785,12 @@ public static class BuiltInCommands
             Parameters: Array.Empty<CommandParamSpec>(),
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 return $"uv pip check --python \"{py}\"";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(config.DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
                 var (ok, msg, output) = await pyEnvs.CheckEnvironmentAsync(py, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));

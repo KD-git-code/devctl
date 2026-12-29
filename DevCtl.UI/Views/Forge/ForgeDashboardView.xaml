@@ -32,13 +32,8 @@
             </StackPanel>
         </DockPanel>
 
-        <!-- Row 1: 4 Circular Hardware RingGauges (RAM, Drive C:, Drive D:, RTX 4050) -->
-        <UniformGrid Grid.Row="1" Columns="4" Margin="-5,0,-5,10">
-            <ctrl:RingGauge x:Name="GaugeRam" Margin="5,0"/>
-            <ctrl:RingGauge x:Name="GaugeDriveC" Margin="5,0"/>
-            <ctrl:RingGauge x:Name="GaugeDriveD" Margin="5,0"/>
-            <ctrl:RingGauge x:Name="GaugeGpu" Margin="5,0"/>
-        </UniformGrid>
+        <!-- Row 1: Dynamic Circular Hardware RingGauges (RAM, Fixed Drives, Dynamic GPU) -->
+        <UniformGrid x:Name="HardwareGaugesGrid" Grid.Row="1" Rows="1" Columns="4" Margin="-5,0,-5,10"/>
 
         <!-- Row 2: 6-Pill Actionable Operational KPI Strip -->
         <UniformGrid Grid.Row="2" Columns="6" Margin="-3,0,-3,12">

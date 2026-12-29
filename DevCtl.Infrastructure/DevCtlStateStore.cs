@@ -16,9 +16,7 @@ public sealed class DevCtlStateStore
 
     public DevCtlStateStore(string? customPath = null)
     {
-        StateFilePath = customPath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "DevCtl", "state.json");
+        StateFilePath = customPath ?? Path.Combine(DevCtlConfig.ResolveDataDirectory(), "state.json");
     }
 
     public DevCtlUserState Load()

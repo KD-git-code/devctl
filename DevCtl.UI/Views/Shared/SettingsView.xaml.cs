@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -6,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
+using DevCtl.Infrastructure;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
@@ -55,8 +57,25 @@ public partial class SettingsView : UserControl
 
         RenderTrustList();
 
+        // Workspace Roots (avoid clobbering while user is actively typing)
+        if (!TxtDevRoot.IsKeyboardFocusWithin)
+            TxtDevRoot.Text = _state.Config.DevRoot;
+        if (!TxtVaultsRoot.IsKeyboardFocusWithin)
+            TxtVaultsRoot.Text = _state.Config.VaultsRoot;
+
+        // Optional Connectors (excluding gsw, which has its dedicated switcher on Tab 2)
+        LstConnectors.ItemsSource = _state.Connectors
+            .Where(c => !c.Id.Equals(ConnectorIds.Gsw, StringComparison.OrdinalIgnoreCase))
+            .Select(c => new ConnectorRowVm(c))
+            .ToList();
+
         LstArchived.ItemsSource = st.ArchivedProjects.ToList();
         TxtNoArchived.Visibility = st.ArchivedProjects.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Git Identity Manager Mode toggle
+        bool isGswMode = _state.GitIdentityMode == GitIdentityMode.Gsw;
+        BtnGitModeGsw.Style = Application.Current.Resources[isGswMode ? "ChipButtonActive" : "ChipButton"] as Style;
+        BtnGitModeGcm.Style = Application.Current.Resources[isGswMode ? "ChipButton" : "ChipButtonActive"] as Style;
 
         // Clusters list
         var active = _state.Projects.Where(p => !p.IsArchived).ToList();
@@ -68,7 +87,10 @@ public partial class SettingsView : UserControl
             return new ClusterRowVm(c, count, isEditing: string.Equals(_editingClusterId, c.Id, StringComparison.OrdinalIgnoreCase));
         }).ToList();
 
-        LstGswProfiles.ItemsSource = _state.Gsw.Profiles.LoadAll().Select(p => new GswProfileVm(p)).ToList();
+        var profiles = _state.Gsw.Profiles.LoadAll();
+        LstGswProfiles.ItemsSource = profiles.Select(p => new GswProfileVm(p)).ToList();
+
+        RenderFolderPins(profiles, active);
 
         TxtPaths.Text =
             $"Dev Root:     {_state.Config.DevRoot}\n" +
@@ -76,6 +98,46 @@ public partial class SettingsView : UserControl
             $"gsw Accounts: {_state.Gsw.Profiles.ConfigPath}\n" +
             $"DevCtl DB:    {_state.Db.DbPath}\n" +
             $"MLBridge DB:  {_state.Config.MlBridgeDbPath}";
+    }
+
+    private void RenderFolderPins(IReadOnlyList<GswProfile> profiles, IReadOnlyList<ProjectInfo> activeProjects)
+    {
+        var profileOptions = profiles
+            .Select(p => new ProfileOptionVm(p.Id, $"{p.Label} ({p.GhAccount})"))
+            .ToList();
+
+        var rows = new List<FolderPinRowVm>();
+        var devRoot = _state.Config.DevRoot;
+        if (Directory.Exists(devRoot))
+        {
+            try
+            {
+                var dirs = Directory.EnumerateDirectories(devRoot, "*", SearchOption.TopDirectoryOnly)
+                    .Select(path => new DirectoryInfo(path))
+                    .Where(d => !d.Name.StartsWith('.') &&
+                                !d.Name.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) &&
+                                !d.Name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var dir in dirs)
+                {
+                    var folderPrefix = dir.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    int repoCount = activeProjects.Count(p =>
+                        p.Category.Equals(dir.Name, StringComparison.OrdinalIgnoreCase) ||
+                        p.FullPath.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase));
+                    var matched = _state.Gsw.Profiles.FindByPathFragment(dir.FullName);
+                    rows.Add(new FolderPinRowVm(dir.Name, repoCount, matched, profileOptions));
+                }
+            }
+            catch
+            {
+                // Keep UI resilient if directory enumeration fails
+            }
+        }
+
+        LstFolderPins.ItemsSource = rows;
+        TxtNoFolders.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RenderTrustList()
@@ -111,6 +173,66 @@ public partial class SettingsView : UserControl
     {
         if (sender is Button { Tag: string name })
             _state.RestoreArchivedByName(name);
+    }
+
+    // ==================== WORKSPACE ROOTS & CONNECTORS ====================
+
+    private async void BtnApplyRoots_Click(object sender, RoutedEventArgs e)
+    {
+        BtnApplyRoots.IsEnabled = false;
+        BtnApplyRoots.Content = "Rescanning…";
+        try
+        {
+            var (ok, msg) = await _state.UpdateWorkspaceRootsAsync(TxtDevRoot.Text, TxtVaultsRoot.Text);
+            _state.NotifyToast(msg, ok ? ToastKind.Success : ToastKind.Danger, ok ? 2600 : 3200);
+        }
+        finally
+        {
+            BtnApplyRoots.IsEnabled = true;
+            BtnApplyRoots.Content = "Apply & Rescan";
+        }
+    }
+
+    private void ChkConnector_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { Tag: ConnectorRowVm vm } chk)
+            _state.SetConnectorEnabled(vm.Id, chk.IsChecked == true);
+    }
+
+    private void BtnRedetectConnectors_Click(object sender, RoutedEventArgs e)
+    {
+        _state.RefreshConnectors();
+        _state.NotifyToast("Re-detected optional connectors", ToastKind.Info, 1800);
+    }
+
+    private void BtnConnectorDocs_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ConnectorRowVm vm } && !string.IsNullOrEmpty(vm.InstallUrl))
+        {
+            var res = AppLauncher.OpenUrl(vm.InstallUrl);
+            _state.NotifyToast(res.Message, res.Ok ? ToastKind.Success : ToastKind.Danger, 2400);
+        }
+    }
+
+    // ==================== GIT IDENTITY MODE & FOLDER PINNING ====================
+
+    private void BtnGitModeGsw_Click(object sender, RoutedEventArgs e)
+        => _state.SetGitIdentityMode(GitIdentityMode.Gsw);
+
+    private void BtnGitModeGcm_Click(object sender, RoutedEventArgs e)
+        => _state.SetGitIdentityMode(GitIdentityMode.NativeGcm);
+
+    private void BtnPinFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: FolderPinRowVm vm }) return;
+        if (string.IsNullOrWhiteSpace(vm.SelectedProfileId))
+        {
+            _state.NotifyToast("Select a gsw profile to pin.", ToastKind.Warning, 2200);
+            return;
+        }
+        var (ok, msg) = _state.Gsw.Profiles.PinFolderFragment(vm.SelectedProfileId, vm.FolderName);
+        if (ok) Render();
+        _state.NotifyToast(msg, ok ? ToastKind.Success : ToastKind.Danger, 2400);
     }
 
     // ==================== CLUSTERS MANAGER ====================
@@ -415,6 +537,103 @@ public partial class SettingsView : UserControl
             ColorBrush = ClusterBrushHelper.Solid(model.ColorHex);
             ColorEditorVis = isEditing ? Visibility.Visible : Visibility.Collapsed;
             PaletteSwatches = ClusterCatalog.CuratedPalette.Select(h => new SwatchItem(h, this)).ToList();
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void OnPropertyChanged([CallerMemberName] string? prop = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop));
+    }
+
+    public sealed class ConnectorRowVm
+    {
+        public ConnectorDescriptor Model { get; }
+        public string Id => Model.Id;
+        public string Name => Model.Name;
+        public bool UserEnabled => Model.UserEnabled;
+        public string StatusSummary => Model.StatusSummary;
+        public string? InstallUrl => Model.InstallUrl;
+
+        public string StatusLabel => Model.Status switch
+        {
+            ConnectorStatus.Enabled => "ENABLED",
+            ConnectorStatus.Disabled => "DISABLED",
+            ConnectorStatus.NotInstalled => "NOT INSTALLED",
+            ConnectorStatus.NeedsSetup => "NEEDS SETUP",
+            _ => Model.Status.ToString().ToUpperInvariant()
+        };
+
+        public Brush StatusBg => Model.Status switch
+        {
+            ConnectorStatus.Enabled => UiRes.Brush("Semantic.SuccessSoft"),
+            ConnectorStatus.NotInstalled or ConnectorStatus.NeedsSetup => UiRes.Brush("Semantic.WarningSoft"),
+            _ => UiRes.Brush("Surface.Raised")
+        };
+
+        public Brush StatusFg => Model.Status switch
+        {
+            ConnectorStatus.Enabled => UiRes.Brush("Semantic.Success"),
+            ConnectorStatus.NotInstalled or ConnectorStatus.NeedsSetup => UiRes.Brush("Semantic.Warning"),
+            _ => UiRes.Brush("Text.Muted")
+        };
+
+        public Visibility InstallVis =>
+            (Model.Status is ConnectorStatus.NotInstalled or ConnectorStatus.NeedsSetup) &&
+            !string.IsNullOrEmpty(Model.InstallUrl)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        public ConnectorRowVm(ConnectorDescriptor model) => Model = model;
+    }
+
+    public sealed record ProfileOptionVm(string Id, string Display);
+
+    public sealed class FolderPinRowVm : INotifyPropertyChanged
+    {
+        private string? _selectedProfileId;
+
+        public string FolderName { get; }
+        public string DisplayPath => $"{FolderName}\\";
+        public string RepoCountLabel { get; }
+        public string MatchedProfileLabel { get; }
+        public Brush MatchedBg { get; }
+        public Brush MatchedFg { get; }
+        public IReadOnlyList<ProfileOptionVm> AvailableProfiles { get; }
+
+        public string? SelectedProfileId
+        {
+            get => _selectedProfileId;
+            set
+            {
+                if (_selectedProfileId == value) return;
+                _selectedProfileId = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public FolderPinRowVm(
+            string folderName,
+            int repoCount,
+            GswProfile? matched,
+            IReadOnlyList<ProfileOptionVm> availableProfiles)
+        {
+            FolderName = folderName;
+            RepoCountLabel = repoCount == 1 ? "1 repo" : $"{repoCount} repos";
+            AvailableProfiles = availableProfiles;
+            _selectedProfileId = matched?.Id ?? availableProfiles.FirstOrDefault()?.Id;
+
+            if (matched is not null)
+            {
+                MatchedProfileLabel = matched.Id.ToUpperInvariant();
+                MatchedBg = UiRes.Brush("Accent.VectorSoft");
+                MatchedFg = UiRes.Brush("Accent.Vector");
+            }
+            else
+            {
+                MatchedProfileLabel = "UNPINNED";
+                MatchedBg = UiRes.Brush("Surface.Raised");
+                MatchedFg = UiRes.Brush("Text.Muted");
+            }
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

@@ -10,7 +10,7 @@
 
         <DockPanel Grid.Row="0" Margin="0,0,0,12">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="Clone Repo ↓" Style="{StaticResource BtnSecondary}" Padding="11,6" Click="BtnCloneRepo_Click" Margin="0,0,8,0" ToolTip="Clone an HTTPS or SSH .git repository into C:\Users\Hp\dev"/>
+                <Button Content="Clone Repo ↓" Style="{StaticResource BtnSecondary}" Padding="11,6" Click="BtnCloneRepo_Click" Margin="0,0,8,0" ToolTip="Clone an HTTPS or SSH .git repository into your workspace root"/>
                 <TextBox x:Name="TxtSearch" Width="240" Tag="Filter repos, paths, notes… (F)" TextChanged="TxtSearch_TextChanged" Margin="0,0,8,0"/>
                 <ComboBox x:Name="CmbSort" Width="140" SelectionChanged="CmbSort_SelectionChanged">
                     <ComboBoxItem Content="Smart Order" Tag="smart" IsSelected="True"/>

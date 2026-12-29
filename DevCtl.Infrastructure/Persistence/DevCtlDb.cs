@@ -17,9 +17,7 @@ public sealed class DevCtlDb : IProjectTaskStore
 
     public DevCtlDb(string? customPath = null)
     {
-        DbPath = customPath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "DevCtl", "devctl.db");
+        DbPath = customPath ?? Path.Combine(DevCtlConfig.ResolveDataDirectory(), "devctl.db");
 
         var dir = Path.GetDirectoryName(DbPath);
         if (!string.IsNullOrEmpty(dir))
@@ -216,6 +214,8 @@ public sealed class DevCtlDb : IProjectTaskStore
         cmd.Parameters.AddWithValue("$k", key);
         return cmd.ExecuteScalar() as string;
     }
+
+    public string GetPreference(string key, string defaultValue) => GetPreference(key) ?? defaultValue;
 
     public void SetPreference(string key, string value)
     {
@@ -974,4 +974,48 @@ public sealed class DevCtlDb : IProjectTaskStore
             cmd.ExecuteNonQuery();
         });
     }
+
+    // ==================== MODULAR CONFIG, CONNECTORS & IDENTITY MODE ====================
+
+    public GitIdentityMode GetGitIdentityMode()
+    {
+        var raw = GetPreference("git.identity_mode", "gsw");
+        return string.Equals(raw, "gcm", StringComparison.OrdinalIgnoreCase)
+            ? GitIdentityMode.NativeGcm
+            : GitIdentityMode.Gsw;
+    }
+
+    public void SetGitIdentityMode(GitIdentityMode mode)
+        => SetPreference("git.identity_mode", mode == GitIdentityMode.NativeGcm ? "gcm" : "gsw");
+
+    public bool IsConnectorEnabled(string connectorId, bool defaultEnabled = true)
+    {
+        var key = $"connector.{connectorId.Trim().ToLowerInvariant()}.enabled";
+        var raw = GetPreference(key, defaultEnabled ? "true" : "false");
+        return !string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void SetConnectorEnabled(string connectorId, bool enabled)
+    {
+        var key = $"connector.{connectorId.Trim().ToLowerInvariant()}.enabled";
+        SetPreference(key, enabled ? "true" : "false");
+    }
+
+    public string? GetConfiguredDevRoot()
+    {
+        var v = GetPreference("workspace.dev_root", "").Trim();
+        return string.IsNullOrWhiteSpace(v) ? null : v;
+    }
+
+    public void SetConfiguredDevRoot(string devRoot)
+        => SetPreference("workspace.dev_root", (devRoot ?? "").Trim());
+
+    public string? GetConfiguredVaultsRoot()
+    {
+        var v = GetPreference("workspace.vaults_root", "").Trim();
+        return string.IsNullOrWhiteSpace(v) ? null : v;
+    }
+
+    public void SetConfiguredVaultsRoot(string vaultsRoot)
+        => SetPreference("workspace.vaults_root", (vaultsRoot ?? "").Trim());
 }

@@ -152,14 +152,15 @@ public sealed class DevCtlTests
         {
             var store = new DevCtlStateStore(tempFile);
             var seeded = store.Load();
-            Assert.Contains("emission-handler", seeded.ArchivedProjects);
-            Assert.Contains("verc-test", seeded.ArchivedProjects);
+            Assert.Empty(seeded.ArchivedProjects);
 
+            Assert.True(store.ToggleArchive("demo-retired-repo"));
             Assert.True(store.TogglePin("devctl"));
             store.SetNote("devctl", "Finish v0.2 polish");
             store.SetTheme("midnight-indigo");
 
             var reloaded = new DevCtlStateStore(tempFile).Load();
+            Assert.Contains("demo-retired-repo", reloaded.ArchivedProjects);
             Assert.Contains("devctl", reloaded.PinnedProjects);
             Assert.Equal("Finish v0.2 polish", reloaded.ProjectNotes["devctl"]);
             Assert.Equal("midnight-indigo", reloaded.ThemeId);
@@ -197,7 +198,7 @@ public sealed class DevCtlTests
             IsArchived: true);
 
         var snap = await new SystemHealthService(cfg).CaptureAsync(new[] { archivedMismatch });
-        var gitCheck = snap.Checks.First(c => c.Name == "Git Account Consistency");
+        var gitCheck = snap.Checks.First(c => c.Name.StartsWith("Git Account Consistency", StringComparison.Ordinal));
         Assert.Equal(DoctorSeverity.Pass, gitCheck.Severity);
         Assert.Contains("1 archived", gitCheck.Summary);
     }

@@ -46,6 +46,9 @@ public sealed partial class GswService
     {
         if (!string.IsNullOrWhiteSpace(localPinnedUser))
             return localPinnedUser.Trim();
+        var byFolder = Profiles.FindByPathFragment(repoPath);
+        if (byFolder is not null && !string.IsNullOrWhiteSpace(byFolder.GhAccount))
+            return byFolder.GhAccount;
         if (IsAcademicRepoPath(repoPath))
             return Profiles.FindByIdOrAlias("academic")?.GhAccount ?? AcademicGhAccount;
 
@@ -61,6 +64,9 @@ public sealed partial class GswService
 
     public GswProfile ResolveExpectedProfileForRepo(string repoPath, string? originRemoteUrl)
     {
+        var byFolder = Profiles.FindByPathFragment(repoPath);
+        if (byFolder is not null)
+            return byFolder;
         if (IsAcademicRepoPath(repoPath))
             return Profiles.FindByIdOrAlias("academic") ?? GswProfileStore.CreateDefaultProfiles()[1];
 
@@ -105,7 +111,8 @@ public sealed partial class GswService
         bool ghMatches = true;
         bool credWarning = false;
 
-        if (!string.IsNullOrWhiteSpace(remoteOwner))
+        bool useGsw = _db?.GetGitIdentityMode() != GitIdentityMode.NativeGcm;
+        if (useGsw && !string.IsNullOrWhiteSpace(remoteOwner))
         {
             if (!string.Equals(effEmail, expectedProfile.UserEmail, StringComparison.OrdinalIgnoreCase))
             {

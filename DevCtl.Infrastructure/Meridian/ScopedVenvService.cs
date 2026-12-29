@@ -7,7 +7,7 @@ namespace DevCtl.Infrastructure.Meridian;
 
 /// <summary>
 /// Creates project-scoped uv virtual environments with version-locked packages.
-/// - When target Python minor version matches C:\Users\Hp\dev\.venv, writes a single-line `.pth` file
+/// - When target Python minor version matches the workspace shared .venv, writes a single-line `.pth` file
 ///   pointing to dev\.venv\Lib\site-packages so locked local packages override seamlessly while all
 ///   other global packages (torch, CUDA, numpy) remain importable with zero duplication.
 /// - When target Python minor version differs (e.g. 3.11 vs 3.14), global pool inheritance is disabled

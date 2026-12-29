@@ -389,13 +389,26 @@ public partial class MeridianDoctorView : UserControl
         if (!latest.GpuActive)
         {
             OverlayGpuIdle.Visibility = Visibility.Visible;
-            TxtGpuMeta.Text = ChkGpuWake.IsChecked == true
-                ? "Optimus D3 Standby · 0 W draw (probe enabled)"
-                : "Optimus D3 Standby · probe off to preserve sleep";
+            var gpuInfo = _state.Health?.Gpu;
+            bool hasDiscrete = gpuInfo?.Available == true || latest.GpuVramTotalMb > 0;
+            int totalVram = latest.GpuVramTotalMb > 0 ? latest.GpuVramTotalMb : (gpuInfo?.MemoryTotalMb ?? 0);
+            TxtGpuHeader.Text = hasDiscrete
+                ? $"{(gpuInfo?.ShortName ?? "DISCRETE GPU").ToUpperInvariant()} · {(totalVram > 0 ? $"{totalVram / 1024.0:F0} GB VRAM" : "VRAM")} & THERMAL"
+                : "GRAPHICS · INTEGRATED / CPU-ONLY";
+            TxtGpuStandbyBadge.Text = hasDiscrete
+                ? $"D3 OPTIMUS STANDBY  ·  0 / {(totalVram > 0 ? $"{totalVram} MiB" : "VRAM")}"
+                : "INTEGRATED / NO DISCRETE NVIDIA GPU";
+            TxtGpuMeta.Text = !hasDiscrete
+                ? "Discrete GPU telemetry inactive on this hardware"
+                : ChkGpuWake.IsChecked == true
+                    ? "Optimus D3 Standby · 0 W draw (probe enabled)"
+                    : "Optimus D3 Standby · probe off to preserve sleep";
             return;
         }
 
         OverlayGpuIdle.Visibility = Visibility.Collapsed;
+        var activeName = _state.Health?.Gpu.ShortName ?? "GPU";
+        TxtGpuHeader.Text = $"{activeName.ToUpperInvariant()} · {latest.GpuVramTotalMb} MiB VRAM & THERMAL";
         TxtGpuMeta.Text = $"Active CUDA · {latest.GpuVramUsedMb}/{latest.GpuVramTotalMb} MiB · {latest.GpuTempC}°C · {latest.GpuUtilPercent}% util";
 
         var slice = _state.ViewState.GetTelemetrySnapshot().TakeLast(_windowSamples).ToList();
@@ -487,16 +500,18 @@ public partial class MeridianDoctorView : UserControl
     private void UpdateHeaderCoords()
     {
         var h = _state.Health;
+        var machine = (h?.EffectiveMachineName ?? Environment.MachineName).ToUpperInvariant();
         var score = h is null ? "—" : $"{WorkstationState.ComputeHealthScore(h)}%";
         var watchTxt = _state.AutoUpdater.Enabled
             ? $"Watchers: {_state.AutoUpdater.ActiveWatcherCount} · {_state.AutoUpdater.LastAutoUpdateReason} ({_state.AutoUpdater.LastAutoUpdateLocal:HH:mm:ss})"
             : "Auto-Updater Paused";
-        TxtHeaderCoord.Text = $"VICTUS-NODE-01  ·  Health {score}  ·  {watchTxt}";
+        TxtHeaderCoord.Text = $"{machine}  ·  Health {score}  ·  {watchTxt}";
     }
 
     private void RenderDoctor()
     {
         UpdateHeaderCoords();
+        SyncKaggleConnectorGate();
         var h = _state.Health;
         if (h is null) return;
 
@@ -508,23 +523,10 @@ public partial class MeridianDoctorView : UserControl
                 ? (UiRes.Brush("Semantic.WarningSoft"), UiRes.Brush("Semantic.Warning"))
                 : (UiRes.Brush("Semantic.SuccessSoft"), UiRes.Brush("Semantic.Success"));
 
-        // Storage bars (proportional star columns)
-        var c = h.Drives.FirstOrDefault(d => d.DriveLetter.StartsWith("C", StringComparison.OrdinalIgnoreCase));
-        if (c is not null)
-        {
-            TxtDriveCVal.Text = $"{c.FreeGb:F1} GB free / {c.TotalGb:F0} GB ({c.UsedPercent:F0}%)";
-            var cUsed = Math.Clamp(c.UsedPercent, 0.5, 100.0);
-            ColDriveCUsed.Width = new GridLength(cUsed, GridUnitType.Star);
-            ColDriveCFree.Width = new GridLength(Math.Max(0.01, 100.0 - cUsed), GridUnitType.Star);
-        }
-        var d = h.Drives.FirstOrDefault(x => x.DriveLetter.StartsWith("D", StringComparison.OrdinalIgnoreCase));
-        if (d is not null)
-        {
-            TxtDriveDVal.Text = $"{d.FreeGb:F1} GB free / {d.TotalGb:F0} GB ({d.UsedPercent:F0}%)";
-            var dUsed = Math.Clamp(d.UsedPercent, 0.5, 100.0);
-            ColDriveDUsed.Width = new GridLength(dUsed, GridUnitType.Star);
-            ColDriveDFree.Width = new GridLength(Math.Max(0.01, 100.0 - dUsed), GridUnitType.Star);
-        }
+        // Dynamic Storage Bars for EVERY detected fixed drive (supports 1, 2, 3, or N partitions seamlessly!)
+        LstDriveBars.ItemsSource = h.Drives
+            .Select((drv, idx) => new DriveBarVm(drv, idx))
+            .ToList();
 
         IEnumerable<DoctorCheckResult> filtered = h.Checks;
         filtered = _docFilter switch
@@ -805,8 +807,56 @@ public partial class MeridianDoctorView : UserControl
 
     // ==================== DECK 03: KAGGLE LIVE BRIDGE (BATCHED + CHANGE-TRIGGERED RADAR) ====================
 
+    private bool SyncKaggleConnectorGate()
+    {
+        var conn = _state.ConnectorRegistry.Inspect(ConnectorIds.Kaggle);
+        if (conn.IsOperational)
+        {
+            KaggleConnectorGate.Visibility = Visibility.Collapsed;
+            return true;
+        }
+
+        KaggleConnectorGate.Visibility = Visibility.Visible;
+        TxtKaggleGateTitle.Text = conn.Status == ConnectorStatus.Disabled
+            ? "Kaggle Live Bridge is disabled"
+            : conn.Status == ConnectorStatus.NotInstalled
+                ? "Kaggle CLI is not installed"
+                : "Kaggle API credentials needed";
+        TxtKaggleGateDesc.Text = $"{conn.StatusSummary}. {(conn.SetupHint ?? "")}".Trim();
+        _kaggleRadarTimer.Stop();
+        return false;
+    }
+
+    private async void BtnEnableKaggleConnector_Click(object sender, RoutedEventArgs e)
+    {
+        _state.SetConnectorEnabled(ConnectorIds.Kaggle, true);
+        if (SyncKaggleConnectorGate())
+        {
+            _kaggleRadarTimer.Start();
+            await LoadKaggleRadarAsync(forceRefresh: true);
+        }
+    }
+
+    private void BtnKaggleDocs_Click(object sender, RoutedEventArgs e)
+        => DevCtl.Infrastructure.AppLauncher.OpenUrl(ConnectorRegistryService.KaggleDocsUrl);
+
+    private async void BtnRedetectKaggle_Click(object sender, RoutedEventArgs e)
+    {
+        _state.RefreshConnectors();
+        if (SyncKaggleConnectorGate())
+        {
+            _kaggleRadarTimer.Start();
+            await LoadKaggleRadarAsync(forceRefresh: true);
+        }
+        else
+        {
+            _state.NotifyToast("Kaggle CLI / ~/.kaggle/kaggle.json still not detected.", ToastKind.Warning, 2400);
+        }
+    }
+
     private async Task LoadKaggleRadarAsync(bool forceRefresh = false)
     {
+        if (!SyncKaggleConnectorGate()) return;
         if (forceRefresh) _state.Cache.InvalidatePrefix("meridian.kaggle");
 
         // Instant L1/L2 cache hydration (0ms return on tab switch!)
@@ -883,8 +933,8 @@ public partial class MeridianDoctorView : UserControl
 
     private async Task SmartPollKaggleRadarAsync()
     {
-        // Polite guard: only poll while Deck 03 is visible, window is focused, and no poll is already in flight!
-        if (_activeDeckIndex != 2 || !IsLoaded || _kaggleRadarBusy) return;
+        // Polite guard: only poll while Deck 03 is visible, Kaggle connector enabled, window focused, and idle!
+        if (_activeDeckIndex != 2 || !IsLoaded || _kaggleRadarBusy || !_state.IsConnectorOperational(ConnectorIds.Kaggle)) return;
         var win = Application.Current?.MainWindow;
         if (win is null || !win.IsActive || win.WindowState == WindowState.Minimized) return;
 
@@ -1603,6 +1653,39 @@ public partial class MeridianDoctorView : UserControl
     }
 
     // ==================== VIEW MODELS ====================
+
+    public sealed class DriveBarVm
+    {
+        public string LabelText { get; }
+        public string ValueText { get; }
+        public GridLength UsedGridLength { get; }
+        public GridLength FreeGridLength { get; }
+        public WpfBrush ValueFg { get; }
+        public WpfBrush BarFill { get; }
+
+        public DriveBarVm(DriveHealth drive, int index)
+        {
+            LabelText = drive.DisplayLabel;
+            ValueText = $"{drive.FreeGb:F1} GB free / {drive.TotalGb:F0} GB ({drive.UsedPercent:F0}%)";
+            var used = Math.Clamp(drive.UsedPercent, 0.5, 100.0);
+            UsedGridLength = new GridLength(used, GridUnitType.Star);
+            FreeGridLength = new GridLength(Math.Max(0.01, 100.0 - used), GridUnitType.Star);
+
+            var paletteIdx = index % 3;
+            ValueFg = paletteIdx switch
+            {
+                0 => UiRes.Brush("Accent.Forge"),
+                1 => UiRes.Brush("Accent.Vector"),
+                _ => UiRes.Brush("Accent.Meridian")
+            };
+            BarFill = paletteIdx switch
+            {
+                0 => UiRes.Brush("Accent.ForgeStripe"),
+                1 => UiRes.Brush("Accent.VectorStripe"),
+                _ => UiRes.Brush("Accent.MeridianStripe")
+            };
+        }
+    }
 
     public sealed class PackageRowVm
     {

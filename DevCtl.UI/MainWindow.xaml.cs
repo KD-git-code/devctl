@@ -317,11 +317,16 @@ public partial class MainWindow : Window
             DotTitleHealth.Fill = brush;
             DotNavDoctor.Fill = brush;
 
-            var cDrive = h.Drives.FirstOrDefault(d => d.DriveLetter.StartsWith("C", StringComparison.OrdinalIgnoreCase));
+            var devDrivePrefix = Path.GetPathRoot(_state.Config.DevRoot)?.TrimEnd('\\', '/') ?? "";
+            var primaryDrive = h.Drives.FirstOrDefault(d => d.DriveLetter.Equals(devDrivePrefix, StringComparison.OrdinalIgnoreCase))
+                               ?? h.Drives.FirstOrDefault();
+            var driveTxt = primaryDrive is not null
+                ? $"{primaryDrive.DriveLetter} {primaryDrive.FreeGb:F1} GB free" + (h.Drives.Count > 1 ? $" (+{h.Drives.Count - 1} drv)" : "")
+                : "Storage N/A";
             var gpuTxt = h.Gpu.Available
-                ? (h.Gpu.MemoryUsedMb == 0 && h.Gpu.TemperatureC == 0 ? "RTX 4050 IDLE" : $"RTX 4050 {h.Gpu.MemoryUsedMb}M {h.Gpu.TemperatureC}°C")
-                : "GPU N/A";
-            TxtStatusLeft.Text = $"VICTUS  ·  RAM {h.RamUsedGb:F1}/{h.RamTotalGb:F1} GB ({h.RamUsedPercent:F0}%)  ·  C: {cDrive?.FreeGb:F1} GB free  ·  {gpuTxt}  ·  {activeCount} Active Repos";
+                ? (h.Gpu.MemoryUsedMb == 0 && h.Gpu.TemperatureC == 0 ? $"{h.Gpu.ShortName} IDLE" : $"{h.Gpu.ShortName} {h.Gpu.MemoryUsedMb}M {h.Gpu.TemperatureC}°C")
+                : "Integrated GPU";
+            TxtStatusLeft.Text = $"{h.EffectiveMachineName.ToUpperInvariant()}  ·  RAM {h.RamUsedGb:F1}/{h.RamTotalGb:F1} GB ({h.RamUsedPercent:F0}%)  ·  {driveTxt}  ·  {gpuTxt}  ·  {activeCount} Active Repos";
         }
     }
 

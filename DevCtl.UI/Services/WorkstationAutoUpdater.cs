@@ -6,7 +6,7 @@ using DevCtl.Infrastructure.Meridian;
 namespace DevCtl.UI.Services;
 
 /// <summary>
-/// Lightweight event-driven Dynamic Auto-Updater for VICTUS (16 GB RAM, 0% idle CPU when minimized).
+/// Lightweight event-driven Dynamic Auto-Updater (0% idle CPU when minimized).
 /// Combines:
 ///  1. Fingerprint-guarded FileSystemWatchers (mlbridge runs.db/wal excluding -shm read side-effects,
 ///     Antigravity DB with 5s cooldown, dev\ top category dirs).
@@ -149,6 +149,11 @@ public sealed class WorkstationAutoUpdater : IDisposable
         catch { }
     }
 
+    public void ReloadWatchersIfEnabled()
+    {
+        if (_enabled) StartWatchers();
+    }
+
     private void StartWatchers()
     {
         StopWatchers();
@@ -157,9 +162,10 @@ public sealed class WorkstationAutoUpdater : IDisposable
         _lastMlFileStamp = ComputeDbWriteStamp(_state.Config.MlBridgeDbPath);
         _lastAgFileStamp = ComputeDirStamp(_state.Config.AntigravityDataDir, "*conversation*");
 
-        // 1. Watch ~/.local/share/mlbridge/ ONLY for real DB/WAL writes (strictly ignore -shm read side-effects!)
+        // 1. Watch ~/.local/share/mlbridge/ ONLY when mlbridge connector is enabled (ignore -shm read side-effects!)
         var mlDir = Path.GetDirectoryName(_state.Config.MlBridgeDbPath);
-        if (!string.IsNullOrWhiteSpace(mlDir) && Directory.Exists(mlDir))
+        if (_state.Db.IsConnectorEnabled(ConnectorIds.MlBridge, true) &&
+            !string.IsNullOrWhiteSpace(mlDir) && Directory.Exists(mlDir))
         {
             TryAddWatcher(mlDir, "runs.db*", includeSubdirs: false, (_, e) =>
             {
@@ -184,9 +190,10 @@ public sealed class WorkstationAutoUpdater : IDisposable
             });
         }
 
-        // 2. Watch Antigravity data dir with strict 5s cooldown + write-stamp check (avoids continuous re-reads!)
+        // 2. Watch Antigravity data dir ONLY when Antigravity connector is enabled (5s cooldown + write-stamp check)
         var agData = _state.Config.AntigravityDataDir;
-        if (!string.IsNullOrWhiteSpace(agData) && Directory.Exists(agData))
+        if (_state.Db.IsConnectorEnabled(ConnectorIds.Antigravity, true) &&
+            !string.IsNullOrWhiteSpace(agData) && Directory.Exists(agData))
         {
             TryAddWatcher(agData, "*conversation*", includeSubdirs: false, (_, e) =>
             {

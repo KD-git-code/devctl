@@ -76,13 +76,18 @@ public sealed class ProjectScaffolder
                     : "target/\nbuild/\ndist/\n.env*\n";
         await File.WriteAllTextAsync(Path.Combine(target, ".gitignore"), gitignore, ct).ConfigureAwait(false);
 
+        var matchedProfile = new GswProfileStore().FindByIdOrAlias(scope);
+        var identityHint = matchedProfile is not null
+            ? $"{matchedProfile.Label} (`{matchedProfile.UserEmail}`, verify via `gsw status`)"
+            : $"{scope} (verify via `gsw status` or `git config user.email`)";
+        var sharedVenvPath = Path.Combine(devRoot, ".venv");
         var agentsMd = $"""
             # {cleanName} — Agent Instructions
 
             - **Stack:** {stack} · **Scope:** {scope}
             - **Canonical Location:** `{target}`
-            - **Git Identity:** {(scope.Equals("academic", StringComparison.OrdinalIgnoreCase) ? "Academic (`24f2009374@ds.study.iitm.ac.in`, automatic via `includeIf`)" : "Personal (`KD-git-code`, verify via `gsw status`)")}
-            - **Verification:** {(isPython ? "`ruff check .` + `uv run pytest` (shared venv at `C:\\Users\\Hp\\dev\\.venv`)" : isDotNet ? "`dotnet build` + `dotnet test`" : "`npm run lint` + `npm run build`")}
+            - **Git Identity:** {identityHint}
+            - **Verification:** {(isPython ? $"`ruff check .` + `uv run pytest` (shared venv at `{sharedVenvPath}` or local `.venv`)" : isDotNet ? "`dotnet build` + `dotnet test`" : "`npm run lint` + `npm run build`")}
             """;
         await File.WriteAllTextAsync(Path.Combine(target, "AGENTS.md"), agentsMd + "\n", ct).ConfigureAwait(false);
 

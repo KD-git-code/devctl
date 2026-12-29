@@ -17,8 +17,7 @@ public sealed class DevCtlUserState
         AnimationsEnabled = true,
         SidebarCollapsed = false,
         PinnedProjects = new List<string>(),
-        // Retired/academic projects muted by default; still toggleable via "Archived" filter or `devctl unignore`
-        ArchivedProjects = new List<string> { "emission-handler", "verc-test" },
+        ArchivedProjects = new List<string>(),
         ProjectNotes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
         RecentOpenedUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase)
     };

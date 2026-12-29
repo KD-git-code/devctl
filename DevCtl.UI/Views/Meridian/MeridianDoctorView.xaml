@@ -74,7 +74,7 @@
                                     </Border>
                                     <TextBlock x:Name="TxtDeckTitle" Text="Systems Observatory" Style="{StaticResource Text.Subheading}" FontSize="16"/>
                                 </StackPanel>
-                                <TextBlock x:Name="TxtHeaderCoord" Text="VICTUS-NODE-01  ·  Health —  ·  Auto-Updater Active"
+                                <TextBlock x:Name="TxtHeaderCoord" Text="WORKSTATION  ·  Health —  ·  Auto-Updater Active"
                                            Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </StackPanel>
@@ -185,7 +185,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- Right: RTX 4050 GPU Scope + NVMe C: / D: Storage Ribbon -->
+                    <!-- Right: Dynamic Discrete GPU Scope + Multi-Drive Storage Ribbon -->
                     <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0" ClipToBounds="True">
                         <Grid>
                             <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.ForgeStripe}" IsHitTestVisible="False"/>
@@ -195,47 +195,42 @@
                             <DockPanel Margin="12,10,12,10">
                                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                                     <CheckBox x:Name="ChkGpuWake" DockPanel.Dock="Right" Content="Probe GPU" FontSize="10.5"
-                                              ToolTip="Periodically query nvidia-smi (off by default to keep RTX 4050 in Optimus D3 standby)"
+                                              ToolTip="Periodically query nvidia-smi (off by default to keep discrete GPU in D3 standby)"
                                               Click="ChkGpuWake_Click" VerticalAlignment="Center"/>
                                     <StackPanel>
-                                        <TextBlock Text="RTX 4050 · 6 GB VRAM &amp; THERMAL" Style="{StaticResource Text.Section}" FontSize="9.5"/>
-                                        <TextBlock x:Name="TxtGpuMeta" Text="Optimus D3 Standby · 0 W draw" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}" Margin="0,1,0,0"/>
+                                        <TextBlock x:Name="TxtGpuHeader" Text="GPU · VRAM &amp; THERMAL" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                        <TextBlock x:Name="TxtGpuMeta" Text="Probing graphics hardware…" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Meridian}" Margin="0,1,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
 
-                                <!-- Bottom: NVMe Storage Capacity Bars -->
+                                <!-- Bottom: Dynamic Storage Capacity Bars (adapts cleanly to 1, 2, 3, or N partitions!) -->
                                 <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
-                                        BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,8,0,0">
-                                    <StackPanel>
-                                        <DockPanel Margin="0,0,0,4">
-                                            <TextBlock x:Name="TxtDriveCVal" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Forge}"/>
-                                            <TextBlock Text="NVMe C: (System &amp; dev\)" FontSize="10.5" FontWeight="SemiBold"/>
-                                        </DockPanel>
-                                        <Grid Height="6" Margin="0,0,0,7" ClipToBounds="True">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition x:Name="ColDriveCUsed" Width="0*"/>
-                                                <ColumnDefinition x:Name="ColDriveCFree" Width="100*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Grid.ColumnSpan="2" Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
-                                            <Border x:Name="BarDriveC" Grid.Column="0" CornerRadius="3" Background="{StaticResource Accent.ForgeStripe}"/>
-                                        </Grid>
-
-                                        <DockPanel Margin="0,0,0,4">
-                                            <TextBlock x:Name="TxtDriveDVal" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Vector}"/>
-                                            <TextBlock Text="Drive D: (Bulk &amp; Media)" FontSize="10.5" FontWeight="SemiBold"/>
-                                        </DockPanel>
-                                        <Grid Height="6" ClipToBounds="True">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition x:Name="ColDriveDUsed" Width="0*"/>
-                                                <ColumnDefinition x:Name="ColDriveDFree" Width="100*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Grid.ColumnSpan="2" Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
-                                            <Border x:Name="BarDriveD" Grid.Column="0" CornerRadius="3" Background="{StaticResource Accent.VectorStripe}"/>
-                                        </Grid>
-                                    </StackPanel>
+                                        BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,8,0,0" MaxHeight="116">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="LstDriveBars">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,0,0,6">
+                                                        <DockPanel Margin="0,0,0,3">
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ValueText}" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{Binding ValueFg}"/>
+                                                            <TextBlock Text="{Binding LabelText}" FontSize="10.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        </DockPanel>
+                                                        <Grid Height="6" ClipToBounds="True">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="{Binding UsedGridLength}"/>
+                                                                <ColumnDefinition Width="{Binding FreeGridLength}"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <Border Grid.Column="0" Grid.ColumnSpan="2" Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
+                                                            <Border Grid.Column="0" CornerRadius="3" Background="{Binding BarFill}"/>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
                                 </Border>
 
-                                <!-- Center: GPU Plot + D3 Standby Overlay -->
+                                <!-- Center: GPU Plot + Dynamic Standby / Integrated Overlay -->
                                 <Grid>
                                     <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" ClipToBounds="True">
                                         <sp:WpfPlot x:Name="PlotGpu"/>
@@ -243,7 +238,7 @@
                                     <Border x:Name="OverlayGpuIdle" Background="#B8131214" CornerRadius="5" IsHitTestVisible="False">
                                         <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Accent.MeridianBorder}"
                                                 BorderThickness="1" CornerRadius="5" Padding="12,6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock Text="D3 OPTIMUS STANDBY  ·  0 / 6144 MiB" FontFamily="{StaticResource Font.Mono}"
+                                            <TextBlock x:Name="TxtGpuStandbyBadge" Text="STANDBY  ·  NO ACTIVE GPU LOAD" FontFamily="{StaticResource Font.Mono}"
                                                        FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
                                         </Border>
                                     </Border>
@@ -464,6 +459,25 @@
                     <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="1.38*"/>
                 </Grid.ColumnDefinitions>
+
+                <!-- Optional Connector Gate Overlay (shown when Kaggle connector is Disabled / NotInstalled / NeedsSetup) -->
+                <Border x:Name="KaggleConnectorGate" Grid.ColumnSpan="3" Panel.ZIndex="15" Visibility="Collapsed"
+                        Background="#F2121115" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="7" Padding="28">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="480">
+                        <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                                BorderThickness="1" CornerRadius="4" Padding="8,2" HorizontalAlignment="Center" Margin="0,0,10,10">
+                            <TextBlock Text="OPTIONAL CONNECTOR · KAGGLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                        </Border>
+                        <TextBlock x:Name="TxtKaggleGateTitle" Text="Kaggle Live Bridge is not enabled" Style="{StaticResource Text.Subheading}" FontSize="17" TextAlignment="Center" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="TxtKaggleGateDesc" Text="Enable the Kaggle connector and add ~/.kaggle/kaggle.json to stream Save &amp; Run All logs live and pull outputs."
+                                   Style="{StaticResource Text.Meta}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,16"/>
+                        <WrapPanel HorizontalAlignment="Center">
+                            <Button Content="Enable Kaggle Connector" Style="{StaticResource BtnPrimary}" Padding="14,6" Click="BtnEnableKaggleConnector_Click" Margin="0,0,8,0"/>
+                            <Button Content="Setup Docs ↗" Style="{StaticResource BtnSecondary}" Padding="12,6" Click="BtnKaggleDocs_Click" Margin="0,0,8,0"/>
+                            <Button Content="↻ Re-detect" Style="{StaticResource BtnGhost}" Padding="10,6" Click="BtnRedetectKaggle_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
 
                 <!-- Left: My Kaggle Notebooks Radar -->
                 <Border Grid.Column="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="11">

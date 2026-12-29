@@ -50,6 +50,14 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] ABI-aware Scoped `.venv` Creator (`[Package Name] [Version]` appendable rows + `Import requirements.txt` syntax validator + `.pth` global pool inheritance)
 - [x] Smart change-triggered batched Kaggle Live Bridge (`mlbridge kernels --statuses N --json`), Forge Dashboard Top 6 Recent Repo Cards, global smooth scrolling & `devctl-ag` skill
 
-## Stage 7: Optional Ecosystem Bridges [optional]
+## Stage 7: Distribution, Wizard & Cross-Platform Port (`v1.0.0`)
+- [x] **Phase 0 (`v0.9.5`):** Code Health, Security & Redundancy Audit (ReDoS timeouts, symlink blocks, XXE guard, OSV caps, CTS leak fixes)
+- [x] **Phase 1 (`v0.9.6`):** Dynamic Multi-Drive/GPU Hardware, De-Hardcoded Workspace Roots (`DEVCTL_DATA_DIR`, dynamic root heuristics), Standalone `gsw` Repo + Native GCM Opt-Out, Optional Connectors (`mlbridge devctl-init` handshake, Kaggle/Antigravity/Obsidian toggles) & Folder Account Pinning
+- [ ] **Phase 2 (`v0.9.7`):** Intelligence Repo Visualizer (Radial Constellation expandable folder/file canvas + Deeper Heuristics intra-repo dependency toggle)
+- [ ] **Phase 3 (`v0.9.8`):** Inno Setup 6 Windows Installer (`PrivilegesRequired=lowest`) + C# Phase 2 First-Run Onboarding Wizard
+- [ ] **Phase 4 (`v1.0.0`):** `.NET 10` LTS Upgrade + Linux Avalonia UI Port
+- [ ] **Phase 5 (`v1.0.0`):** Clean-Machine & Cross-Platform Verification Matrix
+
+## Stage 8: Optional Ecosystem Bridges [optional]
 - [ ] `TaskDash.Plugin.DevCtlBridge` bi-directional task sync
 - [ ] Optional shadow system tray & OS toast notifications (deferred until needed)
