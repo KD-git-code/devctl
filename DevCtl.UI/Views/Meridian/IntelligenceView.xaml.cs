@@ -86,13 +86,19 @@ public partial class IntelligenceView : UserControl
 
     public sealed class SearchMatchVm
     {
-        public GraphNodeModel Node { get; }
-        public string Label => Node.Label;
-        public string Subtitle => Node.Subtitle;
-        public string TierTag => Node.Kind == GraphNodeKind.Repository ? "REPO"
-            : Node.Kind == GraphNodeKind.Runtime ? "HUB"
-            : Node.Tier >= 3 ? "T3 · PKG" : "PKG";
+        public GraphNodeModel? Node { get; }
+        public RepoTreeNode? RepoNode { get; }
+        public string Label => RepoNode?.Name ?? Node?.Label ?? "";
+        public string Subtitle => RepoNode is not null
+            ? (string.IsNullOrWhiteSpace(RepoNode.RelativePath) ? "Repository Root" : RepoNode.RelativePath)
+            : (Node?.Subtitle ?? "");
+        public string TierTag => RepoNode is not null
+            ? (RepoNode.Kind == RepoNodeKind.Folder ? "DIR" : RepoNode.BadgeText)
+            : Node!.Kind == GraphNodeKind.Repository ? "REPO"
+                : Node.Kind == GraphNodeKind.Runtime ? "HUB"
+                : Node.Tier >= 3 ? "T3 · PKG" : "PKG";
         public SearchMatchVm(GraphNodeModel n) => Node = n;
+        public SearchMatchVm(RepoTreeNode r) => RepoNode = r;
     }
 
     public sealed record ClusterOptionItem(string Id, string Name);
@@ -177,6 +183,7 @@ public partial class IntelligenceView : UserControl
             _isCameraAnimating = false;
             SaveViewportToViewState();
             StopAllEdgeAnimations();
+            StopAllRepoEdgeAnimations();
             CompositionTarget.Rendering -= OnCameraAnimationTick;
         };
 
@@ -185,6 +192,16 @@ public partial class IntelligenceView : UserControl
             if (e.Key == Key.Escape)
             {
                 SearchResultsPopup.Visibility = Visibility.Collapsed;
+                if (_isRepoMode)
+                {
+                    if (_repoSelectedNodeId is not null)
+                    {
+                        ClearRepoSelection();
+                        return;
+                    }
+                    _ = ExitRepoVisualizerAsync();
+                    return;
+                }
                 if (OsvWidgetCard.Visibility == Visibility.Visible)
                 {
                     OsvWidgetCard.Visibility = Visibility.Collapsed;
@@ -192,6 +209,11 @@ public partial class IntelligenceView : UserControl
                 }
                 if (_selectedNodeId is not null)
                     ClearSelection();
+            }
+            else if (e.Key == Key.Back && _isRepoMode && !TxtGraphSearch.IsKeyboardFocusWithin)
+            {
+                e.Handled = true;
+                _ = ExitRepoVisualizerAsync();
             }
         };
     }
@@ -202,6 +224,7 @@ public partial class IntelligenceView : UserControl
     {
         Dispatcher.InvokeAsync(async () =>
         {
+            if (_isRepoMode) return;
             UpdateOutdatedButtonLabel();
             RefreshOutdatedBadgesOnNodes();
 
@@ -1390,6 +1413,15 @@ public partial class IntelligenceView : UserControl
         if (_lastClickedNodeId == nv.Model.Id && (now - _lastClickUtc).TotalMilliseconds < 360)
         {
             _lastClickedNodeId = null;
+            if (nv.Model.Kind == GraphNodeKind.Repository)
+            {
+                var proj = _state.FindProject(nv.Model.PathOrExe);
+                if (proj is not null)
+                {
+                    _ = EnterRepoVisualizerAsync(proj, nv);
+                    return;
+                }
+            }
             ToggleExpandNode(nv.Model.Id);
             return;
         }
@@ -1697,7 +1729,16 @@ public partial class IntelligenceView : UserControl
         else if (node.Kind == GraphNodeKind.Repository && _probeRepoTarget is not null)
         {
             var proj = _probeRepoTarget;
-            var openBtn = MakeProbeBtn("Open Vector →", "BtnPrimary");
+            var exploreBtn = MakeProbeBtn("✦ Explore Files", "BtnPrimary");
+            exploreBtn.ToolTip = $"Zoom into Radial Constellation file tree & intra-repo heuristics for {proj.Name} (or double-click node)";
+            exploreBtn.Click += (_, _) =>
+            {
+                _nodeVisuals.TryGetValue(node.Id, out var repoNv);
+                _ = EnterRepoVisualizerAsync(proj, repoNv);
+            };
+            ProbeActionsPanel.Children.Add(exploreBtn);
+
+            var openBtn = MakeProbeBtn("Open Vector →", "BtnSecondary");
             openBtn.Click += (_, _) => _state.RequestOpenProject(proj);
             ProbeActionsPanel.Children.Add(openBtn);
 
@@ -1821,6 +1862,11 @@ public partial class IntelligenceView : UserControl
 
     private void PositionFloatingProbeWidget()
     {
+        if (_isRepoMode)
+        {
+            PositionRepoFloatingProbeWidget();
+            return;
+        }
         if (_selectedNodeId is null || ProbeCard.Visibility != Visibility.Visible ||
             !_nodeVisuals.TryGetValue(_selectedNodeId, out var nv))
             return;
@@ -1974,8 +2020,11 @@ public partial class IntelligenceView : UserControl
         SaveViewportToViewState();
 
         var cur = e.GetPosition(CanvasViewport);
-        if (Math.Abs(cur.X - _panStartScreen.X) < 4 && Math.Abs(cur.Y - _panStartScreen.Y) < 4 && _selectedNodeId is not null)
-            ClearSelection();
+        if (Math.Abs(cur.X - _panStartScreen.X) < 4 && Math.Abs(cur.Y - _panStartScreen.Y) < 4)
+        {
+            if (_isRepoMode && _repoSelectedNodeId is not null) ClearRepoSelection();
+            else if (!_isRepoMode && _selectedNodeId is not null) ClearSelection();
+        }
     }
 
     private void CanvasViewport_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -2015,6 +2064,7 @@ public partial class IntelligenceView : UserControl
 
     private void SaveViewportToViewState()
     {
+        if (_isRepoMode) return;
         var vs = _state.ViewState;
         vs.IntelligenceZoom = WorldScale.ScaleX;
         vs.IntelligencePanX = WorldPan.X;
@@ -2056,7 +2106,13 @@ public partial class IntelligenceView : UserControl
 
     private void TxtGraphSearch_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_suppressSearchEvents || _snapshot is null) return;
+        if (_suppressSearchEvents) return;
+        if (_isRepoMode)
+        {
+            HandleRepoSearchTextChanged();
+            return;
+        }
+        if (_snapshot is null) return;
         var q = (TxtGraphSearch.Text ?? "").Trim();
         _state.ViewState.IntelligenceSearch = q;
 
@@ -2090,7 +2146,8 @@ public partial class IntelligenceView : UserControl
         if (e.Key == Key.Enter && LstSearchMatches.Items.Count > 0 && LstSearchMatches.Items[0] is SearchMatchVm first)
         {
             SearchResultsPopup.Visibility = Visibility.Collapsed;
-            FocusOrRevealNode(first.Node.Id);
+            if (first.RepoNode is not null) FocusOrRevealRepoNode(first.RepoNode.Id);
+            else if (first.Node is not null) FocusOrRevealNode(first.Node.Id);
         }
     }
 
@@ -2099,7 +2156,8 @@ public partial class IntelligenceView : UserControl
         if (LstSearchMatches.SelectedItem is not SearchMatchVm vm) return;
         SearchResultsPopup.Visibility = Visibility.Collapsed;
         LstSearchMatches.SelectedItem = null;
-        FocusOrRevealNode(vm.Node.Id);
+        if (vm.RepoNode is not null) FocusOrRevealRepoNode(vm.RepoNode.Id);
+        else if (vm.Node is not null) FocusOrRevealNode(vm.Node.Id);
     }
 
     private async void BtnCheckOutdated_Click(object sender, RoutedEventArgs e)
@@ -2197,15 +2255,28 @@ public partial class IntelligenceView : UserControl
         }
     }
 
-    private void BtnCloseProbe_Click(object sender, RoutedEventArgs e) => ClearSelection();
+    private void BtnCloseProbe_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isRepoMode) ClearRepoSelection();
+        else ClearSelection();
+    }
     private void BtnZoomIn_Click(object sender, RoutedEventArgs e)
         => ZoomAroundPoint(WorldScale.ScaleX * 1.18, new Point(CanvasViewport.ActualWidth / 2, CanvasViewport.ActualHeight / 2));
     private void BtnZoomOut_Click(object sender, RoutedEventArgs e)
         => ZoomAroundPoint(WorldScale.ScaleX / 1.18, new Point(CanvasViewport.ActualWidth / 2, CanvasViewport.ActualHeight / 2));
-    private void BtnFitView_Click(object sender, RoutedEventArgs e) => FitViewport(animate: true);
+    private void BtnFitView_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isRepoMode) FitRepoViewport(animate: true);
+        else FitViewport(animate: true);
+    }
 
     private async void BtnResetLayout_Click(object sender, RoutedEventArgs e)
     {
+        if (_isRepoMode)
+        {
+            ResetRepoLayout();
+            return;
+        }
         await Task.Run(() => _state.Db.ClearNodePositions("default"));
         _savedPositions.Clear();
         _tempExpandedPositions.Clear();
@@ -2219,6 +2290,11 @@ public partial class IntelligenceView : UserControl
 
     private async void BtnRebuildGraph_Click(object sender, RoutedEventArgs e)
     {
+        if (_isRepoMode)
+        {
+            await RebuildRepoVisualizerAsync();
+            return;
+        }
         await LoadGraphAsync(forceRebuild: true);
         _state.NotifyToast("Dependency graph rebuilt from local manifests & .dist-info/METADATA.", ToastKind.Success, 2200);
     }

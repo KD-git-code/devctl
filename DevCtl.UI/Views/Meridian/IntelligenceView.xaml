@@ -195,27 +195,47 @@
                 Background="#EE151318" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="7" Padding="11,7"
                 UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <DockPanel LastChildFill="True">
-                <!-- Right: Search + Outdated Check + OSV Widget/Scan -->
+                <!-- Right: Search + Ecosystem Actions OR Repo Visualizer Actions -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                     <TextBox x:Name="TxtGraphSearch" Width="158" Tag="Find repo or 219+ pkgs…" FontSize="11" Padding="7,4"
                              Margin="0,0,5,0" TextChanged="TxtGraphSearch_TextChanged" KeyDown="TxtGraphSearch_KeyDown"/>
-                    <Button x:Name="BtnCheckOutdated" Content="↑ Outdated" Style="{StaticResource BtnGhost}"
-                            Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnCheckOutdated_Click"
-                            ToolTip="Check dev\.venv for outdated packages via uv pip list --outdated (cached 6h)"/>
-                    <Button x:Name="BtnToggleOsvWidget" Content="OSV · 0 Alerts" Style="{StaticResource BtnGhost}"
-                            Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnToggleOsvWidget_Click"
-                            ToolTip="Toggle OSV Security Advisories floating widget"/>
-                    <Button x:Name="BtnScanOsv" Content="Scan OSV" Style="{StaticResource BtnMeridian}"
-                            Padding="8,4" FontSize="10" Click="BtnScanOsv_Click"
-                            ToolTip="Explicitly query api.osv.dev with (package, ecosystem, version) only · Cached 24h in SQLite"/>
+
+                    <!-- Ecosystem Mode Right Controls -->
+                    <StackPanel x:Name="PanelEcoRightControls" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnCheckOutdated" Content="↑ Outdated" Style="{StaticResource BtnGhost}"
+                                Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnCheckOutdated_Click"
+                                ToolTip="Check dev\.venv for outdated packages via uv pip list --outdated (cached 6h)"/>
+                        <Button x:Name="BtnToggleOsvWidget" Content="OSV · 0 Alerts" Style="{StaticResource BtnGhost}"
+                                Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnToggleOsvWidget_Click"
+                                ToolTip="Toggle OSV Security Advisories floating widget"/>
+                        <Button x:Name="BtnScanOsv" Content="Scan OSV" Style="{StaticResource BtnMeridian}"
+                                Padding="8,4" FontSize="10" Click="BtnScanOsv_Click"
+                                ToolTip="Explicitly query api.osv.dev with (package, ecosystem, version) only · Cached 24h in SQLite"/>
+                    </StackPanel>
+
+                    <!-- Repo Visualizer Mode Right Controls -->
+                    <StackPanel x:Name="PanelRepoRightControls" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Button x:Name="BtnToggleHeuristics" Content="✦ Deeper Heuristics" Style="{StaticResource BtnGhost}"
+                                Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnToggleHeuristics_Click"
+                                ToolTip="Overlay intra-repo imports, config bindings, XAML code-behind, and test-target edges"/>
+                        <Button x:Name="BtnRepoExpandAll" Content="Expand" Style="{StaticResource BtnGhost}"
+                                Padding="7,4" FontSize="10" Margin="0,0,5,0" Click="BtnRepoExpandAll_Click"
+                                ToolTip="Expand folders up to 2 additional levels"/>
+                        <Button x:Name="BtnRepoCollapseAll" Content="Collapse" Style="{StaticResource BtnGhost}"
+                                Padding="7,4" FontSize="10" Click="BtnRepoCollapseAll_Click"
+                                ToolTip="Collapse back to top-level folder constellation"/>
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- Left: Title + Dynamic Primary-Cluster Filter Chips -->
+                <!-- Left: Title/Breadcrumb + Dynamic Filter Chips -->
                 <DockPanel LastChildFill="True" VerticalAlignment="Center">
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                        <Button x:Name="BtnBackToEcosystem" Content="← Ecosystem" Style="{StaticResource BtnSecondary}"
+                                Padding="8,3" FontSize="10" Margin="0,0,7,0" Visibility="Collapsed"
+                                Click="BtnBackToEcosystem_Click" ToolTip="Return to Ecosystem Dependency Canvas (Esc / Backspace)"/>
+                        <Border x:Name="TitleBadgeBorder" Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
                                 BorderThickness="1" CornerRadius="3" Padding="7,2.5" Margin="0,0,8,0" VerticalAlignment="Center">
-                            <TextBlock Text="INTELLIGENCE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold"
+                            <TextBlock x:Name="TxtModeBadge" Text="INTELLIGENCE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold"
                                        Foreground="{StaticResource Accent.Meridian}" VerticalAlignment="Center" LineHeight="11" LineStackingStrategy="BlockLineHeight"/>
                         </Border>
                         <TextBlock x:Name="TxtGraphStats" Text="Building dependency graph…" Style="{StaticResource Text.Mono}"
@@ -223,7 +243,16 @@
                     </StackPanel>
 
                     <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="PanelScopeChips" Orientation="Horizontal" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel x:Name="PanelScopeChips" Orientation="Horizontal" VerticalAlignment="Center"/>
+                            <StackPanel x:Name="PanelRepoFilterChips" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                                <Button Content="All" Tag="ALL" Style="{StaticResource ChipButtonActive}" Padding="8,2.5" FontSize="10" Margin="0,0,4,0" Click="RepoFilterChip_Click"/>
+                                <Button Content="Code" Tag="CODE" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10" Margin="0,0,4,0" Click="RepoFilterChip_Click"/>
+                                <Button Content="Tests" Tag="TESTS" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10" Margin="0,0,4,0" Click="RepoFilterChip_Click"/>
+                                <Button Content="Config" Tag="CONFIG" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10" Margin="0,0,4,0" Click="RepoFilterChip_Click"/>
+                                <Button Content="Modified" Tag="MODIFIED" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10" Margin="0,0,4,0" Click="RepoFilterChip_Click"/>
+                            </StackPanel>
+                        </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
             </DockPanel>
@@ -311,15 +340,27 @@
                 Background="#E8141217" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="10,6"
                 UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Meridian}" Margin="0,0,5,0"/>
-                <TextBlock Text="Depends On" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
-                <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Forge}" Margin="0,0,5,0"/>
-                <TextBlock Text="Impact" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
-                <TextBlock Text="↑" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Semantic.Warning}" Margin="0,0,4,0"/>
-                <TextBlock Text="Outdated" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
-                <Ellipse Width="7" Height="7" Fill="{StaticResource Semantic.Danger}" Margin="0,0,5,0"/>
-                <TextBlock Text="OSV" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
-                <TextBlock x:Name="TxtCanvasHint" Text="Drag nodes (auto-saved) · Hover/click for live pulse · Double-click to expand"
+                <StackPanel x:Name="PanelEcoLegend" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Meridian}" Margin="0,0,5,0"/>
+                    <TextBlock Text="Depends On" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Forge}" Margin="0,0,5,0"/>
+                    <TextBlock Text="Impact" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
+                    <TextBlock Text="↑" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Semantic.Warning}" Margin="0,0,4,0"/>
+                    <TextBlock Text="Outdated" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource Semantic.Danger}" Margin="0,0,5,0"/>
+                    <TextBlock Text="OSV" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
+                </StackPanel>
+                <StackPanel x:Name="PanelRepoLegend" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Meridian}" Margin="0,0,5,0"/>
+                    <TextBlock Text="Imports" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,10,0"/>
+                    <Ellipse Width="7" Height="7" Fill="#D9A85B" Margin="0,0,5,0"/>
+                    <TextBlock Text="Config" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,10,0"/>
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Forge}" Margin="0,0,5,0"/>
+                    <TextBlock Text="Test Target" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,10,0"/>
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource Semantic.Warning}" Margin="0,0,5,0"/>
+                    <TextBlock Text="Modified" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
+                </StackPanel>
+                <TextBlock x:Name="TxtCanvasHint" Text="Drag nodes · Hover/click for pulse · Double-click a repo to explore files"
                            Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}"/>
             </StackPanel>
         </Border>

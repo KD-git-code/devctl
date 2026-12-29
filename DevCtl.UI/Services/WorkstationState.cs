@@ -42,6 +42,7 @@ public sealed class WorkstationState
     public KaggleConnectorService Kaggle { get; } = new();
     public ToolchainInspectorService Toolchain { get; } = new();
     public DependencyGraphService GraphBuilder { get; } = new();
+    public RepoVisualizerService RepoVisualizer { get; } = new();
     public OsvAdvisoryService Osv { get; } = new();
     public WorkstationAutoUpdater AutoUpdater { get; }
 

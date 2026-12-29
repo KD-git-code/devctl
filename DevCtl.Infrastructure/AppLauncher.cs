@@ -123,6 +123,21 @@ public static class AppLauncher
         return LaunchExecutable("explorer.exe", new[] { Path.GetFullPath(path) });
     }
 
+    public static (bool Ok, string Message) RevealInExplorer(string path, string? allowedRoot = null)
+    {
+        if (string.IsNullOrWhiteSpace(path) || (!File.Exists(path) && !Directory.Exists(path)))
+            return (false, $"Path does not exist: {Path.GetFileName(path)}");
+
+        var full = Path.GetFullPath(path);
+        if (!string.IsNullOrWhiteSpace(allowedRoot) && !PathGuard.IsWithinRoot(allowedRoot, full))
+            return (false, "Blocked: path escapes allowed project root.");
+
+        if (File.Exists(full))
+            return LaunchExecutable("explorer.exe", new[] { $"/select,{full}" });
+
+        return LaunchExecutable("explorer.exe", new[] { full });
+    }
+
     public static (bool Ok, string Message) OpenLazyGit(string folderPath)
     {
         if (!Directory.Exists(folderPath))
