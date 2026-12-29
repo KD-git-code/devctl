@@ -1,0 +1,109 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DevCtl.UI.Avalonia.Views.Shared.MlRunsView">
+  <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="12">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <StackPanel Spacing="2">
+        <TextBlock Text="MLBridge Runs"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimary}" />
+        <TextBlock x:Name="CountText"
+                   Text="Kaggle dataset and kernel run history from mlbridge."
+                   FontSize="12"
+                   Foreground="{StaticResource TextSecondary}" />
+      </StackPanel>
+      <Button Grid.Column="1" Classes="secondary" Content="↻ Refresh" VerticalAlignment="Center" Click="RefreshButton_Click" />
+    </Grid>
+
+    <!-- Optional Plugin Banner -->
+    <Border x:Name="MlBridgeBanner"
+            Grid.Row="1"
+            IsVisible="False"
+            Background="#2B2318"
+            BorderBrush="{StaticResource SemWarning}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14,10">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="MLBridge Plugin is not operational"
+                     FontSize="13"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource SemWarning}" />
+          <TextBlock x:Name="BannerDetailText"
+                     Text="Enable the connector or install mlbridge to sync local ↔ Kaggle runs."
+                     FontSize="11"
+                     Foreground="{StaticResource TextSecondary}"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="primary" Content="Enable" VerticalAlignment="Center" Click="EnableConnector_Click" />
+        <Button Grid.Column="2" Classes="secondary" Content="Install mlbridge ↗" VerticalAlignment="Center" Click="InstallMlBridge_Click" />
+        <Button Grid.Column="3" Classes="ghost" Content="↻ Re-detect" VerticalAlignment="Center" Click="RedetectConnector_Click" />
+      </Grid>
+    </Border>
+
+    <TextBox x:Name="SearchBox"
+             Grid.Row="2"
+             Watermark="Filter runs by project, action, Kaggle ref, or status…"
+             TextChanged="SearchBox_TextChanged" />
+
+    <Border Grid.Row="3" Classes="panel" Padding="10">
+      <ListBox x:Name="RunsList"
+               Background="Transparent"
+               BorderThickness="0">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="card" Padding="11" Margin="0,0,0,6">
+              <Grid ColumnDefinitions="150,90,*,90,130,Auto" ColumnSpacing="10">
+                <TextBlock Text="{Binding Project}"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimary}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Action}"
+                           FontSize="11"
+                           FontFamily="Consolas, Menlo, monospace"
+                           Foreground="{StaticResource AccentMeridian}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2"
+                           Text="{Binding KaggleRef}"
+                           FontSize="12"
+                           FontFamily="Consolas, Menlo, monospace"
+                           Foreground="{StaticResource TextSecondary}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+                <Border Grid.Column="3"
+                        CornerRadius="4"
+                        Padding="7,2"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Background="{Binding StatusBg}">
+                  <TextBlock Text="{Binding Status}"
+                             FontSize="10"
+                             FontWeight="Bold"
+                             Foreground="{Binding StatusFg}" />
+                </Border>
+                <TextBlock Grid.Column="4"
+                           Text="{Binding Timestamp}"
+                           FontSize="11"
+                           Foreground="{StaticResource TextMuted}"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="5"
+                        Classes="ghost"
+                        Content="Open Artifacts"
+                        FontSize="11"
+                        Padding="8,4"
+                        IsEnabled="{Binding HasArtifact}"
+                        Tag="{Binding ArtifactPath}"
+                        Click="OpenArtifacts_Click" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+  </Grid>
+</UserControl>

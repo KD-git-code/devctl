@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DevCtl.UI.Avalonia.Views.Shared.ConversationsView">
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <StackPanel Spacing="2">
+        <TextBlock Text="Antigravity Conversations"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimary}" />
+        <TextBlock x:Name="CountText"
+                   Text="Local conversation history and Markdown artifacts."
+                   FontSize="12"
+                   Foreground="{StaticResource TextSecondary}" />
+      </StackPanel>
+      <Button Grid.Column="1" Classes="secondary" Content="↻ Refresh" VerticalAlignment="Center" Click="RefreshButton_Click" />
+    </Grid>
+
+    <TextBox x:Name="SearchBox"
+             Grid.Row="1"
+             Watermark="Filter conversations by title, workspace, or preview…"
+             TextChanged="SearchBox_TextChanged" />
+
+    <Border Grid.Row="2" Classes="panel" Padding="10">
+      <ListBox x:Name="ConvsList"
+               Background="Transparent"
+               BorderThickness="0">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="card" Padding="12" Margin="0,0,0,6">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimary}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding WorkspaceAndTime}"
+                               FontSize="11"
+                               FontFamily="Consolas, Menlo, monospace"
+                               Foreground="{StaticResource TextMuted}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <Button Grid.Column="1"
+                          Classes="secondary"
+                          Content="Open in Antigravity ↗"
+                          FontSize="11"
+                          Padding="9,5"
+                          Tag="{Binding Conversation}"
+                          Click="OpenConversation_Click" />
+                </Grid>
+
+                <TextBlock Text="{Binding Preview}"
+                           FontSize="12"
+                           Foreground="{StaticResource TextSecondary}"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="2" />
+
+                <!-- Artifact Markdown Chips -->
+                <ItemsControl ItemsSource="{Binding Artifacts}" IsVisible="{Binding HasArtifacts}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Classes="ghost"
+                              Content="{Binding FileName}"
+                              FontSize="11"
+                              Padding="7,3"
+                              Margin="0,2,6,2"
+                              Tag="{Binding FullPath}"
+                              Click="OpenArtifact_Click" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+  </Grid>
+</UserControl>

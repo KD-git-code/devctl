@@ -1,0 +1,139 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DevCtl.UI.Avalonia.Views.Shared.OperationsCenterView">
+  <Grid RowDefinitions="Auto,*" RowSpacing="12">
+    <!-- Top Header & Controls -->
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <StackPanel Spacing="2">
+        <TextBlock Text="Operations Center"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimary}" />
+        <TextBlock x:Name="SubtitleText"
+                   Text="Tracked commands with live redacted streaming output and audit persistence."
+                   FontSize="12"
+                   Foreground="{StaticResource TextSecondary}" />
+      </StackPanel>
+      <Button Grid.Column="1"
+              Classes="secondary"
+              Content="Cancel All"
+              VerticalAlignment="Center"
+              Click="CancelAllButton_Click" />
+      <Button Grid.Column="2"
+              Classes="ghost"
+              Content="Clear Completed"
+              VerticalAlignment="Center"
+              Click="ClearCompletedButton_Click" />
+    </Grid>
+
+    <!-- Main Split View -->
+    <Grid Grid.Row="1" ColumnDefinitions="360,*" ColumnSpacing="12">
+      <!-- Left: Operation Queue / History -->
+      <Border Classes="panel" Padding="10">
+        <ListBox x:Name="OpsList"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 SelectionChanged="OpsList_SelectionChanged">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="card" Padding="10" Margin="0,0,0,6">
+                <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Text="{Binding DisplayName}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimary}"
+                               TextTrimming="CharacterEllipsis" />
+                    <Border Grid.Column="1"
+                            CornerRadius="4"
+                            Padding="6,2"
+                            Background="{Binding StatusBg}">
+                      <TextBlock Text="{Binding StatusLabel}"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 Foreground="{Binding StatusFg}" />
+                    </Border>
+                  </Grid>
+                  <TextBlock Grid.Row="1"
+                             Text="{Binding TargetAndTime}"
+                             FontSize="11"
+                             Foreground="{StaticResource TextMuted}"
+                             TextTrimming="CharacterEllipsis" />
+                  <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding StatusMessage}"
+                               FontSize="11"
+                               Foreground="{StaticResource TextSecondary}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Classes="ghost"
+                            Content="Cancel"
+                            FontSize="11"
+                            Padding="6,2"
+                            IsVisible="{Binding IsActive}"
+                            Tag="{Binding Id}"
+                            Click="CancelItemButton_Click" />
+                  </Grid>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <!-- Right: Live Redacted Output Viewer -->
+      <Border Grid.Column="1" Classes="panel" Padding="14">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2">
+              <TextBlock x:Name="SelectedTitleText"
+                         Text="Select an operation"
+                         FontSize="14"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimary}" />
+              <TextBlock x:Name="SelectedMetaText"
+                         Text="No operation selected."
+                         FontSize="11"
+                         Foreground="{StaticResource TextMuted}" />
+            </StackPanel>
+            <Button x:Name="CopyOutputButton"
+                    Grid.Column="1"
+                    Classes="ghost"
+                    Content="Copy Output"
+                    VerticalAlignment="Center"
+                    Click="CopyOutputButton_Click" />
+          </Grid>
+
+          <Border Grid.Row="1"
+                  Background="{StaticResource BgSunken}"
+                  BorderBrush="{StaticResource BorderSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="9,6">
+            <SelectableTextBlock x:Name="CommandPreviewText"
+                                 FontFamily="Consolas, Menlo, monospace"
+                                 FontSize="11"
+                                 Foreground="{StaticResource AccentVector}"
+                                 TextWrapping="Wrap"
+                                 Text="—" />
+          </Border>
+
+          <TextBox x:Name="OutputBox"
+                   Grid.Row="2"
+                   IsReadOnly="True"
+                   AcceptsReturn="True"
+                   TextWrapping="NoWrap"
+                   FontFamily="Consolas, Menlo, monospace"
+                   FontSize="12"
+                   Background="{StaticResource BgSunken}"
+                   Foreground="{StaticResource TextPrimary}"
+                   BorderBrush="{StaticResource BorderSubtle}"
+                   VerticalAlignment="Stretch"
+                   HorizontalAlignment="Stretch"
+                   ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

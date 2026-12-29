@@ -1,0 +1,411 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DevCtl.UI.Avalonia.Views.Vector.ProjectWorkspaceView"
+             Background="{StaticResource BgCanvas}">
+
+  <UserControl.Styles>
+    <Style Selector="Button.vtab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.vtab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1B1A22" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+    </Style>
+    <Style Selector="Button.vtab-active">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentVector}" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{StaticResource BgSunken}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderSubtle}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+
+    <!-- ==================== TOP MACHINED HEADER BAR ==================== -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgSurface}"
+            BorderBrush="{StaticResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="16,12">
+      <StackPanel Spacing="10">
+        <!-- Row 1: Back, Title, Badges, Quick Actions -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button x:Name="BackButton" Classes="ghost" Content="← Back" Click="OnBackClick" />
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock x:Name="ProjectTitleText"
+                         Text="Project"
+                         FontSize="18"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimary}"
+                         VerticalAlignment="Center" />
+              <Border x:Name="BranchBadge"
+                      Background="#1B232D"
+                      BorderBrush="{StaticResource AccentVector}"
+                      BorderThickness="1"
+                      CornerRadius="5"
+                      Padding="7,2"
+                      VerticalAlignment="Center">
+                <TextBlock x:Name="BranchBadgeText"
+                           Text="no git"
+                           FontSize="11"
+                           Foreground="{StaticResource AccentVector}" />
+              </Border>
+              <Border x:Name="DirtyBadge"
+                      Background="#2E2416"
+                      BorderBrush="{StaticResource SemWarning}"
+                      BorderThickness="1"
+                      CornerRadius="5"
+                      Padding="7,2"
+                      VerticalAlignment="Center"
+                      IsVisible="False">
+                <TextBlock x:Name="DirtyBadgeText"
+                           Text="0 dirty"
+                           FontSize="11"
+                           Foreground="{StaticResource SemWarning}" />
+              </Border>
+              <Border x:Name="ClusterBadge"
+                      Background="{StaticResource BgRaised}"
+                      BorderBrush="{StaticResource BorderStrong}"
+                      BorderThickness="1"
+                      CornerRadius="5"
+                      Padding="7,2"
+                      VerticalAlignment="Center">
+                <TextBlock x:Name="ClusterBadgeText"
+                           Text="Systems"
+                           FontSize="11"
+                           Foreground="{StaticResource TextSecondary}" />
+              </Border>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Right Quick Actions -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button x:Name="TrustToggleButton" Classes="ghost" Content="Untrusted" Click="OnTrustToggleClick" />
+            <Button x:Name="PinToggleButton" Classes="ghost" Content="☆" ToolTip.Tip="Pin / Unpin repository" Click="OnPinToggleClick" />
+            <Button Classes="secondary" Content="Terminal" Click="OnOpenTerminalClick" />
+            <Button Classes="secondary" Content="VS Code" Click="OnOpenVsCodeClick" />
+            <Button Classes="secondary" Content="Reveal" Click="OnRevealClick" />
+            <Button x:Name="ExploreFilesButton" Classes="primary" Content="✦ Explore Files" Click="OnExploreFilesClick" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Row 2: Project Path + Inline Primary / Secondary Cluster Pickers -->
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="ProjectPathText"
+                     Grid.Column="0"
+                     Text=""
+                     FontSize="11.5"
+                     Foreground="{StaticResource TextMuted}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Text="Primary:" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+            <ComboBox x:Name="PrimaryClusterCombo" MinWidth="128" SelectionChanged="OnClusterSelectionChanged" />
+            <TextBlock Text="Secondary:" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+            <ComboBox x:Name="SecondaryClusterCombo" MinWidth="128" SelectionChanged="OnClusterSelectionChanged" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- ==================== VECTOR SUB-TAB BAR ==================== -->
+    <Border Grid.Row="1"
+            Background="{StaticResource BgSurface}"
+            BorderBrush="{StaticResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <Button x:Name="TabGitButton" Classes="vtab-active" Content="Git Workbench" Click="OnTabGitClick" />
+        <Button x:Name="TabMlBridgeButton" Classes="vtab" Content="MLBridge Deck" Click="OnTabMlBridgeClick" />
+        <Button x:Name="TabRoadmapButton" Classes="vtab" Content="Roadmap" Click="OnTabRoadmapClick" />
+        <Button x:Name="TabTasksButton" Classes="vtab" Content="Tasks" Click="OnTabTasksClick" />
+        <Button x:Name="TabRunButton" Classes="vtab" Content="Run &amp; Verify" Click="OnTabRunClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- ==================== TAB CONTENT HOST ==================== -->
+    <Grid Grid.Row="2">
+
+      <!-- 1. GIT WORKBENCH -->
+      <Grid x:Name="GitPanel" RowDefinitions="Auto,*" Margin="14" IsVisible="True">
+        <!-- Git Top Toolbar -->
+        <Border Grid.Row="0" Classes="panel" Padding="10,8" Margin="0,0,0,10">
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+            <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="Branch:" FontSize="12" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+              <ComboBox x:Name="BranchCombo" MinWidth="165" Margin="0,0,6,0" />
+              <Button Classes="secondary" Content="Switch" Margin="0,0,12,0" Click="OnSwitchBranchClick" />
+
+              <TextBox x:Name="NewBranchTextBox" Width="155" Watermark="feature/new-branch" Margin="0,0,6,0" />
+              <Button Classes="secondary" Content="+ Branch" Margin="0,0,12,0" Click="OnCreateBranchClick" />
+
+              <Button Classes="ghost" Content="Fetch" Margin="0,0,6,0" Click="OnGitFetchClick" />
+              <Button Classes="ghost" Content="Pull" Margin="0,0,6,0" Click="OnGitPullClick" />
+              <Button Classes="ghost" Content="Push" Margin="0,0,6,0" Click="OnGitPushClick" />
+              <Button Classes="ghost" Content="↻ Refresh" Click="OnGitRefreshClick" />
+            </WrapPanel>
+
+            <!-- gsw Identity Pill & Switcher -->
+            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Border x:Name="GswStatusPill"
+                      Background="{StaticResource BgRaised}"
+                      BorderBrush="{StaticResource BorderStrong}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="8,4"
+                      VerticalAlignment="Center">
+                <TextBlock x:Name="GswStatusText"
+                           Text="gsw: checking…"
+                           FontSize="11.5"
+                           Foreground="{StaticResource TextSecondary}" />
+              </Border>
+              <ComboBox x:Name="GswProfileCombo" MinWidth="125" />
+              <Button Classes="secondary" Content="Apply" Click="OnGswApplyClick" />
+            </StackPanel>
+
+            <TextBlock x:Name="GitStatusBanner"
+                       Grid.Row="1"
+                       Grid.ColumnSpan="2"
+                       Text=""
+                       FontSize="11.5"
+                       Foreground="{StaticResource TextMuted}"
+                       Margin="0,6,0,0"
+                       IsVisible="False" />
+          </Grid>
+        </Border>
+
+        <!-- Git Split Body -->
+        <Grid Grid.Row="1" ColumnDefinitions="390,*">
+          <!-- Left Column: Working Tree + Recent Commits -->
+          <Grid Grid.Column="0" RowDefinitions="*,*" Margin="0,0,10,0">
+            <!-- Working Tree Card -->
+            <Border Grid.Row="0" Classes="panel" Margin="0,0,0,10" Padding="10">
+              <Grid RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                  <TextBlock x:Name="WorkingTreeHeader"
+                             Text="Working Tree (0)"
+                             FontWeight="SemiBold"
+                             FontSize="12.5"
+                             Foreground="{StaticResource TextPrimary}"
+                             VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                    <Button Classes="ghost" Content="Stage All" Padding="7,3" FontSize="11" Click="OnStageAllClick" />
+                    <Button Classes="ghost" Content="Unstage All" Padding="7,3" FontSize="11" Click="OnUnstageAllClick" />
+                  </StackPanel>
+                </Grid>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                  <StackPanel x:Name="WorkingTreeList" Spacing="4" />
+                </ScrollViewer>
+              </Grid>
+            </Border>
+
+            <!-- Recent Commits Card -->
+            <Border Grid.Row="1" Classes="panel" Padding="10">
+              <Grid RowDefinitions="Auto,*">
+                <TextBlock x:Name="CommitsHeader"
+                           Grid.Row="0"
+                           Text="Recent Commits"
+                           FontWeight="SemiBold"
+                           FontSize="12.5"
+                           Foreground="{StaticResource TextPrimary}"
+                           Margin="0,0,0,8" />
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                  <StackPanel x:Name="CommitsList" Spacing="4" />
+                </ScrollViewer>
+              </Grid>
+            </Border>
+          </Grid>
+
+          <!-- Right Column: Commit Composer + Inline Diff Viewer -->
+          <Grid Grid.Column="1" RowDefinitions="Auto,*">
+            <Border Grid.Row="0" Classes="panel" Margin="0,0,0,10" Padding="12">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox x:Name="CommitSubjectTextBox"
+                           Grid.Column="0"
+                           Watermark="Commit message subject (passed safely via stdin -F -)"
+                           Margin="0,0,8,0" />
+                  <Button Grid.Column="1"
+                          Classes="primary"
+                          Content="Commit Staged"
+                          Click="OnCommitStagedClick" />
+                </Grid>
+                <TextBox x:Name="CommitBodyTextBox"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Height="52"
+                         Watermark="Optional commit body…" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Row="1" Classes="panel" Padding="0">
+              <Grid RowDefinitions="Auto,*">
+                <Border Grid.Row="0"
+                        Background="{StaticResource BgRaised}"
+                        BorderBrush="{StaticResource BorderSubtle}"
+                        BorderThickness="0,0,0,1"
+                        CornerRadius="10,10,0,0"
+                        Padding="12,8">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="DiffTitleText"
+                               Text="Inline Diff Viewer — select a changed file or commit"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextSecondary}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="DiffMetaText"
+                               Grid.Column="1"
+                               Text=""
+                               FontSize="11"
+                               Foreground="{StaticResource AccentVector}"
+                               Margin="8,0,0,0" />
+                  </Grid>
+                </Border>
+                <ScrollViewer Grid.Row="1"
+                              Background="{StaticResource BgSunken}"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              Padding="12">
+                  <SelectableTextBlock x:Name="DiffTextBlock"
+                                       FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                                       FontSize="12"
+                                       LineHeight="18"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       Text="Select a file in Working Tree or a commit in Recent Commits to inspect its diff." />
+                </ScrollViewer>
+              </Grid>
+            </Border>
+          </Grid>
+        </Grid>
+      </Grid>
+
+      <!-- 2. MLBRIDGE DECK -->
+      <ScrollViewer x:Name="MlBridgePanel" Padding="14" IsVisible="False">
+        <StackPanel x:Name="MlBridgeContent" Spacing="12" MaxWidth="1100" HorizontalAlignment="Left" />
+      </ScrollViewer>
+
+      <!-- 3. ROADMAP -->
+      <Grid x:Name="RoadmapPanel" RowDefinitions="Auto,*" Margin="14" IsVisible="False">
+        <Border Grid.Row="0" Classes="panel" Margin="0,0,0,10" Padding="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock x:Name="RoadmapFileTitle"
+                           Text="ProjectStage.md"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimary}" />
+                <TextBlock x:Name="RoadmapProgressText"
+                           Text="0 / 0 steps"
+                           FontSize="12"
+                           Foreground="{StaticResource AccentVector}"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+              <ProgressBar x:Name="RoadmapProgressBar"
+                           Minimum="0" Maximum="100" Value="0"
+                           Height="6"
+                           Foreground="{StaticResource AccentVector}"
+                           Background="{StaticResource BgSunken}"
+                           MaxWidth="420"
+                           HorizontalAlignment="Left" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button x:Name="RoadmapModeToggleButton" Classes="secondary" Content="Raw Markdown" Click="OnRoadmapModeToggleClick" />
+              <Button Classes="ghost" Content="↻ Reload" Click="OnRoadmapReloadClick" />
+              <Button x:Name="RoadmapSaveButton" Classes="primary" Content="Save ProjectStage.md" Click="OnRoadmapSaveClick" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+          <ScrollViewer x:Name="RoadmapChecklistScroll" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="RoadmapChecklistContainer" Spacing="10" />
+          </ScrollViewer>
+          <TextBox x:Name="RoadmapRawEditor"
+                   IsVisible="False"
+                   AcceptsReturn="True"
+                   TextWrapping="NoWrap"
+                   FontFamily="Cascadia Mono, Consolas, Menlo, monospace"
+                   FontSize="12.5"
+                   VerticalContentAlignment="Top"
+                   HorizontalAlignment="Stretch"
+                   VerticalAlignment="Stretch" />
+        </Grid>
+      </Grid>
+
+      <!-- 4. TASKS -->
+      <Grid x:Name="TasksPanel" RowDefinitions="Auto,*" Margin="14" IsVisible="False">
+        <Border Grid.Row="0" Classes="panel" Margin="0,0,0,10" Padding="12">
+          <Grid ColumnDefinitions="*,150,Auto" RowDefinitions="Auto,Auto">
+            <TextBlock x:Name="TasksSummaryText"
+                       Grid.Row="0" Grid.ColumnSpan="3"
+                       Text="Project Tasks"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimary}"
+                       Margin="0,0,0,8" />
+            <TextBox x:Name="NewTaskTitleTextBox"
+                     Grid.Row="1" Grid.Column="0"
+                     Watermark="Add a task for this project…"
+                     Margin="0,0,8,0"
+                     KeyDown="OnNewTaskKeyDown" />
+            <TextBox x:Name="NewTaskGroupTextBox"
+                     Grid.Row="1" Grid.Column="1"
+                     Text="General"
+                     Watermark="Group"
+                     Margin="0,0,8,0" />
+            <Button Grid.Row="1" Grid.Column="2"
+                    Classes="primary"
+                    Content="+ Add Task"
+                    Click="OnAddTaskClick" />
+          </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Classes="panel" Padding="12">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="TasksListContainer" Spacing="6" />
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- 5. RUN & VERIFY -->
+      <ScrollViewer x:Name="RunPanel" Padding="14" IsVisible="False">
+        <StackPanel Spacing="12" MaxWidth="1060" HorizontalAlignment="Left">
+          <TextBlock Text="Run &amp; Verify"
+                     FontSize="16"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimary}" />
+          <TextBlock x:Name="RunSubtitleText"
+                     Text="Execute stack-aware verification commands routed through the Trust Gate &amp; Operations Center."
+                     FontSize="12.5"
+                     Foreground="{StaticResource TextSecondary}" />
+          <WrapPanel x:Name="RunCardsContainer" Orientation="Horizontal" />
+        </StackPanel>
+      </ScrollViewer>
+
+    </Grid>
+  </Grid>
+</UserControl>

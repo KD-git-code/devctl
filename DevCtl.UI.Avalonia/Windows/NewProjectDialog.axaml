@@ -1,0 +1,128 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DevCtl.UI.Avalonia.Windows.NewProjectDialog"
+        Title="New Project"
+        Width="560"
+        SizeToContent="Height"
+        MinHeight="400"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgCanvas}">
+  <Border Padding="22" Background="{StaticResource BgCanvas}">
+    <StackPanel Spacing="14">
+      <!-- Title -->
+      <StackPanel Spacing="3">
+        <TextBlock Text="Scaffold New Project"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimary}" />
+        <TextBlock Text="Creates canonical folder layout, .gitignore, AGENTS.md, pre-commit config, and initializes git."
+                   FontSize="12"
+                   Foreground="{StaticResource TextSecondary}"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- Project Name -->
+      <StackPanel Spacing="5">
+        <TextBlock Text="Project Name" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+        <TextBox x:Name="NameBox"
+                 Watermark="e.g. my-tool, vision-lab, api-gateway"
+                 TextChanged="Input_Changed" />
+      </StackPanel>
+
+      <!-- Cluster + Scope -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+        <StackPanel Spacing="5">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Cluster / Stack" FontSize="12" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+            <Button x:Name="ToggleNewClusterButton"
+                    Grid.Column="1"
+                    Classes="ghost"
+                    Content="+ New Cluster"
+                    FontSize="11"
+                    Padding="6,2"
+                    Click="ToggleNewClusterButton_Click" />
+          </Grid>
+          <ComboBox x:Name="ClusterCombo"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="Combo_SelectionChanged" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Spacing="5">
+          <TextBlock Text="Git Scope / Profile" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+          <ComboBox x:Name="ScopeCombo"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="Combo_SelectionChanged" />
+        </StackPanel>
+      </Grid>
+
+      <!-- Collapsible Inline Cluster Creator -->
+      <Border x:Name="NewClusterPanel"
+              IsVisible="False"
+              Classes="card"
+              Padding="12">
+        <StackPanel Spacing="10">
+          <TextBlock Text="CREATE CUSTOM CLUSTER"
+                     FontSize="11"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource AccentForge}" />
+          <Grid ColumnDefinitions="*,110,100" ColumnSpacing="8">
+            <StackPanel Spacing="3">
+              <TextBlock Text="Name" FontSize="11" Foreground="{StaticResource TextMuted}" />
+              <TextBox x:Name="NewClusterNameBox" Watermark="e.g. Rust CLI" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="3">
+              <TextBlock Text="Subdir" FontSize="11" Foreground="{StaticResource TextMuted}" />
+              <TextBox x:Name="NewClusterSubdirBox" Text="systems" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="3">
+              <TextBlock Text="Hex Color" FontSize="11" Foreground="{StaticResource TextMuted}" />
+              <TextBox x:Name="NewClusterColorBox" Text="#B07CC6" />
+            </StackPanel>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Classes="ghost" Content="Cancel" Click="ToggleNewClusterButton_Click" />
+            <Button Classes="secondary" Content="Add Cluster" Click="AddClusterButton_Click" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Target Path Preview -->
+      <StackPanel Spacing="5">
+        <TextBlock Text="TARGET PATH PREVIEW"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextMuted}" />
+        <Border Background="{StaticResource BgSunken}"
+                BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="11,9">
+          <TextBlock x:Name="PreviewPathText"
+                     FontFamily="Consolas, Menlo, monospace"
+                     FontSize="12"
+                     Foreground="{StaticResource AccentVector}"
+                     TextWrapping="Wrap" />
+        </Border>
+      </StackPanel>
+
+      <!-- Validation / Error -->
+      <TextBlock x:Name="StatusText"
+                 FontSize="12"
+                 Foreground="{StaticResource SemDanger}"
+                 TextWrapping="Wrap"
+                 IsVisible="False" />
+
+      <!-- Footer -->
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,6,0,0">
+        <Button Classes="ghost" Content="Cancel" IsCancel="True" Click="CancelButton_Click" />
+        <Button x:Name="CreateButton"
+                Grid.Column="2"
+                Classes="primary"
+                Content="Create Project"
+                IsDefault="True"
+                Click="CreateButton_Click" />
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>

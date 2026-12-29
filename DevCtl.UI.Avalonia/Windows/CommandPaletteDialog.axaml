@@ -1,0 +1,117 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DevCtl.UI.Avalonia.Windows.CommandPaletteDialog"
+        Title="Command Palette"
+        Width="640"
+        MaxHeight="500"
+        SizeToContent="Height"
+        MinHeight="180"
+        CanResize="False"
+        SystemDecorations="BorderOnly"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgSurface}">
+  <Border BorderBrush="{StaticResource BorderStrong}"
+          BorderThickness="1"
+          CornerRadius="10"
+          Background="{StaticResource BgSurface}"
+          Padding="14">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+      <!-- Search Bar -->
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <TextBlock Text="⌘"
+                   FontSize="16"
+                   Foreground="{StaticResource AccentForge}"
+                   VerticalAlignment="Center"
+                   Margin="4,0,0,0" />
+        <TextBox x:Name="SearchBox"
+                 Grid.Column="1"
+                 Watermark="Search commands, projects, routes (e.g. gsw academic, open devctl)…"
+                 FontSize="14"
+                 Padding="10,8"
+                 TextChanged="SearchBox_TextChanged" />
+        <Border Grid.Column="2"
+                Background="{StaticResource BgRaised}"
+                BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="7,4"
+                VerticalAlignment="Center">
+          <TextBlock Text="ESC" FontSize="10" Foreground="{StaticResource TextMuted}" />
+        </Border>
+      </Grid>
+
+      <!-- Context Strip -->
+      <TextBlock x:Name="ContextText"
+                 Grid.Row="1"
+                 FontSize="11"
+                 Foreground="{StaticResource TextMuted}"
+                 Margin="4,0,0,0" />
+
+      <!-- Results List -->
+      <ListBox x:Name="ResultsList"
+               Grid.Row="2"
+               MaxHeight="340"
+               Background="Transparent"
+               BorderThickness="0"
+               DoubleTapped="ResultsList_DoubleTapped">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="2,3">
+              <StackPanel Spacing="1">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding DisplayName}"
+                             FontSize="13"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource TextPrimary}" />
+                  <TextBlock Text="{Binding ParamPreview}"
+                             FontSize="11"
+                             FontFamily="Consolas, Menlo, monospace"
+                             Foreground="{StaticResource AccentForge}"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="{Binding Description}"
+                           FontSize="11"
+                           Foreground="{StaticResource TextSecondary}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Border Grid.Column="1"
+                      Background="{StaticResource BgRaised}"
+                      BorderBrush="{StaticResource BorderSubtle}"
+                      BorderThickness="1"
+                      CornerRadius="4"
+                      Padding="6,2"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding Category}"
+                           FontSize="10"
+                           Foreground="{StaticResource TextMuted}" />
+              </Border>
+              <TextBlock Grid.Column="2"
+                         Text="{Binding Shortcut}"
+                         FontSize="10"
+                         FontFamily="Consolas, Menlo, monospace"
+                         Foreground="{StaticResource AccentVector}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- Footer Hint -->
+      <Border Grid.Row="3"
+              BorderBrush="{StaticResource BorderSubtle}"
+              BorderThickness="0,1,0,0"
+              Padding="4,8,4,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="StatusText"
+                     Text="↑↓ Navigate · Enter Execute · Esc Close"
+                     FontSize="11"
+                     Foreground="{StaticResource TextMuted}" />
+          <TextBlock x:Name="CountText"
+                     Grid.Column="1"
+                     FontSize="11"
+                     Foreground="{StaticResource TextMuted}" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

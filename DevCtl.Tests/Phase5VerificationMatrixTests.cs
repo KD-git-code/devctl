@@ -1,5 +1,9 @@
+using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
+using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Commands;
+using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Integrations;
 using DevCtl.Infrastructure.Intelligence;
@@ -344,6 +348,85 @@ public sealed class Phase5VerificationMatrixTests
         finally
         {
             SafeCleanup(repo);
+        }
+    }
+
+    [Fact]
+    public async Task OperationExecutor_AsyncPermissionPrompter_HonoursCancelAllowAndTrustAsync()
+    {
+        var root = CreateTempDir("async_prompt");
+        try
+        {
+            var dbPath = Path.Combine(root, "devctl.db");
+            var db = new DevCtlDb(dbPath);
+            var registry = new CommandRegistry();
+            int handlerRuns = 0;
+
+            registry.Register(new DevCommandDescriptor(
+                Id: "test.mutating",
+                DisplayName: "Test Mutating Command",
+                Description: "Verifies async permission guardrail",
+                Category: "Test",
+                Aliases: new[] { "test" },
+                Risk: CommandRiskLevel.Mutating,
+                RequiresProjectContext: true,
+                ExecutesProjectCode: true,
+                TrackInOperations: false,
+                DefaultShortcut: null,
+                Parameters: Array.Empty<CommandParamSpec>(),
+                Handler: (_, _) =>
+                {
+                    handlerRuns++;
+                    return Task.FromResult(new CommandExecutionResult(true, "Executed"));
+                }));
+
+            var executor = new OperationExecutor(registry, db);
+            bool syncCalled = false;
+            executor.PermissionPrompter = _ =>
+            {
+                syncCalled = true;
+                return PermissionPromptOutcome.AllowOnce;
+            };
+
+            var proj = new ProjectInfo(
+                Name: "untrusted-demo",
+                FullPath: Path.Combine(root, "untrusted-demo"),
+                Category: "systems",
+                Stack: ProjectStack.DotNet,
+                Git: new GitRepoStatus(false),
+                Governance: new ProjectGovernance(false, false, false, false, false, false),
+                Conversations: Array.Empty<AntigravityConversation>(),
+                LatestMlRun: null,
+                TrustState: ProjectTrustState.Untrusted);
+
+            // 1. Async Cancel blocks execution and never calls sync prompter
+            executor.AsyncPermissionPrompter = async req =>
+            {
+                await Task.Yield();
+                Assert.True(req.RequiresTrustApproval);
+                return PermissionPromptOutcome.Cancelled;
+            };
+            var (_, resCancel) = await executor.ExecuteAsync("test.mutating", new CommandExecutionContext { ActiveProject = proj });
+            Assert.False(resCancel.Ok);
+            Assert.True(resCancel.Cancelled);
+            Assert.Equal(0, handlerRuns);
+            Assert.False(syncCalled);
+
+            // 2. Async TrustAndAllow marks project trusted in SQLite and runs handler
+            executor.AsyncPermissionPrompter = async _ =>
+            {
+                await Task.Yield();
+                return PermissionPromptOutcome.TrustAndAllow;
+            };
+            var (_, resTrust) = await executor.ExecuteAsync("test.mutating", new CommandExecutionContext { ActiveProject = proj });
+            Assert.True(resTrust.Ok);
+            Assert.Equal(1, handlerRuns);
+            Assert.Equal(ProjectTrustState.Trusted, db.GetTrustState("untrusted-demo"));
+            Assert.False(syncCalled);
+        }
+        finally
+        {
+            SafeCleanup(root);
         }
     }
 }

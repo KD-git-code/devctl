@@ -1,0 +1,103 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DevCtl.UI.Avalonia.Windows.CloneRepoDialog"
+        Title="Clone Repository"
+        Width="580"
+        SizeToContent="Height"
+        MinHeight="410"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgCanvas}">
+  <Border Padding="22" Background="{StaticResource BgCanvas}">
+    <StackPanel Spacing="14">
+      <StackPanel Spacing="3">
+        <TextBlock Text="Clone Git Repository"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimary}" />
+        <TextBlock Text="Clones HTTPS or SSH repositories into your canonical dev root. External repos start Untrusted until reviewed."
+                   FontSize="12"
+                   Foreground="{StaticResource TextSecondary}"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- URL -->
+      <StackPanel Spacing="5">
+        <TextBlock Text="Repository URL (.git HTTPS or SSH)" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+        <TextBox x:Name="UrlBox"
+                 Watermark="https://github.com/owner/repo.git  or  git@github.com:owner/repo.git"
+                 TextChanged="UrlBox_TextChanged" />
+        <TextBlock x:Name="UrlHintText"
+                   FontSize="11"
+                   Foreground="{StaticResource TextMuted}"
+                   Text="Paste an external HTTPS or SSH Git URL to auto-detect repo name and Git scope." />
+      </StackPanel>
+
+      <!-- Folder Name + Branch -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+        <StackPanel Spacing="5">
+          <TextBlock Text="Target Folder Name" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+          <TextBox x:Name="FolderNameBox"
+                   Watermark="Auto-detected from URL"
+                   TextChanged="Input_Changed" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Spacing="5">
+          <TextBlock Text="Branch (optional)" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+          <TextBox x:Name="BranchBox"
+                   Watermark="Default remote branch" />
+        </StackPanel>
+      </Grid>
+
+      <!-- Cluster + Scope -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+        <StackPanel Spacing="5">
+          <TextBlock Text="Cluster / Stack" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+          <ComboBox x:Name="ClusterCombo"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="Combo_SelectionChanged" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Spacing="5">
+          <TextBlock Text="Git Account Scope" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+          <ComboBox x:Name="ScopeCombo"
+                    HorizontalAlignment="Stretch"
+                    SelectionChanged="Combo_SelectionChanged" />
+        </StackPanel>
+      </Grid>
+
+      <!-- Destination Preview -->
+      <StackPanel Spacing="5">
+        <TextBlock Text="DESTINATION PREVIEW"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextMuted}" />
+        <Border Background="{StaticResource BgSunken}"
+                BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="11,9">
+          <TextBlock x:Name="PreviewPathText"
+                     FontFamily="Consolas, Menlo, monospace"
+                     FontSize="12"
+                     Foreground="{StaticResource AccentVector}"
+                     TextWrapping="Wrap" />
+        </Border>
+      </StackPanel>
+
+      <TextBlock x:Name="StatusText"
+                 FontSize="12"
+                 Foreground="{StaticResource SemDanger}"
+                 TextWrapping="Wrap"
+                 IsVisible="False" />
+
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,6,0,0">
+        <Button Classes="ghost" Content="Cancel" IsCancel="True" Click="CancelButton_Click" />
+        <Button x:Name="CloneButton"
+                Grid.Column="2"
+                Classes="primary"
+                Content="Clone Repository"
+                IsDefault="True"
+                Click="CloneButton_Click" />
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>

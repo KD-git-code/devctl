@@ -1,0 +1,106 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DevCtl.UI.Avalonia.Windows.CreateScopedVenvDialog"
+        Title="Create Scoped Python .venv"
+        Width="720"
+        Height="660"
+        MinWidth="600"
+        MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgCanvas}">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="20">
+    <!-- Header -->
+    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,14">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Background="#1B2A2A" BorderBrush="{StaticResource AccentMeridian}" BorderThickness="1" CornerRadius="4" Padding="7,2">
+          <TextBlock Text="MERIDIAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentMeridian}" LetterSpacing="1.2" />
+        </Border>
+        <TextBlock Text="Create Project-Scoped .venv" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+      </StackPanel>
+      <TextBlock Text="Provision a uv virtual environment with version-locked packages. Matching Python minor versions inherit the shared dev\.venv pool via .pth."
+                 FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <!-- Body -->
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="12" Margin="0,0,6,0">
+        <!-- Target Repo & Python Version -->
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,14,180">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="TARGET REPOSITORY" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+                <ComboBox x:Name="RepoCombo" HorizontalAlignment="Stretch" SelectionChanged="RepoCombo_OnSelectionChanged" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="4">
+                <TextBlock Text="PYTHON VERSION" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+                <ComboBox x:Name="PyVersionCombo" HorizontalAlignment="Stretch" SelectionChanged="PyVersionCombo_OnSelectionChanged" />
+              </StackPanel>
+            </Grid>
+
+            <Border x:Name="AbiBanner" Classes="card" Padding="10,8">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock x:Name="AbiBadgeText" Grid.Column="0" FontSize="11" FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center" />
+                  <TextBlock x:Name="AbiDetailText" Grid.Column="1" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </Grid>
+                <CheckBox x:Name="InheritPoolCheck"
+                          Content="Inherit shared workspace dev\.venv packages (.pth link; local pins override)"
+                          IsChecked="True"
+                          FontSize="12"
+                          Foreground="{StaticResource TextPrimary}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- Version-Locked Packages -->
+        <Border Classes="panel">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="LOCKED PACKAGES (PEP 508)" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+                <TextBlock x:Name="PkgHintText" Text="Bare versions like 2.1.4 normalize to ==2.1.4. Optional — leave blank for an empty scoped .venv." FontSize="11" Foreground="{StaticResource TextSecondary}" />
+              </StackPanel>
+              <Button x:Name="ImportReqBtn" Grid.Column="1" Classes="secondary" Content="Import requirements.txt…" Margin="0,0,8,0" Click="ImportReqBtn_OnClick" />
+              <Button x:Name="AddRowBtn" Grid.Column="2" Classes="ghost" Content="+ Add Package Row" Click="AddRowBtn_OnClick" />
+            </Grid>
+
+            <StackPanel x:Name="PackageRowsPanel" Spacing="6" />
+          </StackPanel>
+        </Border>
+
+        <!-- Live Provisioning Log -->
+        <Border Classes="panel">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="PROVISIONING LOG" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+              <TextBlock x:Name="StatusLabel" Grid.Column="1" FontSize="11" Foreground="{StaticResource TextSecondary}" Text="Ready" />
+            </Grid>
+            <Border Background="{StaticResource BgSunken}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8">
+              <TextBox x:Name="LogTextBox"
+                       IsReadOnly="True"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       BorderThickness="0"
+                       Background="Transparent"
+                       FontFamily="Consolas, Cascadia Mono, monospace"
+                       FontSize="11.5"
+                       Height="125"
+                       Padding="0"
+                       Foreground="{StaticResource TextSecondary}"
+                       Watermark="uv venv and uv pip install output will stream here…" />
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Footer Actions -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,14,0,0">
+      <TextBlock x:Name="ErrorText" Grid.Column="0" FontSize="12" Foreground="{StaticResource SemDanger}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+      <Button x:Name="CancelBtn" Grid.Column="1" Classes="ghost" Content="Close" Margin="0,0,8,0" Click="CancelBtn_OnClick" />
+      <Button x:Name="CreateBtn" Grid.Column="2" Classes="primary" Content="Create Scoped .venv" Click="CreateBtn_OnClick" />
+    </Grid>
+  </Grid>
+</Window>

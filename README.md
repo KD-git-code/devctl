@@ -1,39 +1,57 @@
-# DevCtl — Engineering Control Center
+# DevCtl — Cross-Platform Engineering Control Center (`v1.0.0`)
 
-Native Windows `.NET 8` WPF + CLI **Engineering Control Center** for `C:\Users\Hp\dev`.
+Cross-platform **`.NET 10` LTS** Engineering Control Center — native **WPF** desktop UI on Windows (`DevCtl.UI`), native **Avalonia 11** cross-platform desktop UI on Linux/macOS/Windows (`DevCtl.UI.Avalonia`), and unified **`devctl`** CLI.
 
-## Architecture & Visual Identity (v0.7.0 — Phase 4)
+## Installation (`v1.0.0`)
 
-DevCtl uses **one permanent tactile visual system** (0% idle CPU — static GPU-cached machined micro-texture, brushed metallic tonal depth, cross-fading contextual accents, and configurable transition speed in Settings) across three contextual workspace identities:
+### Windows (`win-x64`)
+1. Download **`DevCtl-Setup-v1.0.0-win-x64.exe`** and **`SHA256SUMS-v1.0.0.txt`** from GitHub Releases.
+2. Verify checksum:
+   ```powershell
+   Get-FileHash .\DevCtl-Setup-v1.0.0-win-x64.exe -Algorithm SHA256
+   ```
+3. Run the installer — installs per-user into `%LOCALAPPDATA%\Programs\DevCtl` (`PrivilegesRequired=lowest`, zero UAC elevation), registers `devctl` and bundled `gsw` shims on User `PATH`, and launches the 6-step First-Run Setup Wizard.
 
-- **FORGE** (Warm obsidian charcoal + brushed satin copper `#D2865C`): Global Control Deck, Morning Sync, Repository directory, smooth-resizing Universal Command Palette (`Ctrl+K`), collapsible Operations Drawer (`Ctrl+J`), and bottom telemetry strip.
-- **VECTOR** (Brushed steel-blue `#74A1C8` accent): Dedicated full-page Project Workspaces featuring:
-  - **Isolated Git Workbench:** Vertical commit DAG with drag-to-pan + Newest/Chronological toggle, inline native **`git-delta`** ANSI diff viewer, Working Tree explorer, stdin-safe `git commit -F -`, branch switcher/creator, live `.git` watcher, and dual-context `gsw` author + `gh`/GCM pre-push guard.
-  - **MLBridge Control Deck:** Spec-compliant `.mlbridge.toml` parsing (`Tomlyn`), local synced assets & notebooks inventory, guarded `Dry Run`, `Push Dataset`, `Push Kernel`, `Pull Outputs`, and project `runs.db` history.
-  - **Implementation Roadmap Editor:** Auto-detects `ProjectStage.md` / `ROADMAP.md` with structured stage cards, interactive checkboxes, stage priority reordering (`▲`/`▼`), status cycling, non-destructive prose preservation, and Raw Markdown editing.
-  - **Project Task List:** Calm, grouped checklist persisted in `devctl.db` (`project_tasks`) with GUID + `taskdash_id` sync schema ready for TaskDash Plugin API v1.0.
-- **MERIDIAN** (Mineral teal `#59AFA7` accent): Systems Observatory, Environment Doctor (RAM, NVMe drives, RTX 4050 GPU/VRAM, PATH, Python `.venv`, 14-tool CLI suite, Obsidian vaults, Antigravity rules, Git hygiene), and filterable SQLite Audit Log.
+### Linux (`linux-x64`)
+1. Download **`DevCtl-v1.0.0-linux-x64.tar.gz`** and **`SHA256SUMS-v1.0.0.txt`** from GitHub Releases.
+2. Verify checksum and install per-user (zero `sudo` required):
+   ```bash
+   sha256sum -c SHA256SUMS-v1.0.0.txt --ignore-missing
+   tar -xzf DevCtl-v1.0.0-linux-x64.tar.gz
+   bash linux-x64/install-linux.sh
+   ```
+   Installs into `~/.local/opt/devctl`, symlinks `devctl` and `devctl-gui` into `~/.local/bin`, and installs the desktop launcher into `~/.local/share/applications/devctl.desktop`.
 
-## Universal Command Registry & Async Operations Center
+## Architecture & Visual Identity
 
-- **Universal Command Registry (`ICommandRegistry`):** Powers `Ctrl+K`, UI actions, hotkeys, and CLI dispatch from one catalog with context-aware boosting (Vector project commands rise automatically when inside a project), MRU frequency ranking (`command_usage`), risk badges (`READ` / `WRITE` / `DESTRUCTIVE`), trailing-token auto-fill (`gsw academic`, `open rsna`), and inline parameter prompts.
-- **Async Operations Center (`OperationExecutor`):** Tracks background operations with live redacted streaming output, individual & global cancellation, collapsible Bottom Operations Drawer (`Ctrl+J`), dedicated Operations Center view (`5`), and automatic SQLite audit logging.
-- **Morning Sync (`git.fetch-all` / `devctl sync`):** Fetches all active Git repositories concurrently (bounded parallelism) with live progress and per-repo summaries.
+DevCtl shares one permanent tactile **Forge / Vector / Meridian** visual system across Windows WPF and Linux Avalonia:
+
+- **FORGE** (Warm charcoal + copper `#D2865C`): Dynamic Hardware Dashboard (auto-detecting RAM, all mounted drives, and NVIDIA/AMD/Intel GPUs), Top 6 Recent Repo Cards, 5-KPI strip, Universal Command Palette (`Ctrl+K`), collapsible Live Operations Drawer (`Ctrl+J`), and 6-step First-Run Setup Wizard (`--onboarding`).
+- **VECTOR** (Steel blue `#74A1C8`): Full 5-tab Project Workspaces featuring:
+  - **Isolated Git Workbench:** Vertical commit DAG, inline `git-delta` ANSI diff viewer, Working Tree stage/unstage, stdin-safe `git commit -F -`, branch switching/creation, `.git` URL cloning, and multi-account `gsw` identity guard (with Native Git GCM opt-out).
+  - **MLBridge Control Deck:** `.mlbridge.toml` parsing, dataset/kernel sync, `Dry Run` + 1-click safe `ruff --fix`, and `runs.db` history.
+  - **Implementation Roadmap Editor:** Interactive `ProjectStage.md` / `ROADMAP.md` checklists + Raw Markdown mode.
+  - **Project Task List:** SQLite-backed task tracking in `devctl.db`.
+- **MERIDIAN** (Mineral teal `#59AFA7`): 4-deck Systems Observatory:
+  - **Deck 01:** Live `ScottPlot 5` RAM/Commit/CPU/GPU oscilloscope (0% idle when hidden/minimized) + dynamic storage bars + filterable Doctor checks.
+  - **Deck 02:** Python Environment Manager (`dev/.venv` + project venvs) + ABI-aware Scoped `.venv` Creator (`requirements.txt` import) + outdated `↑` badges + selective `uv` updates.
+  - **Deck 03:** Optional Kaggle Live Bridge (`-f` streaming logs, `🔒 Lock` stream + Secondary Peek console, `mlbridge pull`, and Connector Gate).
+  - **Deck 04:** CLI Toolchain Matrix, Masked Environment Variable Vault, and allowlisted Build-Cache Sweeper (`bin/`, `obj/`, `__pycache__/`, `.ruff_cache/`, `.next/`).
+- **INTELLIGENCE CANVAS:** Interactive pan/zoom/drag Dependency & Cross-Project Impact Graph (persisted positions in `devctl.db`, manual-trigger 24h-cached OSV.dev vulnerability scanner + findings drawer, `↑` outdated indicators, Cluster Counts widget) AND **Repo File Constellation** (double-click any repo node for a radial folder/file explorer with distinct silhouettes and Deeper Heuristics cross-module arcs).
 
 ## Security & Guardrails Foundation
 
-- **Least-Privilege Execution (`asInvoker`):** Enforced via `DevCtl.UI\app.manifest` and CI static checks. DevCtl never elevates globally.
-- **Zero Shell Injection:** `ProcessRunner` strictly uses `ProcessStartInfo.ArgumentList` with zero `cmd.exe /c` or `pwsh -Command` string interpolation, and invokes `node.exe + npm-cli.js` directly for Node actions.
-- **Repository Trust Boundary & Permission Prompts:** Repositories default to `Untrusted` in `%LOCALAPPDATA%\DevCtl\devctl.db`. Executing repo code, tests, builds, hooks, or mutating commands triggers `PermissionPromptWindow` (`Allow Once` / `Trust Repo & Run` / `Cancel`) in the UI or blocks cleanly in the CLI until approved via `devctl trust <project>`.
-- **Mandatory Secret Redaction (`SecretRedactor`):** Masks GitHub PATs, Google/Gemini/OpenAI/Anthropic keys, AWS keys, Bearer/Basic headers, embedded URL credentials, `KEY=value` secrets, and multi-line PEM private key blocks across live streams, Operations Center logs, crash logs, and SQLite audit history.
+- **Least-Privilege Execution (`asInvoker`):** Never requests global admin/root elevation on Windows or Linux.
+- **Zero Shell Injection:** `ProcessRunner` strictly uses `ProcessStartInfo.ArgumentList` with zero `cmd.exe /c`, `pwsh -Command`, or `/bin/sh -c` interpolation.
+- **Repository Trust Boundary & Permission Prompts:** Repositories default to `Untrusted` in `devctl.db`. Executing project code or mutating/destructive commands triggers a deadlock-free permission guardrail (`Allow Once` / `Allow & Trust Project` / `Cancel`).
+- **Mandatory Secret Redaction (`SecretRedactor`):** Masks GitHub PATs, API keys, Bearer/Basic headers, embedded URL credentials, `KEY=value` secrets, and multi-line PEM private key blocks across live streams, Operations Center, and SQLite audit history.
+- **Transient Lock Immunity:** Read-only Git calls use `--no-optional-locks`, mutating Git calls serialize per-repo via `SemaphoreSlim` with transient backoff, and SQLite runs in WAL mode with `busy_timeout=5000`.
 
 ## CLI Usage
 
-```powershell
-devctl                                   # Launch the WPF Workstation UI
-devctl ui [--view doctor|ops|audit]      # Deep-link into a specific workstation view
-devctl ui --project <name>               # Deep-link directly into a Vector Project Workspace
-devctl --version                         # Print version & privilege mode
+```bash
+devctl                                   # Launch Desktop UI
+devctl version                           # Print version & platform info
 devctl list [--stack ml|dotnet|web] [--dirty] [--pinned] [--all]
 devctl doctor                            # Meridian telemetry + environment checks
 devctl commands [search]                 # Inspect Universal Command Registry catalog
@@ -49,27 +67,16 @@ devctl ignore|unignore <project>         # Archive/restore retired projects
 devctl new <name> [--stack python-ml|dotnet|web] [--scope personal|academic]
 ```
 
-## Keyboard Shortcuts (UI)
+## Build, Verification & Dual-OS CI/CD
 
-| Key | Action |
-|---|---|
-| `Ctrl+K` | Open Universal Command Palette |
-| `Ctrl+J` | Toggle Bottom Operations Drawer |
-| `1` – `8` | Switch Views (`Dashboard`, `Repositories`, `AG Chats`, `ML Runs`, `Operations`, `Doctor`, `Audit Log`, `Settings`) |
-| `Alt+←` | Return from Vector Project Workspace to Repositories |
-| `N` | New Project Wizard |
-| `F` or `/` | Focus active search input |
-| `R` | Refresh workspace & telemetry |
-
-## Build, Test & CI/CD
-
-GitHub Actions (`.github/workflows/ci.yml`) runs two jobs on every push/PR to `main`:
-1. `build-and-test`: `dotnet build -c Release -p:TreatWarningsAsErrors=true` + `dotnet test` (xUnit + security + command/ops tests).
-2. `security-guardrails`: `scripts/security-check.ps1` static guardrail verification (also hooked locally via `prek`).
+GitHub Actions (`.github/workflows/ci.yml`) runs three gates on every push/PR to `main`:
+1. **`build-and-test` (`windows-latest`):** `.NET 10` Release build (`TreatWarningsAsErrors=true`) + 110 xUnit/security tests.
+2. **`build-and-test-linux` (`ubuntu-latest`):** Cross-platform `.NET 10` Release build (Core, Infrastructure, CLI, `DevCtl.UI.Avalonia`, Tests) + 110 Linux tests + `build-linux.sh` `tar.gz` bundle smoke verification + artifact upload.
+3. **`security-guardrails` (`windows-latest`):** Static guardrail audit (`scripts/security-check.ps1`).
 
 ```powershell
-dotnet build DevCtl.sln -c Release -p:TreatWarningsAsErrors=true
-dotnet test DevCtl.Tests\DevCtl.Tests.csproj -c Release --no-build
-pwsh -NoProfile -File scripts\security-check.ps1
+# Local Windows verification + installer packaging
+pwsh -NoProfile -File build-installer.ps1
+pwsh -NoProfile -File scripts\verify-clean-machine.ps1
 prek run --all-files
 ```

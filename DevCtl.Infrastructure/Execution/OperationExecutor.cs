@@ -58,6 +58,7 @@ public sealed class OperationExecutor
     private readonly object _listLock = new();
 
     public Func<PermissionPromptRequest, PermissionPromptOutcome>? PermissionPrompter { get; set; }
+    public Func<PermissionPromptRequest, Task<PermissionPromptOutcome>>? AsyncPermissionPrompter { get; set; }
     public Action<ProjectInfo, ProjectTrustState>? OnTrustUpdated { get; set; }
 
     public event Action? OperationsChanged;
@@ -234,7 +235,11 @@ public sealed class OperationExecutor
                     ? project.Git.IdentityWarning
                     : null);
 
-            var outcome = PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;
+            PermissionPromptOutcome outcome;
+            if (AsyncPermissionPrompter is not null)
+                outcome = await AsyncPermissionPrompter(req).ConfigureAwait(false);
+            else
+                outcome = PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;
             if (outcome == PermissionPromptOutcome.Cancelled)
             {
                 _db.LogAudit(cmd.Id, cmd.Category, target, cmd.Risk, previewSafe, "Cancelled", 0, 0, "Cancelled at permission guardrail");

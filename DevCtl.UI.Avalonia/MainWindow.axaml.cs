@@ -1,7 +1,7 @@
 using System.Reflection;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -11,64 +11,37 @@ using DevCtl.Core.Models;
 using DevCtl.Core.Platform;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
-using DevCtl.Infrastructure.Git;
-using DevCtl.Infrastructure.Integrations;
-using DevCtl.Infrastructure.Intelligence;
-using DevCtl.Infrastructure.Meridian;
 using DevCtl.Infrastructure.Onboarding;
-using DevCtl.Infrastructure.Persistence;
+using DevCtl.UI.Avalonia.Services;
+using DevCtl.UI.Avalonia.Views.Meridian;
+using DevCtl.UI.Avalonia.Views.Shared;
+using DevCtl.UI.Avalonia.Views.Vector;
+using DevCtl.UI.Avalonia.Windows;
 using IOPath = System.IO.Path;
 
 namespace DevCtl.UI.Avalonia;
 
 public partial class MainWindow : Window
 {
-    private const int TelemetryBufferSize = 40;
+    private readonly AvaloniaWorkstationHost _host;
+    private readonly MeridianObservatoryView _meridianView;
+    private readonly OperationsCenterView _operationsView;
+    private readonly ConversationsView _conversationsView;
+    private readonly MlRunsView _mlRunsView;
+    private ProjectWorkspaceView? _workspaceView;
 
-    private readonly DevCtlDb _db;
-    private readonly DevCtlStateStore _stateStore;
-    private readonly GswProfileStore _gswProfiles;
-    private readonly PythonEnvService _pyEnvService;
-    private readonly ToolchainInspectorService _toolchainService;
-    private readonly DependencyGraphService _depGraphService;
-    private readonly RepoVisualizerService _repoVisualizerService;
-    private readonly TelemetrySampler _telemetrySampler;
-    private readonly OnboardingService _onboardingService;
-
-    private DevCtlConfig _config;
-    private List<ProjectInfo> _projects = new();
-    private SystemHealthSnapshot? _health;
     private ProjectInfo? _selectedRepo;
     private string _activeRepoFilter = "ALL";
-    private int _sharedVenvPkgCount;
     private string _activeTab = "dashboard";
-
-    // Meridian live oscilloscope state
-    private readonly DispatcherTimer _telemetryTimer;
-    private readonly double[] _ramHistory = new double[TelemetryBufferSize];
-    private readonly double[] _cpuHistory = new double[TelemetryBufferSize];
-    private bool _meridianInitialized;
     private bool _isWindowActive = true;
-
-    // Intelligence canvas state
-    private DependencyGraphSnapshot? _ecosystemSnapshot;
-    private RepoVisualizerSnapshot? _repoVizSnapshot;
-    private ProjectInfo? _repoVizProject;
-    private HashSet<string> _expandedFolders = new(StringComparer.OrdinalIgnoreCase);
-    private bool _isRepoVizMode;
-    private bool _showHeuristics;
-    private bool _isPanning;
-    private Point _panStartPoint;
-    private double _panOffsetX;
-    private double _panOffsetY;
-    private double _zoomScale = 1.0;
-    private readonly MatrixTransform _intelTransform = new();
-    private Rect _lastGraphBounds = new(-300, -200, 600, 400);
-
-    // Settings re-entrancy guard
     private bool _loadingSettings;
+    private bool _modalOpen;
 
-    // Cached theme brushes
+    // Live Operations Drawer state
+    private string? _drawerOpId;
+    private readonly StringBuilder _drawerBuf = new();
+
+    // Cached Forge / Vector / Meridian theme brushes
     private readonly IBrush _bgRaised = BrushFromHex("#1E1D25");
     private readonly IBrush _bgSunken = BrushFromHex("#0C0B10");
     private readonly IBrush _borderSubtle = BrushFromHex("#2A2834");
@@ -88,67 +61,406 @@ public partial class MainWindow : Window
         InitializeComponent();
         IntelCanvas.RenderTransform = _intelTransform;
 
-        _db = new DevCtlDb();
-        _stateStore = new DevCtlStateStore();
-        _gswProfiles = new GswProfileStore();
-        _pyEnvService = new PythonEnvService();
-        _toolchainService = new ToolchainInspectorService();
-        _depGraphService = new DependencyGraphService();
-        _repoVisualizerService = new RepoVisualizerService();
-        _telemetrySampler = new TelemetrySampler();
-        _onboardingService = new OnboardingService();
+        _host = new AvaloniaWorkstationHost();
+        _host.AsyncPermissionPrompter = ShowPermissionDialogAsync;
 
-        _config = BuildConfig();
+        // Instantiate persistent modular views once (zero re-fetch flicker on tab switch)
+        _meridianView = new MeridianObservatoryView(_host);
+        _operationsView = new OperationsCenterView(_host);
+        _conversationsView = new ConversationsView(_host);
+        _mlRunsView = new MlRunsView(_host);
 
+        PanelMeridian.Content = _meridianView;
+        PanelOperations.Content = _operationsView;
+        PanelConversations.Content = _conversationsView;
+        PanelMlRuns.Content = _mlRunsView;
+
+        // Header badges
         TxtOsBadge.Text = PlatformEnv.OsDisplayLabel;
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        TxtVersionBadge.Text = ver is not null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v0.9.9";
+        TxtVersionBadge.Text = ver is not null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v1.0.0";
         TxtMachineName.Text = Environment.MachineName;
 
-        _telemetryTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(3)
-        };
-        _telemetryTimer.Tick += OnTelemetryTick;
+        // Host event bindings
+        _host.StateChanged += OnHostStateChanged;
+        _host.ToastRequested += OnHostToastRequested;
+        _host.NavigateRequested += OnHostNavigateRequested;
+        _host.OpenProjectWorkspaceRequested += OnHostOpenProjectWorkspaceRequested;
+        _host.OpenNewProjectRequested += OnHostOpenNewProjectRequested;
+        _host.OpenCloneRepoRequested += OnHostOpenCloneRepoRequested;
+        _host.OpenOnboardingRequested += OnHostOpenOnboardingRequested;
+        _host.OperationDrawerRevealRequested += OnHostOperationDrawerRevealRequested;
+        _host.Operations.OperationsChanged += OnOperationsChanged;
+        _host.Operations.OperationOutputLine += OnOperationOutputLine;
+
+        // Global keyboard shortcuts (Ctrl+K Command Palette, Ctrl+J Live Ops Drawer, Esc dismiss)
+        AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
 
         Activated += (_, _) =>
         {
             _isWindowActive = true;
-            UpdateTelemetryTimerState();
+            _meridianView.SetVisibilityActive(_activeTab == "meridian");
         };
         Deactivated += (_, _) =>
         {
             _isWindowActive = false;
-            UpdateTelemetryTimerState();
+            _meridianView.SetVisibilityActive(false);
         };
-        Closed += (_, _) => _telemetryTimer.Stop();
+        Closed += OnWindowClosed;
 
-        InitializeMeridianPlot();
-        LoadSettingsView();
+        // Load cached OSV advisories immediately (zero network until user clicks Scan OSV)
+        _osvAdvisories = _host.Osv.LoadCached(_host.Cache);
+        UpdateOsvBadgeCount();
 
-        bool forceOnboarding = Program.StartupArgs.Any(a => a.Equals("--onboarding", StringComparison.OrdinalIgnoreCase));
-        if (forceOnboarding || _db.ShouldShowFirstRunOnboarding())
+        Opened += async (_, _) =>
         {
-            OnboardingBanner.IsVisible = true;
-            SwitchTab("settings");
-        }
-
-        _ = RefreshWorkspaceAsync();
+            await RefreshWorkspaceAsync();
+            bool forceOnboarding = Program.StartupArgs.Any(a => a.Equals("--onboarding", StringComparison.OrdinalIgnoreCase));
+            if (forceOnboarding || _host.Db.ShouldShowFirstRunOnboarding())
+            {
+                await OpenOnboardingWizardAsync();
+            }
+        };
     }
 
-    private DevCtlConfig BuildConfig()
+    private void OnWindowClosed(object? sender, EventArgs e)
     {
-        var devRoot = _db.GetConfiguredDevRoot();
-        var vaultsRoot = _db.GetConfiguredVaultsRoot();
-        return DevCtlConfig.CreateDefault(devRoot, vaultsRoot);
+        _meridianView.SetVisibilityActive(false);
+        _host.StateChanged -= OnHostStateChanged;
+        _host.ToastRequested -= OnHostToastRequested;
+        _host.NavigateRequested -= OnHostNavigateRequested;
+        _host.OpenProjectWorkspaceRequested -= OnHostOpenProjectWorkspaceRequested;
+        _host.OpenNewProjectRequested -= OnHostOpenNewProjectRequested;
+        _host.OpenCloneRepoRequested -= OnHostOpenCloneRepoRequested;
+        _host.OpenOnboardingRequested -= OnHostOpenOnboardingRequested;
+        _host.OperationDrawerRevealRequested -= OnHostOperationDrawerRevealRequested;
+        _host.Operations.OperationsChanged -= OnOperationsChanged;
+        _host.Operations.OperationOutputLine -= OnOperationOutputLine;
+        _host.AsyncPermissionPrompter = null;
+        _host.Operations.CancelAllRunning();
     }
 
     private static SolidColorBrush BrushFromHex(string hex)
-        => new(Color.Parse(hex));
-
-    private void ShowToast(string message)
     {
-        TxtStatusToast.Text = message;
+        try { return new SolidColorBrush(Color.Parse(hex)); }
+        catch { return new SolidColorBrush(Color.Parse("#74A1C8")); }
+    }
+
+    private void ShowToast(string message, string kind = "info")
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            TxtStatusToast.Text = message;
+            TxtStatusToast.Foreground = kind switch
+            {
+                "success" => _semSuccess,
+                "warning" => _semWarning,
+                "danger" => _semDanger,
+                _ => _accentMeridian
+            };
+        });
+    }
+
+    // ==================== DEADLOCK-FREE ASYNC PERMISSION PROMPT ====================
+
+    private Task<PermissionPromptOutcome> ShowPermissionDialogAsync(PermissionPromptRequest request)
+    {
+        return Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            var dlg = new PermissionPromptDialog(request);
+            return await dlg.ShowDialog<PermissionPromptOutcome>(this);
+        });
+    }
+
+    // ==================== GLOBAL SHORTCUTS & HOST EVENTS ====================
+
+    private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
+    {
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (ctrl && e.Key == Key.K)
+        {
+            e.Handled = true;
+            _ = OpenCommandPaletteAsync();
+            return;
+        }
+        if (ctrl && e.Key == Key.J)
+        {
+            e.Handled = true;
+            OpsDrawer.IsVisible = !OpsDrawer.IsVisible;
+            if (OpsDrawer.IsVisible) RefreshDrawerSummary();
+            return;
+        }
+        if (e.Key == Key.Escape)
+        {
+            if (OpsDrawer.IsVisible)
+            {
+                OpsDrawer.IsVisible = false;
+                e.Handled = true;
+            }
+            else if (OsvFindingsCard.IsVisible)
+            {
+                OsvFindingsCard.IsVisible = false;
+                BtnToggleOsvDrawer.IsChecked = false;
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnHostStateChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_selectedRepo is not null)
+                _selectedRepo = _host.FindProject(_selectedRepo.FullPath);
+            _selectedRepo ??= _host.Projects.FirstOrDefault(p => !p.IsArchived);
+
+            if (_workspaceView is not null && _host.ActiveProject is not null)
+                _workspaceView.UpdateProject(_host.ActiveProject);
+
+            RenderDashboard();
+            RenderRepoFilterChips();
+            RenderRepoList();
+            RenderRepoInspector();
+            UpdateFooterSummary();
+
+            if (_activeTab == "conversations") _conversationsView.RefreshView();
+            else if (_activeTab == "mlruns") _mlRunsView.RefreshView();
+            else if (_activeTab == "audit") RefreshAuditList();
+            else if (_activeTab == "settings") LoadSettingsView();
+            else if (_activeTab == "intelligence" && !_isRepoVizMode)
+            {
+                _ecosystemSnapshot = null;
+                RebuildEcosystemGraph();
+            }
+        });
+    }
+
+    private void OnHostToastRequested(string message, string kind) => ShowToast(message, kind);
+
+    private void OnHostNavigateRequested(string route, string? tab)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var normalized = (route ?? "").Trim().ToLowerInvariant() switch
+            {
+                "dashboard" or "home" => "dashboard",
+                "repos" or "repositories" => "repos",
+                "conversations" or "chats" or "ag" => "conversations",
+                "mlruns" or "ml" or "runs" => "mlruns",
+                "operations" or "ops" => "operations",
+                "meridian" or "doctor" or "telemetry" => "meridian",
+                "intelligence" or "graph" or "deps" => "intelligence",
+                "audit" => "audit",
+                "settings" => "settings",
+                _ => "dashboard"
+            };
+            SwitchTab(normalized);
+            if (normalized == "meridian" && !string.IsNullOrWhiteSpace(tab))
+            {
+                int deckIdx = tab.ToLowerInvariant() switch
+                {
+                    "python" or "envs" or "pyenvs" => 1,
+                    "kaggle" or "ml" => 2,
+                    "toolchain" or "cache" => 3,
+                    _ => 0
+                };
+                _meridianView.SelectDeck(deckIdx);
+            }
+        });
+    }
+
+    private void OnHostOpenProjectWorkspaceRequested(ProjectInfo project, string? initialTab)
+    {
+        Dispatcher.UIThread.Post(() => OpenProjectWorkspace(project, initialTab));
+    }
+
+    private void OnHostOpenNewProjectRequested() => Dispatcher.UIThread.Post(() => _ = OpenNewProjectDialogAsync());
+    private void OnHostOpenCloneRepoRequested(string? scope) => Dispatcher.UIThread.Post(() => _ = OpenCloneRepoDialogAsync(scope));
+    private void OnHostOpenOnboardingRequested() => Dispatcher.UIThread.Post(() => _ = OpenOnboardingWizardAsync());
+
+    private void OnHostOperationDrawerRevealRequested(string commandId)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            OpsDrawer.IsVisible = true;
+            RefreshDrawerSummary();
+        });
+    }
+
+    // ==================== LIVE OPERATIONS DRAWER ====================
+
+    private void OnOperationsChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            int running = _host.Operations.GetRunningCount();
+            BadgeRunningOps.IsVisible = running > 0;
+            TxtRunningOpsCount.Text = running.ToString();
+            RefreshDrawerSummary();
+        });
+    }
+
+    private void OnOperationOutputLine(string opId, string line)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_drawerOpId is null || !string.Equals(_drawerOpId, opId, StringComparison.Ordinal))
+            {
+                var latest = _host.Operations.GetOperations().FirstOrDefault();
+                if (latest is not null && string.Equals(latest.Id, opId, StringComparison.Ordinal))
+                {
+                    _drawerOpId = opId;
+                    _drawerBuf.Clear();
+                    foreach (var l in latest.OutputLines)
+                        _drawerBuf.AppendLine(l);
+                    TxtDrawerOutput.Text = _drawerBuf.ToString();
+                    TxtDrawerOutput.CaretIndex = TxtDrawerOutput.Text.Length;
+                    return;
+                }
+                return;
+            }
+
+            _drawerBuf.AppendLine(line);
+            if (_drawerBuf.Length > 40_000)
+                _drawerBuf.Remove(0, _drawerBuf.Length - 28_000);
+            TxtDrawerOutput.Text = _drawerBuf.ToString();
+            TxtDrawerOutput.CaretIndex = TxtDrawerOutput.Text.Length;
+        });
+    }
+
+    private void RefreshDrawerSummary()
+    {
+        var ops = _host.Operations.GetOperations();
+        var activeOrLatest = ops.FirstOrDefault(o => o.IsActive) ?? ops.FirstOrDefault();
+        if (activeOrLatest is null)
+        {
+            TxtDrawerTitle.Text = "Live Operations Drawer";
+            TxtDrawerStatus.Text = "No tracked operations yet";
+            BtnDrawerCancel.IsVisible = false;
+            return;
+        }
+
+        bool switched = !string.Equals(_drawerOpId, activeOrLatest.Id, StringComparison.Ordinal);
+        _drawerOpId = activeOrLatest.Id;
+        TxtDrawerTitle.Text = $"{activeOrLatest.DisplayName} · {activeOrLatest.Target}";
+        TxtDrawerStatus.Text = $"{activeOrLatest.State} — {activeOrLatest.StatusMessage}";
+        BtnDrawerCancel.IsVisible = activeOrLatest.IsActive;
+
+        if (switched)
+        {
+            _drawerBuf.Clear();
+            foreach (var l in activeOrLatest.OutputLines)
+                _drawerBuf.AppendLine(l);
+            TxtDrawerOutput.Text = _drawerBuf.ToString();
+            TxtDrawerOutput.CaretIndex = TxtDrawerOutput.Text.Length;
+        }
+    }
+
+    private void OnToggleOpsDrawerClick(object? sender, RoutedEventArgs e)
+    {
+        OpsDrawer.IsVisible = !OpsDrawer.IsVisible;
+        if (OpsDrawer.IsVisible) RefreshDrawerSummary();
+    }
+
+    private void OnCloseOpsDrawerClick(object? sender, RoutedEventArgs e) => OpsDrawer.IsVisible = false;
+
+    private void OnDrawerCancelClick(object? sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_drawerOpId))
+            _host.Operations.Cancel(_drawerOpId);
+    }
+
+    private void OnOpenOperationsFromDrawerClick(object? sender, RoutedEventArgs e)
+    {
+        OpsDrawer.IsVisible = false;
+        SwitchTab("operations");
+    }
+
+    // ==================== DIALOG LAUNCHERS ====================
+
+    private void OnOpenCommandPaletteClick(object? sender, RoutedEventArgs e) => _ = OpenCommandPaletteAsync();
+    private void OnNewProjectClick(object? sender, RoutedEventArgs e) => _ = OpenNewProjectDialogAsync();
+    private void OnCloneRepoClick(object? sender, RoutedEventArgs e) => _ = OpenCloneRepoDialogAsync(null);
+    private void OnLaunchSetupWizardClick(object? sender, RoutedEventArgs e) => _ = OpenOnboardingWizardAsync();
+
+    private void OnMorningSyncClick(object? sender, RoutedEventArgs e)
+    {
+        _ = _host.ExecuteCommandAsync("workspace.morning-sync");
+    }
+
+    private async Task OpenCommandPaletteAsync()
+    {
+        if (_modalOpen) return;
+        _modalOpen = true;
+        try
+        {
+            var dlg = new CommandPaletteDialog(_host);
+            await dlg.ShowDialog(this);
+        }
+        finally { _modalOpen = false; }
+    }
+
+    private async Task OpenNewProjectDialogAsync()
+    {
+        if (_modalOpen) return;
+        _modalOpen = true;
+        try
+        {
+            var dlg = new NewProjectDialog(_host);
+            await dlg.ShowDialog(this);
+            if (!string.IsNullOrWhiteSpace(dlg.CreatedPath))
+            {
+                await RefreshWorkspaceAsync();
+                var created = _host.FindProject(dlg.CreatedPath);
+                if (created is not null)
+                    OpenProjectWorkspace(created, "Git");
+            }
+        }
+        finally { _modalOpen = false; }
+    }
+
+    private async Task OpenCloneRepoDialogAsync(string? scope)
+    {
+        if (_modalOpen) return;
+        _modalOpen = true;
+        try
+        {
+            var dlg = new CloneRepoDialog(_host, scope);
+            await dlg.ShowDialog(this);
+            if (!string.IsNullOrWhiteSpace(dlg.ClonedPath))
+            {
+                await RefreshWorkspaceAsync();
+                var cloned = _host.FindProject(dlg.ClonedPath);
+                if (cloned is not null)
+                    OpenProjectWorkspace(cloned, "Git");
+            }
+        }
+        finally { _modalOpen = false; }
+    }
+
+    private async Task OpenOnboardingWizardAsync()
+    {
+        if (_modalOpen) return;
+        _modalOpen = true;
+        try
+        {
+            var dlg = new OnboardingWizardDialog(_host);
+            await dlg.ShowDialog(this);
+            LoadSettingsView();
+        }
+        finally { _modalOpen = false; }
+    }
+
+    private async Task OpenCreateScopedVenvDialogAsync(ProjectInfo repo)
+    {
+        if (_modalOpen) return;
+        _modalOpen = true;
+        try
+        {
+            var dlg = new CreateScopedVenvDialog(_host, repo);
+            await dlg.ShowDialog(this);
+        }
+        finally { _modalOpen = false; }
     }
 
     // ==================== NAVIGATION ====================
@@ -156,36 +468,78 @@ public partial class MainWindow : Window
     private void OnNavClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string tag)
-        {
             SwitchTab(tag);
-        }
+    }
+
+    private void OnGoToReposClick(object? sender, RoutedEventArgs e) => SwitchTab("repos");
+
+    private void OpenProjectWorkspace(ProjectInfo project, string? initialTab = null)
+    {
+        _selectedRepo = project;
+        _host.SetActiveContext("ProjectWorkspace", project);
+
+        _workspaceView = new ProjectWorkspaceView(
+            _host,
+            project,
+            initialTab: initialTab,
+            onBack: () => SwitchTab("repos"),
+            onExploreFiles: repo => _ = OpenRepoVisualizerAsync(repo));
+        PanelProjectWorkspace.Content = _workspaceView;
+        SwitchTab("workspace");
     }
 
     private void SwitchTab(string tag)
     {
         _activeTab = tag;
+        var routeName = tag switch
+        {
+            "dashboard" => "Dashboard",
+            "repos" => "Repositories",
+            "workspace" => "ProjectWorkspace",
+            "conversations" => "Conversations",
+            "mlruns" => "MlRuns",
+            "operations" => "Operations",
+            "meridian" => "Meridian",
+            "intelligence" => "Intelligence",
+            "audit" => "Audit",
+            "settings" => "Settings",
+            _ => "Dashboard"
+        };
+        _host.SetActiveContext(routeName, tag == "workspace" ? _selectedRepo : _host.ActiveProject);
 
         PanelDashboard.IsVisible = tag == "dashboard";
         PanelRepos.IsVisible = tag == "repos";
+        PanelProjectWorkspace.IsVisible = tag == "workspace";
+        PanelConversations.IsVisible = tag == "conversations";
+        PanelMlRuns.IsVisible = tag == "mlruns";
+        PanelOperations.IsVisible = tag == "operations";
         PanelMeridian.IsVisible = tag == "meridian";
         PanelIntelligence.IsVisible = tag == "intelligence";
         PanelAudit.IsVisible = tag == "audit";
         PanelSettings.IsVisible = tag == "settings";
 
         SetNavActive(NavDashboard, tag == "dashboard");
-        SetNavActive(NavRepos, tag == "repos");
+        SetNavActive(NavRepos, tag is "repos" or "workspace");
+        SetNavActive(NavConversations, tag == "conversations");
+        SetNavActive(NavMlRuns, tag == "mlruns");
+        SetNavActive(NavOperations, tag == "operations");
         SetNavActive(NavMeridian, tag == "meridian");
         SetNavActive(NavIntelligence, tag == "intelligence");
         SetNavActive(NavAudit, tag == "audit");
         SetNavActive(NavSettings, tag == "settings");
 
-        UpdateTelemetryTimerState();
+        _meridianView.SetVisibilityActive(_isWindowActive && tag == "meridian");
 
         switch (tag)
         {
+            case "conversations":
+                _conversationsView.RefreshView();
+                break;
+            case "mlruns":
+                _mlRunsView.RefreshView();
+                break;
             case "meridian":
-                _ = SampleMeridianNowAsync();
-                _ = RefreshToolchainAsync();
+                _meridianView.RefreshView();
                 break;
             case "intelligence":
                 if (_isRepoVizMode && _repoVizSnapshot is not null)
@@ -210,15 +564,6 @@ public partial class MainWindow : Window
         btn.Classes.Add(active ? "nav-active" : "nav");
     }
 
-    private void UpdateTelemetryTimerState()
-    {
-        bool shouldRun = _isWindowActive && _activeTab == "meridian";
-        if (shouldRun && !_telemetryTimer.IsEnabled)
-            _telemetryTimer.Start();
-        else if (!shouldRun && _telemetryTimer.IsEnabled)
-            _telemetryTimer.Stop();
-    }
-
     // ==================== WORKSPACE SCAN ====================
 
     private async void OnSyncWorkspaceClick(object? sender, RoutedEventArgs e)
@@ -232,57 +577,11 @@ public partial class MainWindow : Window
         ShowToast("Scanning workspace…");
         try
         {
-            _config = BuildConfig();
-            var scanner = new WorkspaceScanner(_config, _stateStore, _db);
-            var healthService = new SystemHealthService(_config, db: _db);
-
-            var scanTask = scanner.ScanAsync();
-            var healthTask = healthService.CaptureAsync();
-            await Task.WhenAll(scanTask, healthTask);
-
-            var (projects, _) = await scanTask;
-            _projects = projects.ToList();
-            _health = await healthTask;
-
-            // Count shared .venv packages off the UI thread
-            _sharedVenvPkgCount = await Task.Run(() =>
-            {
-                try
-                {
-                    var envs = _pyEnvService.DiscoverEnvironments(_config.DevRoot, _projects);
-                    var universal = envs.FirstOrDefault(x => x.Kind == "Universal") ?? envs.FirstOrDefault();
-                    return universal?.PackageCount ?? 0;
-                }
-                catch
-                {
-                    return 0;
-                }
-            });
-
-            if (_selectedRepo is not null)
-            {
-                _selectedRepo = _projects.FirstOrDefault(p => p.FullPath.Equals(_selectedRepo.FullPath, StringComparison.OrdinalIgnoreCase));
-            }
-            _selectedRepo ??= _projects.FirstOrDefault(p => !p.IsArchived);
-
-            _ecosystemSnapshot = null;
-            RenderDashboard();
-            RenderRepoFilterChips();
-            RenderRepoList();
-            RenderRepoInspector();
-            RenderMeridianStaticSections();
-            UpdateFooterSummary();
-
-            if (_activeTab == "intelligence" && !_isRepoVizMode)
-                RebuildEcosystemGraph();
-            else if (_activeTab == "audit")
-                RefreshAuditList();
-
-            ShowToast($"Synced {_projects.Count} repos");
+            await _host.RefreshAllAsync(silent: false);
         }
         catch (Exception ex)
         {
-            ShowToast($"Scan error: {ex.Message}");
+            ShowToast($"Scan error: {ex.Message}", "danger");
         }
         finally
         {
@@ -292,43 +591,46 @@ public partial class MainWindow : Window
 
     private void UpdateFooterSummary()
     {
-        if (_health is null)
+        var health = _host.Health;
+        if (health is null)
         {
-            TxtFooterSummary.Text = $"{_projects.Count} repos";
+            TxtFooterSummary.Text = $"{_host.Projects.Count} repos";
             return;
         }
 
-        var drive = _health.Drives.FirstOrDefault();
+        var drive = health.Drives.FirstOrDefault();
         var driveText = drive is not null ? $" · {drive.DriveLetter} {drive.FreeGb:F0}GB free" : "";
-        TxtFooterSummary.Text = $"RAM {_health.RamUsedPercent:F0}%{driveText}";
+        TxtFooterSummary.Text = $"RAM {health.RamUsedPercent:F0}%{driveText}";
     }
 
     // ==================== 1. FORGE DASHBOARD ====================
 
     private void RenderDashboard()
     {
-        var active = _projects.Where(p => !p.IsArchived).ToList();
+        var active = _host.Projects.Where(p => !p.IsArchived).ToList();
         var dirtyCount = active.Count(p => p.Git.DirtyCount > 0);
-        var openTasks = _db.GetTotalOpenTaskCount();
+        var openTasks = _host.Db.GetTotalOpenTaskCount();
 
         TxtKpiRepos.Text = active.Count.ToString();
         TxtKpiDirty.Text = dirtyCount.ToString();
         TxtKpiTasks.Text = openTasks.ToString();
-        TxtKpiPackages.Text = _sharedVenvPkgCount.ToString();
-        TxtDashboardSubtitle.Text = $"{PlatformEnv.OsDisplayLabel} · {_config.DevRoot}";
+        TxtKpiPackages.Text = _host.CachedPrimaryVenvPackageCount.ToString();
+        TxtKpiCache.Text = _host.CacheReport is not null ? FormatMb(_host.CacheReport.TotalReclaimableBytes) : "…";
+        TxtDashboardSubtitle.Text = $"{PlatformEnv.OsDisplayLabel} · {_host.Config.DevRoot}";
 
         // Dynamic hardware cards: RAM + every fixed drive + GPU
         HardwareCardsPanel.Children.Clear();
-        if (_health is not null)
+        var health = _host.Health;
+        if (health is not null)
         {
             HardwareCardsPanel.Children.Add(BuildTelemetryCard(
                 "PHYSICAL RAM",
-                $"{_health.RamUsedPercent:F1}%",
-                $"{_health.RamUsedGb:F1} / {_health.RamTotalGb:F1} GB used",
-                _health.RamUsedPercent,
-                _health.RamUsedPercent >= 85 ? _semDanger : _health.RamUsedPercent >= 75 ? _semWarning : _accentMeridian));
+                $"{health.RamUsedPercent:F1}%",
+                $"{health.RamUsedGb:F1} / {health.RamTotalGb:F1} GB used",
+                health.RamUsedPercent,
+                health.RamUsedPercent >= 85 ? _semDanger : health.RamUsedPercent >= 75 ? _semWarning : _accentMeridian));
 
-            foreach (var d in _health.Drives)
+            foreach (var d in health.Drives)
             {
                 var color = d.UsedPercent >= 90 ? _semDanger : d.UsedPercent >= 80 ? _semWarning : _accentVector;
                 HardwareCardsPanel.Children.Add(BuildTelemetryCard(
@@ -339,7 +641,7 @@ public partial class MainWindow : Window
                     color));
             }
 
-            var gpu = _health.Gpu;
+            var gpu = health.Gpu;
             var gpuVal = gpu.Available && gpu.MemoryTotalMb > 0
                 ? $"{gpu.UtilizationPercent}% util"
                 : gpu.Available ? "Active" : "Integrated";
@@ -354,18 +656,17 @@ public partial class MainWindow : Window
                 gpu.Available ? _accentForge : _textMuted));
         }
 
-        // Top 6 recently committed repos
+        // Top 6 recently committed repos (Forge cards; click opens full 5-tab Vector Project Workspace)
         RecentReposPanel.Children.Clear();
         var recent = active
-            .OrderByDescending(p => p.Git.LastCommitUtc ?? p.LastOpenedUtc ?? DateTime.MinValue)
+            .OrderByDescending(p => p.IsPinned)
+            .ThenByDescending(p => p.Git.LastCommitUtc ?? p.LastOpenedUtc ?? DateTime.MinValue)
             .ThenByDescending(p => p.Git.DirtyCount)
             .Take(6)
             .ToList();
 
         foreach (var repo in recent)
-        {
             RecentReposPanel.Children.Add(BuildRecentRepoCard(repo));
-        }
 
         if (recent.Count == 0)
         {
@@ -379,17 +680,21 @@ public partial class MainWindow : Window
 
         // Doctor signals summary
         DashboardDoctorList.Children.Clear();
-        if (_health is not null)
+        if (health is not null)
         {
-            TxtDoctorSummaryBadge.Text = $"{_health.PassCount} pass · {_health.WarnCount} warn · {_health.FailCount} fail";
-            var topSignals = _health.Checks
+            TxtDoctorSummaryBadge.Text = $"{health.PassCount} pass · {health.WarnCount} warn · {health.FailCount} fail";
+            var topSignals = health.Checks
                 .OrderByDescending(c => c.Severity == DoctorSeverity.Fail ? 2 : c.Severity == DoctorSeverity.Warn ? 1 : 0)
                 .Take(5);
             foreach (var check in topSignals)
-            {
                 DashboardDoctorList.Children.Add(BuildDoctorRow(check));
-            }
         }
+    }
+
+    private static string FormatMb(long bytes)
+    {
+        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
+        return $"{bytes / (1024.0 * 1024):F0} MB";
     }
 
     private Border BuildTelemetryCard(string title, string headline, string subtitle, double percent, IBrush accent)
@@ -429,8 +734,7 @@ public partial class MainWindow : Window
             Foreground = _textSecondary,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-
-        var track = new ProgressBar
+        stack.Children.Add(new ProgressBar
         {
             Minimum = 0,
             Maximum = 100,
@@ -438,8 +742,7 @@ public partial class MainWindow : Window
             Height = 5,
             Foreground = accent,
             Background = _bgSunken
-        };
-        stack.Children.Add(track);
+        });
 
         card.Child = stack;
         return card;
@@ -447,9 +750,12 @@ public partial class MainWindow : Window
 
     private Border BuildRecentRepoCard(ProjectInfo repo)
     {
+        var cluster = _host.ResolveCluster(repo.EffectivePrimaryClusterId);
+        var clusterBrush = BrushFromHex(cluster.ColorHex);
+
         var card = new Border
         {
-            Width = 310,
+            Width = 315,
             Margin = new Thickness(0, 0, 12, 12),
             Background = _bgRaised,
             BorderBrush = _borderSubtle,
@@ -461,15 +767,25 @@ public partial class MainWindow : Window
 
         var stack = new StackPanel { Spacing = 6 };
 
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 7 };
+        header.Children.Add(new Border
+        {
+            Width = 7,
+            Height = 7,
+            CornerRadius = new CornerRadius(4),
+            Background = clusterBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
         var nameBlock = new TextBlock
         {
-            Text = repo.Name,
+            Text = (repo.IsPinned ? "★ " : "") + repo.Name,
             FontSize = 14,
             FontWeight = FontWeight.SemiBold,
             Foreground = _textPrimary,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        Grid.SetColumn(nameBlock, 1);
         header.Children.Add(nameBlock);
 
         var badgeText = repo.Git.DirtyCount > 0 ? $"{repo.Git.DirtyCount} dirty" : "clean";
@@ -487,13 +803,13 @@ public partial class MainWindow : Window
             FontSize = 10,
             Foreground = repo.Git.DirtyCount > 0 ? _semWarning : _semSuccess
         };
-        Grid.SetColumn(badge, 1);
+        Grid.SetColumn(badge, 2);
         header.Children.Add(badge);
         stack.Children.Add(header);
 
         var meta = repo.Git.IsGitRepo
-            ? $"{repo.Git.Branch} · {repo.Git.ShortSha} · {repo.StackLabel}"
-            : repo.StackLabel;
+            ? $"{repo.Git.Branch} · {repo.Git.ShortSha} · {cluster.Name}"
+            : cluster.Name;
         stack.Children.Add(new TextBlock
         {
             Text = meta,
@@ -503,36 +819,30 @@ public partial class MainWindow : Window
         });
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 4, 0, 0) };
-        var btnTerm = new Button { Content = "Terminal", FontSize = 11, Padding = new Thickness(8, 4) };
+        var btnWs = new Button { Content = "Workspace", FontSize = 11, Padding = new Thickness(8, 3) };
+        btnWs.Classes.Add("secondary");
+        btnWs.Click += (_, ev) => { ev.Handled = true; _host.RequestOpenProject(repo, "Git"); };
+
+        var btnTerm = new Button { Content = "Term", FontSize = 11, Padding = new Thickness(8, 3) };
         btnTerm.Classes.Add("ghost");
-        btnTerm.Click += (_, ev) =>
-        {
-            ev.Handled = true;
-            var res = AppLauncher.OpenInTerminal(repo.FullPath);
-            ShowToast(res.Message);
-        };
+        btnTerm.Click += (_, ev) => { ev.Handled = true; ShowToast(AppLauncher.OpenInTerminal(repo.FullPath).Message); };
 
-        var btnCode = new Button { Content = "VS Code", FontSize = 11, Padding = new Thickness(8, 4) };
+        var btnCode = new Button { Content = "Code", FontSize = 11, Padding = new Thickness(8, 3) };
         btnCode.Classes.Add("ghost");
-        btnCode.Click += (_, ev) =>
-        {
-            ev.Handled = true;
-            var res = AppLauncher.OpenInVsCode(repo.FullPath);
-            ShowToast(res.Message);
-        };
+        btnCode.Click += (_, ev) => { ev.Handled = true; ShowToast(AppLauncher.OpenInVsCode(repo.FullPath).Message); };
 
+        var btnFiles = new Button { Content = "✦ Files", FontSize = 11, Padding = new Thickness(8, 3) };
+        btnFiles.Classes.Add("ghost");
+        btnFiles.Click += (_, ev) => { ev.Handled = true; _ = OpenRepoVisualizerAsync(repo); };
+
+        actions.Children.Add(btnWs);
         actions.Children.Add(btnTerm);
         actions.Children.Add(btnCode);
+        actions.Children.Add(btnFiles);
         stack.Children.Add(actions);
 
         card.Child = stack;
-        card.PointerPressed += (_, _) =>
-        {
-            _selectedRepo = repo;
-            RenderRepoList();
-            RenderRepoInspector();
-            SwitchTab("repos");
-        };
+        card.PointerPressed += (_, _) => _host.RequestOpenProject(repo, "Git");
 
         return card;
     }
@@ -602,24 +912,18 @@ public partial class MainWindow : Window
         return row;
     }
 
-    // ==================== 2. REPOSITORIES & VECTOR INSPECTOR ====================
+    // ==================== 2. REPOSITORIES & QUICK INSPECTOR ====================
 
-    private void OnRepoSearchChanged(object? sender, TextChangedEventArgs e)
-    {
-        RenderRepoList();
-    }
+    private void OnRepoSearchChanged(object? sender, TextChangedEventArgs e) => RenderRepoList();
 
     private void RenderRepoFilterChips()
     {
         RepoFilterChipsPanel.Children.Clear();
-        var clusters = _db.GetClusters();
-
         AddFilterChip("All", "ALL");
         AddFilterChip("Dirty", "DIRTY");
-        foreach (var c in clusters)
-        {
+        AddFilterChip("Pinned", "PINNED");
+        foreach (var c in _host.Clusters)
             AddFilterChip(c.Name, $"cluster:{c.Id}");
-        }
     }
 
     private void AddFilterChip(string label, string key)
@@ -650,9 +954,11 @@ public partial class MainWindow : Window
         RepoListPanel.Children.Clear();
         var query = (TxtRepoSearch.Text ?? "").Trim();
 
-        IEnumerable<ProjectInfo> filtered = _projects.Where(p => !p.IsArchived);
+        IEnumerable<ProjectInfo> filtered = _host.Projects.Where(p => !p.IsArchived);
         if (_activeRepoFilter == "DIRTY")
             filtered = filtered.Where(p => p.Git.DirtyCount > 0);
+        else if (_activeRepoFilter == "PINNED")
+            filtered = filtered.Where(p => p.IsPinned);
         else if (_activeRepoFilter.StartsWith("cluster:", StringComparison.OrdinalIgnoreCase))
         {
             var cid = _activeRepoFilter["cluster:".Length..];
@@ -685,7 +991,7 @@ public partial class MainWindow : Window
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             row.Children.Add(new TextBlock
             {
-                Text = repo.Name,
+                Text = (repo.IsPinned ? "★ " : "") + repo.Name,
                 FontSize = 13,
                 FontWeight = selected ? FontWeight.Bold : FontWeight.SemiBold,
                 Foreground = _textPrimary,
@@ -705,7 +1011,8 @@ public partial class MainWindow : Window
             }
             stack.Children.Add(row);
 
-            var sub = repo.Git.IsGitRepo ? $"{repo.Git.Branch} · {repo.StackLabel}" : repo.StackLabel;
+            var cluster = _host.ResolveCluster(repo.EffectivePrimaryClusterId);
+            var sub = repo.Git.IsGitRepo ? $"{repo.Git.Branch} · {cluster.Name}" : cluster.Name;
             stack.Children.Add(new TextBlock
             {
                 Text = sub,
@@ -715,11 +1022,13 @@ public partial class MainWindow : Window
             });
 
             item.Child = stack;
-            item.PointerPressed += (_, _) =>
+            item.PointerPressed += (_, ev) =>
             {
                 _selectedRepo = repo;
                 RenderRepoList();
                 RenderRepoInspector();
+                if (ev.ClickCount >= 2)
+                    _host.RequestOpenProject(repo, "Git");
             };
             RepoListPanel.Children.Add(item);
         }
@@ -752,8 +1061,7 @@ public partial class MainWindow : Window
         var repo = _selectedRepo;
         var isTrusted = repo.TrustState == ProjectTrustState.Trusted;
 
-        // Title + Trust toggle
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         var titleStack = new StackPanel { Spacing = 2 };
         titleStack.Children.Add(new TextBlock
         {
@@ -771,37 +1079,32 @@ public partial class MainWindow : Window
         });
         header.Children.Add(titleStack);
 
-        var trustBtn = new Button
-        {
-            Content = isTrusted ? "Trusted · Revoke" : "Untrusted · Trust",
-            FontSize = 11,
-            VerticalAlignment = VerticalAlignment.Top
-        };
+        var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
+        var pinBtn = new Button { Content = repo.IsPinned ? "★ Pinned" : "☆ Pin", FontSize = 11 };
+        pinBtn.Classes.Add(repo.IsPinned ? "secondary" : "ghost");
+        pinBtn.Click += (_, _) => _host.TogglePin(repo);
+        rightBtns.Children.Add(pinBtn);
+
+        var trustBtn = new Button { Content = isTrusted ? "Trusted · Revoke" : "Untrusted · Trust", FontSize = 11 };
         trustBtn.Classes.Add(isTrusted ? "secondary" : "ghost");
-        trustBtn.Click += (_, _) =>
-        {
-            var next = isTrusted ? ProjectTrustState.Untrusted : ProjectTrustState.Trusted;
-            _db.SetTrustState(repo.Name, repo.FullPath, next);
-            var updated = repo with { TrustState = next };
-            var idx = _projects.FindIndex(p => p.FullPath.Equals(repo.FullPath, StringComparison.OrdinalIgnoreCase));
-            if (idx >= 0) _projects[idx] = updated;
-            _selectedRepo = updated;
-            ShowToast($"{repo.Name} marked as {next}");
-            RenderRepoInspector();
-        };
-        Grid.SetColumn(trustBtn, 1);
-        header.Children.Add(trustBtn);
+        trustBtn.Click += (_, _) => _host.SetTrust(repo, isTrusted ? ProjectTrustState.Untrusted : ProjectTrustState.Trusted);
+        rightBtns.Children.Add(trustBtn);
+
+        Grid.SetColumn(rightBtns, 1);
+        header.Children.Add(rightBtns);
         RepoInspectorPanel.Children.Add(header);
 
-        // Quick action bar
+        // Quick Action Bar including full Vector Project Workspace launch
         var actionBar = new WrapPanel { Orientation = Orientation.Horizontal };
-        AddActionButton(actionBar, "Open Terminal", "secondary", () => ShowToast(AppLauncher.OpenInTerminal(repo.FullPath).Message));
-        AddActionButton(actionBar, "Open VS Code", "secondary", () => ShowToast(AppLauncher.OpenInVsCode(repo.FullPath).Message));
+        AddActionButton(actionBar, "Open Vector Workspace →", "primary", () => _host.RequestOpenProject(repo, "Git"));
+        AddActionButton(actionBar, "Explore Files ✦", "secondary", () => _ = OpenRepoVisualizerAsync(repo));
+        AddActionButton(actionBar, "Scoped .venv", "secondary", () => _ = OpenCreateScopedVenvDialogAsync(repo));
+        AddActionButton(actionBar, "Open Terminal", "ghost", () => ShowToast(AppLauncher.OpenInTerminal(repo.FullPath).Message));
+        AddActionButton(actionBar, "Open VS Code", "ghost", () => ShowToast(AppLauncher.OpenInVsCode(repo.FullPath).Message));
         AddActionButton(actionBar, "Reveal Folder", "ghost", () => ShowToast(AppLauncher.RevealInExplorer(repo.FullPath).Message));
-        AddActionButton(actionBar, "Explore Files ✦", "primary", () => _ = OpenRepoVisualizerAsync(repo));
         RepoInspectorPanel.Children.Add(actionBar);
 
-        // Git & Metadata card
+        var cluster = _host.ResolveCluster(repo.EffectivePrimaryClusterId);
         var metaCard = new Border
         {
             Background = _bgRaised,
@@ -811,7 +1114,7 @@ public partial class MainWindow : Window
             Padding = new Thickness(14)
         };
         var metaStack = new StackPanel { Spacing = 6 };
-        metaStack.Children.Add(BuildMetaLine("Stack / Cluster", $"{repo.StackLabel} ({repo.EffectivePrimaryClusterId})"));
+        metaStack.Children.Add(BuildMetaLine("Cluster / Stack", $"{cluster.Name} ({repo.StackLabel})"));
         metaStack.Children.Add(BuildMetaLine("Branch", repo.Git.IsGitRepo ? $"{repo.Git.Branch} @ {repo.Git.ShortSha}" : "Not a Git repository"));
         metaStack.Children.Add(BuildMetaLine("Working Tree", repo.Git.IsGitRepo ? $"{repo.Git.DirtyCount} changed file(s)" : "—"));
         if (!string.IsNullOrWhiteSpace(repo.Git.LastCommitMessage))
@@ -820,16 +1123,15 @@ public partial class MainWindow : Window
         metaCard.Child = metaStack;
         RepoInspectorPanel.Children.Add(metaCard);
 
-        // Live Tasks section
-        var taskHeader = new TextBlock
+        // Quick Tasks
+        RepoInspectorPanel.Children.Add(new TextBlock
         {
             Text = "Repository Tasks",
             FontSize = 14,
             FontWeight = FontWeight.SemiBold,
             Foreground = _textPrimary,
             Margin = new Thickness(0, 6, 0, 0)
-        };
-        RepoInspectorPanel.Children.Add(taskHeader);
+        });
 
         var addRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         var taskInput = new TextBox { Watermark = "Add a quick task for this repository…" };
@@ -839,7 +1141,7 @@ public partial class MainWindow : Window
         {
             var title = (taskInput.Text ?? "").Trim();
             if (string.IsNullOrEmpty(title)) return;
-            _db.AddProjectTask(repo.FullPath, title);
+            _host.Db.AddProjectTask(repo.FullPath, title);
             taskInput.Text = "";
             RenderDashboard();
             RenderRepoInspector();
@@ -849,15 +1151,10 @@ public partial class MainWindow : Window
         addRow.Children.Add(btnAddTask);
         RepoInspectorPanel.Children.Add(addRow);
 
-        var tasks = _db.GetProjectTasks(repo.FullPath);
+        var tasks = _host.Db.GetProjectTasks(repo.FullPath);
         if (tasks.Count == 0)
         {
-            RepoInspectorPanel.Children.Add(new TextBlock
-            {
-                Text = "No tasks yet.",
-                Foreground = _textMuted,
-                FontSize = 12
-            });
+            RepoInspectorPanel.Children.Add(new TextBlock { Text = "No tasks yet.", Foreground = _textMuted, FontSize = 12 });
         }
         else
         {
@@ -873,7 +1170,7 @@ public partial class MainWindow : Window
                 var taskId = t.Id;
                 cb.IsCheckedChanged += (_, _) =>
                 {
-                    _db.ToggleProjectTask(taskId, cb.IsChecked == true);
+                    _host.Db.ToggleProjectTask(taskId, cb.IsChecked == true);
                     RenderDashboard();
                     RenderRepoInspector();
                 };
@@ -885,11 +1182,7 @@ public partial class MainWindow : Window
 
     private static void AddActionButton(WrapPanel panel, string label, string styleClass, Action onClick)
     {
-        var btn = new Button
-        {
-            Content = label,
-            Margin = new Thickness(0, 0, 8, 8)
-        };
+        var btn = new Button { Content = label, Margin = new Thickness(0, 0, 8, 8) };
         btn.Classes.Add(styleClass);
         btn.Click += (_, _) => onClick();
         panel.Children.Add(btn);
@@ -911,552 +1204,7 @@ public partial class MainWindow : Window
         return g;
     }
 
-    // ==================== 3. MERIDIAN OBSERVATORY ====================
-
-    private void InitializeMeridianPlot()
-    {
-        if (_meridianInitialized) return;
-        _meridianInitialized = true;
-
-        var plot = MeridianPlot.Plot;
-        plot.FigureBackground.Color = ScottPlot.Color.FromHex("#16151B");
-        plot.DataBackground.Color = ScottPlot.Color.FromHex("#0C0B10");
-        plot.Axes.Color(ScottPlot.Color.FromHex("#7C7886"));
-        plot.Grid.MajorLineColor = ScottPlot.Color.FromHex("#2A2834");
-
-        var ramSig = plot.Add.Signal(_ramHistory);
-        ramSig.Color = ScottPlot.Color.FromHex("#59AFA7");
-        ramSig.LineWidth = 2;
-        ramSig.LegendText = "RAM %";
-
-        var cpuSig = plot.Add.Signal(_cpuHistory);
-        cpuSig.Color = ScottPlot.Color.FromHex("#D2865C");
-        cpuSig.LineWidth = 2;
-        cpuSig.LegendText = "CPU %";
-
-        plot.ShowLegend(ScottPlot.Alignment.UpperLeft);
-        plot.Legend.BackgroundColor = ScottPlot.Color.FromHex("#1E1D25");
-        plot.Legend.FontColor = ScottPlot.Color.FromHex("#F2EFEA");
-        plot.Legend.OutlineColor = ScottPlot.Color.FromHex("#3D3A4A");
-
-        plot.Axes.SetLimitsX(0, TelemetryBufferSize - 1);
-        plot.Axes.SetLimitsY(0, 100);
-        MeridianPlot.Refresh();
-    }
-
-    private async void OnTelemetryTick(object? sender, EventArgs e)
-    {
-        if (_activeTab != "meridian" || !_isWindowActive) return;
-        await SampleMeridianNowAsync();
-    }
-
-    private async Task SampleMeridianNowAsync()
-    {
-        try
-        {
-            var sample = await _telemetrySampler.SampleAsync(allowGpuProbe: false);
-            Array.Copy(_ramHistory, 1, _ramHistory, 0, TelemetryBufferSize - 1);
-            Array.Copy(_cpuHistory, 1, _cpuHistory, 0, TelemetryBufferSize - 1);
-            _ramHistory[^1] = sample.RamPercent;
-            _cpuHistory[^1] = sample.CpuPercent;
-
-            TxtMeridianRamReadout.Text = $"RAM: {sample.RamPercent:F1}% ({sample.RamUsedGb:F1} GB)";
-            TxtMeridianCpuReadout.Text = $"CPU: {sample.CpuPercent:F1}%";
-            MeridianPlot.Refresh();
-        }
-        catch { }
-    }
-
-    private void RenderMeridianStaticSections()
-    {
-        MeridianStoragePanel.Children.Clear();
-        MeridianDoctorPanel.Children.Clear();
-
-        if (_health is null) return;
-
-        foreach (var d in _health.Drives)
-        {
-            var stack = new StackPanel { Spacing = 3 };
-            var labelRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            labelRow.Children.Add(new TextBlock
-            {
-                Text = d.DisplayLabel,
-                FontSize = 12,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = _textPrimary
-            });
-            var right = new TextBlock
-            {
-                Text = $"{d.FreeGb:F1} GB free / {d.TotalGb:F1} GB ({d.UsedPercent:F1}% used)",
-                FontSize = 11,
-                Foreground = _textSecondary
-            };
-            Grid.SetColumn(right, 1);
-            labelRow.Children.Add(right);
-            stack.Children.Add(labelRow);
-
-            var color = d.UsedPercent >= 90 ? _semDanger : d.UsedPercent >= 80 ? _semWarning : _accentVector;
-            stack.Children.Add(new ProgressBar
-            {
-                Minimum = 0,
-                Maximum = 100,
-                Value = Math.Clamp(d.UsedPercent, 0, 100),
-                Height = 8,
-                Foreground = color,
-                Background = _bgSunken
-            });
-            MeridianStoragePanel.Children.Add(stack);
-        }
-
-        foreach (var check in _health.Checks)
-        {
-            MeridianDoctorPanel.Children.Add(BuildDoctorRow(check));
-        }
-    }
-
-    private async void OnRefreshToolchainClick(object? sender, RoutedEventArgs e)
-    {
-        await RefreshToolchainAsync(force: true);
-    }
-
-    private async Task RefreshToolchainAsync(bool force = false)
-    {
-        try
-        {
-            var tools = await _toolchainService.InspectToolchainAsync(forceRefresh: force);
-            MeridianToolchainPanel.Children.Clear();
-            foreach (var tool in tools)
-            {
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("90,*,Auto"), ColumnSpacing = 8 };
-                row.Children.Add(new TextBlock
-                {
-                    Text = tool.Name,
-                    FontSize = 12,
-                    FontWeight = FontWeight.SemiBold,
-                    Foreground = tool.Installed ? _textPrimary : _textMuted
-                });
-                var role = new TextBlock
-                {
-                    Text = tool.Role,
-                    FontSize = 11,
-                    Foreground = _textSecondary,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                Grid.SetColumn(role, 1);
-                row.Children.Add(role);
-                var ver = new TextBlock
-                {
-                    Text = tool.Installed ? tool.Version : "missing",
-                    FontSize = 10,
-                    Foreground = tool.Installed ? _semSuccess : _semWarning
-                };
-                Grid.SetColumn(ver, 2);
-                row.Children.Add(ver);
-                MeridianToolchainPanel.Children.Add(row);
-            }
-        }
-        catch { }
-    }
-
-    // ==================== 4. INTELLIGENCE CANVAS ====================
-
-    private void OnRebuildIntelClick(object? sender, RoutedEventArgs e)
-    {
-        if (_isRepoVizMode && _repoVizProject is not null)
-            _ = OpenRepoVisualizerAsync(_repoVizProject);
-        else
-            RebuildEcosystemGraph();
-    }
-
-    private void OnBackToEcosystemClick(object? sender, RoutedEventArgs e)
-    {
-        _isRepoVizMode = false;
-        BtnBackToEcosystem.IsVisible = false;
-        BtnToggleHeuristics.IsVisible = false;
-        TxtIntelBreadcrumb.Text = "Ecosystem Graph";
-        ClearProbe("Drag to pan · Scroll to zoom · Double-click any repo node to explore its file constellation.");
-        if (_ecosystemSnapshot is null)
-            RebuildEcosystemGraph();
-        else
-            RenderEcosystemGraph();
-    }
-
-    private void OnToggleHeuristicsChanged(object? sender, RoutedEventArgs e)
-    {
-        _showHeuristics = BtnToggleHeuristics.IsChecked == true;
-        if (_isRepoVizMode && _repoVizSnapshot is not null)
-            RenderRepoVisualizer();
-    }
-
-    private void OnFitCanvasClick(object? sender, RoutedEventArgs e)
-    {
-        FitCanvasToBounds(_lastGraphBounds);
-    }
-
-    private void RebuildEcosystemGraph()
-    {
-        var clusters = _db.GetClusters();
-        _ecosystemSnapshot = _depGraphService.BuildGraph(_config.DevRoot, _projects, _pyEnvService, clusters);
-        RenderEcosystemGraph();
-    }
-
-    private void RenderEcosystemGraph()
-    {
-        IntelCanvas.Children.Clear();
-        if (_ecosystemSnapshot is null) return;
-
-        var visibleNodes = _ecosystemSnapshot.Nodes
-            .Where(n => n.Kind == GraphNodeKind.Repository || (n.Kind == GraphNodeKind.Package && n.IsSharedImpact))
-            .Take(65)
-            .ToList();
-
-        var repoNodes = visibleNodes.Where(n => n.Kind == GraphNodeKind.Repository).ToList();
-        var pkgNodes = visibleNodes.Where(n => n.Kind == GraphNodeKind.Package).Take(25).ToList();
-
-        var positions = new Dictionary<string, Point>(StringComparer.OrdinalIgnoreCase);
-
-        // Arrange repos in left column(s), shared packages in right arc
-        int repoCols = Math.Max(1, (int)Math.Ceiling(repoNodes.Count / 10.0));
-        for (int i = 0; i < repoNodes.Count; i++)
-        {
-            int col = i / 10;
-            int row = i % 10;
-            positions[repoNodes[i].Id] = new Point(-380 + col * 200, -240 + row * 58);
-        }
-        for (int i = 0; i < pkgNodes.Count; i++)
-        {
-            double angle = -Math.PI / 2 + (2 * Math.PI * i / Math.Max(1, pkgNodes.Count));
-            positions[pkgNodes[i].Id] = new Point(280 + Math.Cos(angle) * 190, Math.Sin(angle) * 230);
-        }
-
-        // Edges
-        foreach (var edge in _ecosystemSnapshot.Edges)
-        {
-            if (!positions.TryGetValue(edge.SourceId, out var p1) || !positions.TryGetValue(edge.TargetId, out var p2))
-                continue;
-            IntelCanvas.Children.Add(new Line
-            {
-                StartPoint = p1,
-                EndPoint = p2,
-                Stroke = BrushFromHex("#2E3845"),
-                StrokeThickness = 1.2,
-                Opacity = 0.7
-            });
-        }
-
-        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
-        foreach (var node in visibleNodes)
-        {
-            if (!positions.TryGetValue(node.Id, out var pt)) continue;
-            bool isRepo = node.Kind == GraphNodeKind.Repository;
-            double w = isRepo ? 168 : 132;
-            double h = isRepo ? 40 : 30;
-            var accentHex = !string.IsNullOrWhiteSpace(node.ClusterColorHex)
-                ? node.ClusterColorHex
-                : isRepo ? "#74A1C8" : "#59AFA7";
-
-            var box = new Border
-            {
-                Width = w,
-                Height = h,
-                Background = _bgRaised,
-                BorderBrush = BrushFromHex(accentHex),
-                BorderThickness = new Thickness(isRepo ? 1.5 : 1),
-                CornerRadius = new CornerRadius(isRepo ? 8 : 15),
-                Padding = new Thickness(10, 4),
-                Cursor = new Cursor(StandardCursorType.Hand)
-            };
-            box.Child = new TextBlock
-            {
-                Text = node.Label,
-                FontSize = isRepo ? 12 : 10,
-                FontWeight = isRepo ? FontWeight.SemiBold : FontWeight.Normal,
-                Foreground = _textPrimary,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            };
-
-            Canvas.SetLeft(box, pt.X - w / 2);
-            Canvas.SetTop(box, pt.Y - h / 2);
-
-            box.PointerPressed += (_, ev) =>
-            {
-                ev.Handled = true;
-                ClearProbe($"{node.Label} ({node.Kind})", node.Subtitle);
-                if (isRepo && ev.ClickCount >= 2)
-                {
-                    var match = _projects.FirstOrDefault(p => p.Name.Equals(node.Label, StringComparison.OrdinalIgnoreCase));
-                    if (match is not null)
-                        _ = OpenRepoVisualizerAsync(match);
-                }
-            };
-
-            IntelCanvas.Children.Add(box);
-            minX = Math.Min(minX, pt.X - w);
-            minY = Math.Min(minY, pt.Y - h);
-            maxX = Math.Max(maxX, pt.X + w);
-            maxY = Math.Max(maxY, pt.Y + h);
-        }
-
-        if (minX < maxX)
-            _lastGraphBounds = new Rect(minX, minY, maxX - minX, maxY - minY);
-        FitCanvasToBounds(_lastGraphBounds);
-    }
-
-    private async Task OpenRepoVisualizerAsync(ProjectInfo repo)
-    {
-        _repoVizProject = repo;
-        _isRepoVizMode = true;
-        BtnBackToEcosystem.IsVisible = true;
-        BtnToggleHeuristics.IsVisible = true;
-        TxtIntelBreadcrumb.Text = $"{repo.Name} · File Constellation";
-        SwitchTab("intelligence");
-        ClearProbe($"Scanning {repo.Name}…", repo.FullPath);
-
-        try
-        {
-            var snap = await _repoVisualizerService.BuildSnapshotAsync(repo);
-            _repoVizSnapshot = snap;
-            _expandedFolders = RepoVisualizerService.ComputeDefaultExpandedFolders(snap, maxInitialNodes: 36);
-            RenderRepoVisualizer();
-            ClearProbe($"{repo.Name} · {snap.TotalFiles} files · {snap.TotalLoc:N0} LOC", "Click any folder to expand/collapse · Click any file to inspect.");
-        }
-        catch (Exception ex)
-        {
-            ClearProbe("Failed to build repository constellation", ex.Message);
-        }
-    }
-
-    private void RenderRepoVisualizer()
-    {
-        IntelCanvas.Children.Clear();
-        if (_repoVizSnapshot is null) return;
-
-        var layout = RepoVisualizerService.ComputeRadialLayout(_repoVizSnapshot, _expandedFolders);
-        var byId = _repoVizSnapshot.Nodes.ToDictionary(n => n.Id, StringComparer.OrdinalIgnoreCase);
-
-        // Orbit rings
-        var radii = layout.Values.Select(p => p.Radius).Where(r => r > 10).Distinct().OrderBy(r => r).ToList();
-        foreach (var r in radii)
-        {
-            var ring = new Ellipse
-            {
-                Width = r * 2,
-                Height = r * 2,
-                Stroke = BrushFromHex("#22202B"),
-                StrokeThickness = 1,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(ring, -r);
-            Canvas.SetTop(ring, -r);
-            IntelCanvas.Children.Add(ring);
-        }
-
-        // Tree containment edges
-        foreach (var kv in layout)
-        {
-            if (!byId.TryGetValue(kv.Key, out var node) || string.IsNullOrEmpty(node.ParentId)) continue;
-            if (!layout.TryGetValue(node.ParentId, out var parentPt)) continue;
-            IntelCanvas.Children.Add(new Line
-            {
-                StartPoint = new Point(parentPt.X, parentPt.Y),
-                EndPoint = new Point(kv.Value.X, kv.Value.Y),
-                Stroke = BrushFromHex("#312F3D"),
-                StrokeThickness = 1,
-                IsHitTestVisible = false
-            });
-        }
-
-        // Optional Deeper Heuristics curved arcs
-        if (_showHeuristics)
-        {
-            foreach (var edge in _repoVizSnapshot.HeuristicEdges.Take(120))
-            {
-                if (!layout.TryGetValue(edge.SourceId, out var sPt) || !layout.TryGetValue(edge.TargetId, out var tPt))
-                    continue;
-                var arcColor = edge.Kind switch
-                {
-                    RepoEdgeKind.TestTarget => "#65B380",
-                    RepoEdgeKind.ConfigReference => "#D9A85B",
-                    _ => "#59AFA7"
-                };
-                var midX = (sPt.X + tPt.X) * 0.5 * 0.72;
-                var midY = (sPt.Y + tPt.Y) * 0.5 * 0.72;
-                var fig = new PathFigure { StartPoint = new Point(sPt.X, sPt.Y), IsClosed = false };
-                fig.Segments?.Add(new QuadraticBezierSegment
-                {
-                    Point1 = new Point(midX, midY),
-                    Point2 = new Point(tPt.X, tPt.Y)
-                });
-                var geom = new PathGeometry();
-                geom.Figures?.Add(fig);
-                IntelCanvas.Children.Add(new global::Avalonia.Controls.Shapes.Path
-                {
-                    Data = geom,
-                    Stroke = BrushFromHex(arcColor),
-                    StrokeThickness = 1.3,
-                    Opacity = 0.55,
-                    IsHitTestVisible = false
-                });
-            }
-        }
-
-        double minX = -200, minY = -200, maxX = 200, maxY = 200;
-        foreach (var kv in layout)
-        {
-            if (!byId.TryGetValue(kv.Key, out var node)) continue;
-            var (w, h) = RepoVisualizerService.GetNodeFootprint(node.Kind);
-            var color = BrushFromHex(string.IsNullOrWhiteSpace(node.ColorHex) ? "#74A1C8" : node.ColorHex);
-            bool isExpanded = _expandedFolders.Contains(node.Id);
-
-            var labelPrefix = node.Kind == RepoNodeKind.Folder ? (isExpanded ? "▾ " : "▸ ") : "";
-            var box = new Border
-            {
-                Width = w,
-                Height = h,
-                Background = node.Kind == RepoNodeKind.RepoRoot ? BrushFromHex("#241F21") : _bgRaised,
-                BorderBrush = color,
-                BorderThickness = new Thickness(node.Kind == RepoNodeKind.RepoRoot ? 2 : 1.2),
-                CornerRadius = new CornerRadius(node.Kind == RepoNodeKind.RepoRoot ? 12 : 6),
-                Padding = new Thickness(7, 3),
-                Cursor = new Cursor(StandardCursorType.Hand)
-            };
-
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-            if (node.Kind == RepoNodeKind.File)
-            {
-                row.Children.Add(new Border
-                {
-                    Background = _bgSunken,
-                    CornerRadius = new CornerRadius(3),
-                    Padding = new Thickness(4, 1),
-                    Child = new TextBlock { Text = node.BadgeText, FontSize = 8, FontWeight = FontWeight.Bold, Foreground = color }
-                });
-            }
-            row.Children.Add(new TextBlock
-            {
-                Text = labelPrefix + node.Name,
-                FontSize = node.Kind == RepoNodeKind.RepoRoot ? 12 : 10,
-                FontWeight = node.Kind == RepoNodeKind.File ? FontWeight.Normal : FontWeight.SemiBold,
-                Foreground = _textPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            box.Child = row;
-
-            Canvas.SetLeft(box, kv.Value.X - w / 2);
-            Canvas.SetTop(box, kv.Value.Y - h / 2);
-
-            box.PointerPressed += (_, ev) =>
-            {
-                ev.Handled = true;
-                if (node.Kind == RepoNodeKind.Folder)
-                {
-                    if (!_expandedFolders.Add(node.Id))
-                        _expandedFolders.Remove(node.Id);
-                    RenderRepoVisualizer();
-                    ShowNodeProbe(node);
-                }
-                else
-                {
-                    ShowNodeProbe(node);
-                }
-            };
-
-            IntelCanvas.Children.Add(box);
-            minX = Math.Min(minX, kv.Value.X - w);
-            minY = Math.Min(minY, kv.Value.Y - h);
-            maxX = Math.Max(maxX, kv.Value.X + w);
-            maxY = Math.Max(maxY, kv.Value.Y + h);
-        }
-
-        _lastGraphBounds = new Rect(minX, minY, maxX - minX, maxY - minY);
-        FitCanvasToBounds(_lastGraphBounds);
-    }
-
-    private void ClearProbe(string title, string detail = "")
-    {
-        TxtProbeTitle.Text = title;
-        TxtProbeDetail.Text = detail;
-        ProbeActionsPanel.Children.Clear();
-    }
-
-    private void ShowNodeProbe(RepoTreeNode node)
-    {
-        TxtProbeTitle.Text = $"{node.Name} ({node.Kind} · {node.Language})";
-        TxtProbeDetail.Text = $"{node.RelativePath} · {node.LineCount:N0} lines";
-        ProbeActionsPanel.Children.Clear();
-
-        var root = _repoVizProject?.FullPath;
-        if (node.Kind == RepoNodeKind.File)
-        {
-            var btnOpen = new Button { Content = "Open File", FontSize = 11 };
-            btnOpen.Classes.Add("primary");
-            btnOpen.Click += (_, _) => ShowToast(AppLauncher.OpenFile(node.FullPath, root).Message);
-            ProbeActionsPanel.Children.Add(btnOpen);
-        }
-
-        var btnReveal = new Button { Content = "Reveal", FontSize = 11 };
-        btnReveal.Classes.Add("secondary");
-        btnReveal.Click += (_, _) => ShowToast(AppLauncher.RevealInExplorer(node.FullPath, root).Message);
-        ProbeActionsPanel.Children.Add(btnReveal);
-    }
-
-    private void ApplyCanvasTransform()
-    {
-        _intelTransform.Matrix = new Matrix(_zoomScale, 0, 0, _zoomScale, _panOffsetX, _panOffsetY);
-    }
-
-    private void FitCanvasToBounds(Rect bounds)
-    {
-        double vw = IntelViewport.Bounds.Width > 50 ? IntelViewport.Bounds.Width : 960;
-        double vh = IntelViewport.Bounds.Height > 50 ? IntelViewport.Bounds.Height : 560;
-        double pad = 60;
-        double sx = (vw - pad) / Math.Max(100, bounds.Width);
-        double sy = (vh - pad) / Math.Max(100, bounds.Height);
-        _zoomScale = Math.Clamp(Math.Min(sx, sy), 0.25, 1.5);
-        _panOffsetX = vw / 2 - (bounds.X + bounds.Width / 2) * _zoomScale;
-        _panOffsetY = vh / 2 - (bounds.Y + bounds.Height / 2) * _zoomScale;
-        ApplyCanvasTransform();
-    }
-
-    private void OnIntelPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (e.GetCurrentPoint(IntelViewport).Properties.IsLeftButtonPressed)
-        {
-            _isPanning = true;
-            _panStartPoint = e.GetPosition(IntelViewport);
-        }
-    }
-
-    private void OnIntelPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (!_isPanning) return;
-        var pos = e.GetPosition(IntelViewport);
-        _panOffsetX += pos.X - _panStartPoint.X;
-        _panOffsetY += pos.Y - _panStartPoint.Y;
-        _panStartPoint = pos;
-        ApplyCanvasTransform();
-    }
-
-    private void OnIntelPointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        _isPanning = false;
-    }
-
-    private void OnIntelPointerWheelChanged(object? sender, PointerWheelEventArgs e)
-    {
-        var pos = e.GetPosition(IntelViewport);
-        double factor = e.Delta.Y > 0 ? 1.12 : 0.89;
-        double nextScale = Math.Clamp(_zoomScale * factor, 0.2, 3.0);
-        double ratio = nextScale / _zoomScale;
-        _panOffsetX = pos.X - (pos.X - _panOffsetX) * ratio;
-        _panOffsetY = pos.Y - (pos.Y - _panOffsetY) * ratio;
-        _zoomScale = nextScale;
-        ApplyCanvasTransform();
-    }
-
-    // ==================== 5. AUDIT LOG ====================
+    // ==================== 6. AUDIT LOG ====================
 
     private void OnAuditSearchChanged(object? sender, TextChangedEventArgs e) => RefreshAuditList();
     private void OnRefreshAuditClick(object? sender, RoutedEventArgs e) => RefreshAuditList();
@@ -1465,7 +1213,7 @@ public partial class MainWindow : Window
     {
         AuditListPanel.Children.Clear();
         var search = (TxtAuditSearch.Text ?? "").Trim();
-        var entries = _db.ReadAuditLog(150, string.IsNullOrEmpty(search) ? null : search);
+        var entries = _host.Db.ReadAuditLog(150, string.IsNullOrEmpty(search) ? null : search);
 
         if (entries.Count == 0)
         {
@@ -1532,79 +1280,194 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== 6. SETTINGS & FIRST-RUN ONBOARDING ====================
+    // ==================== 7. SETTINGS, CLUSTERS, TRUST BOUNDARY ====================
 
     private void LoadSettingsView()
     {
         _loadingSettings = true;
         try
         {
-            TxtSettingDevRoot.Text = _config.DevRoot;
-            TxtSettingVaultsRoot.Text = _config.VaultsRoot;
+            TxtSettingDevRoot.Text = _host.Config.DevRoot;
+            TxtSettingVaultsRoot.Text = _host.Config.VaultsRoot;
 
-            var mode = _db.GetGitIdentityMode();
+            var mode = _host.Db.GetGitIdentityMode();
             RadioGitGsw.IsChecked = mode == GitIdentityMode.Gsw;
             RadioGitNative.IsChecked = mode == GitIdentityMode.NativeGcm;
 
-            var registry = new ConnectorRegistryService(_config, _db);
-            ConnectorsListPanel.Children.Clear();
-            foreach (var conn in registry.InspectAll())
-            {
-                var row = new Border
-                {
-                    Background = _bgRaised,
-                    BorderBrush = _borderSubtle,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(7),
-                    Padding = new Thickness(12, 9)
-                };
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
-                var cb = new CheckBox
-                {
-                    IsChecked = conn.UserEnabled,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                var id = conn.Id;
-                cb.IsCheckedChanged += (_, _) =>
-                {
-                    if (_loadingSettings) return;
-                    if (id == ConnectorIds.Gsw)
-                    {
-                        _db.SetGitIdentityMode(cb.IsChecked == true ? GitIdentityMode.Gsw : GitIdentityMode.NativeGcm);
-                    }
-                    else
-                    {
-                        _db.SetConnectorEnabled(id, cb.IsChecked == true);
-                    }
-                    ShowToast($"Updated connector: {id}");
-                };
-                grid.Children.Add(cb);
-
-                var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(new TextBlock
-                {
-                    Text = $"{conn.Name} · {conn.Status}",
-                    FontSize = 12,
-                    FontWeight = FontWeight.SemiBold,
-                    Foreground = _textPrimary
-                });
-                info.Children.Add(new TextBlock
-                {
-                    Text = conn.StatusSummary,
-                    FontSize = 11,
-                    Foreground = _textSecondary,
-                    TextWrapping = TextWrapping.Wrap
-                });
-                Grid.SetColumn(info, 1);
-                grid.Children.Add(info);
-
-                row.Child = grid;
-                ConnectorsListPanel.Children.Add(row);
-            }
+            RenderSettingsClusters();
+            RenderSettingsConnectors();
+            RenderSettingsTrustList();
         }
         finally
         {
             _loadingSettings = false;
+        }
+    }
+
+    private void RenderSettingsClusters()
+    {
+        SettingsClustersPanel.Children.Clear();
+        foreach (var c in _host.Clusters)
+        {
+            var pill = new Border
+            {
+                Background = _bgRaised,
+                BorderBrush = BrushFromHex(c.ColorHex),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(10, 4),
+                Margin = new Thickness(0, 0, 8, 8)
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new Border
+            {
+                Width = 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(4),
+                Background = BrushFromHex(c.ColorHex)
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{c.Name} ({c.DefaultSubdir})",
+                FontSize = 11,
+                Foreground = _textPrimary
+            });
+            if (!c.IsBuiltIn)
+            {
+                var delBtn = new Button { Content = "✕", FontSize = 9, Padding = new Thickness(4, 0) };
+                delBtn.Classes.Add("ghost");
+                var cid = c.Id;
+                delBtn.Click += (_, _) =>
+                {
+                    var (ok, msg) = _host.Db.DeleteCluster(cid);
+                    _host.ReloadClusters();
+                    ShowToast(msg, ok ? "info" : "warning");
+                };
+                row.Children.Add(delBtn);
+            }
+            pill.Child = row;
+            SettingsClustersPanel.Children.Add(pill);
+        }
+    }
+
+    private void OnAddClusterClick(object? sender, RoutedEventArgs e)
+    {
+        var name = (TxtNewClusterName.Text ?? "").Trim();
+        var color = (TxtNewClusterColor.Text ?? "").Trim();
+        var subdir = (TxtNewClusterSubdir.Text ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            ShowToast("Enter a cluster name.", "warning");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(color)) color = "#74A1C8";
+        if (string.IsNullOrWhiteSpace(subdir)) subdir = "systems";
+
+        var (ok, msg, _) = _host.Db.UpsertCluster(name, color, subdir);
+        if (ok)
+        {
+            TxtNewClusterName.Text = "";
+            TxtNewClusterColor.Text = "";
+            TxtNewClusterSubdir.Text = "";
+            _host.ReloadClusters();
+        }
+        ShowToast(msg, ok ? "success" : "warning");
+    }
+
+    private void RenderSettingsConnectors()
+    {
+        ConnectorsListPanel.Children.Clear();
+        _host.RefreshConnectors();
+        foreach (var conn in _host.Connectors)
+        {
+            var row = new Border
+            {
+                Background = _bgRaised,
+                BorderBrush = _borderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(12, 9)
+            };
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+            var cb = new CheckBox
+            {
+                IsChecked = conn.UserEnabled,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var id = conn.Id;
+            cb.IsCheckedChanged += (_, _) =>
+            {
+                if (_loadingSettings) return;
+                _host.SetConnectorEnabled(id, cb.IsChecked == true);
+            };
+            grid.Children.Add(cb);
+
+            var info = new StackPanel { Spacing = 2 };
+            info.Children.Add(new TextBlock
+            {
+                Text = $"{conn.Name} · {conn.Status}",
+                FontSize = 12,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = _textPrimary
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = conn.StatusSummary,
+                FontSize = 11,
+                Foreground = _textSecondary,
+                TextWrapping = TextWrapping.Wrap
+            });
+            Grid.SetColumn(info, 1);
+            grid.Children.Add(info);
+
+            row.Child = grid;
+            ConnectorsListPanel.Children.Add(row);
+        }
+    }
+
+    private void OnTrustSearchChanged(object? sender, TextChangedEventArgs e) => RenderSettingsTrustList();
+
+    private void RenderSettingsTrustList()
+    {
+        SettingsTrustListPanel.Children.Clear();
+        var q = (TxtTrustSearch.Text ?? "").Trim();
+        var list = _host.Projects
+            .Where(p => !p.IsArchived && (string.IsNullOrEmpty(q) || p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var repo in list)
+        {
+            bool trusted = repo.TrustState == ProjectTrustState.Trusted;
+            var row = new Border
+            {
+                Background = _bgSunken,
+                BorderBrush = _borderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 6)
+            };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+            g.Children.Add(new TextBlock
+            {
+                Text = $"{repo.Name}  ·  {repo.FullPath}",
+                FontSize = 11,
+                Foreground = _textPrimary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            var btn = new Button
+            {
+                Content = trusted ? "Trusted" : "Untrusted",
+                FontSize = 10,
+                Padding = new Thickness(8, 3)
+            };
+            btn.Classes.Add(trusted ? "secondary" : "ghost");
+            btn.Click += (_, _) => _host.SetTrust(repo, trusted ? ProjectTrustState.Untrusted : ProjectTrustState.Trusted);
+            Grid.SetColumn(btn, 1);
+            g.Children.Add(btn);
+            row.Child = g;
+            SettingsTrustListPanel.Children.Add(row);
         }
     }
 
@@ -1618,57 +1481,21 @@ public partial class MainWindow : Window
             return;
         }
 
-        _db.SetConfiguredDevRoot(normDev);
+        _host.Db.SetConfiguredDevRoot(normDev);
         var vaults = (TxtSettingVaultsRoot.Text ?? "").Trim();
         if (!string.IsNullOrEmpty(vaults))
-            _db.SetConfiguredVaultsRoot(vaults);
+            _host.Db.SetConfiguredVaultsRoot(vaults);
 
         TxtSettingsFeedback.Foreground = _semSuccess;
         TxtSettingsFeedback.Text = "Saved — rescanning workspace…";
-        await RefreshWorkspaceAsync();
-        TxtSettingsFeedback.Text = $"Saved & synced {_projects.Count} repos.";
+        await _host.ReloadAfterOnboardingAsync();
+        TxtSettingsFeedback.Text = $"Saved & synced {_host.Projects.Count} repos.";
     }
 
     private void OnGitModeChanged(object? sender, RoutedEventArgs e)
     {
         if (_loadingSettings) return;
         var mode = RadioGitNative.IsChecked == true ? GitIdentityMode.NativeGcm : GitIdentityMode.Gsw;
-        _db.SetGitIdentityMode(mode);
-        ShowToast($"Git mode: {mode}");
-    }
-
-    private async void OnCompleteOnboardingClick(object? sender, RoutedEventArgs e)
-    {
-        var (okDev, normDev, errDev) = OnboardingService.ValidateWorkspacePath(TxtSettingDevRoot.Text);
-        if (!okDev || string.IsNullOrEmpty(normDev))
-        {
-            TxtSettingsFeedback.Foreground = _semDanger;
-            TxtSettingsFeedback.Text = errDev ?? "Enter a valid workspace path first.";
-            return;
-        }
-
-        var vaults = string.IsNullOrWhiteSpace(TxtSettingVaultsRoot.Text)
-            ? IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Vaults")
-            : TxtSettingVaultsRoot.Text.Trim();
-
-        var req = new OnboardingApplyRequest(
-            DevRoot: normDev,
-            VaultsRoot: vaults,
-            WorkspaceMode: OnboardingWorkspaceMode.IntegrateExisting,
-            CreateCanonicalSubdirs: false,
-            PythonStrategy: PythonEnvStrategy.Skip,
-            GitIdentityMode: RadioGitNative.IsChecked == true ? GitIdentityMode.NativeGcm : GitIdentityMode.Gsw,
-            PrimaryProfile: null,
-            SecondaryProfile: null,
-            FolderPins: new Dictionary<string, string>(),
-            ConnectorToggles: new Dictionary<string, bool>(),
-            ExtraStarterClusterIds: Array.Empty<string>(),
-            AnimationsEnabled: true);
-
-        var result = await _onboardingService.ApplyOnboardingAsync(req, _db, _gswProfiles, _stateStore);
-        OnboardingBanner.IsVisible = false;
-        TxtSettingsFeedback.Foreground = result.Ok ? _semSuccess : _semWarning;
-        TxtSettingsFeedback.Text = result.Summary;
-        await RefreshWorkspaceAsync();
+        _host.SetGitIdentityMode(mode);
     }
 }

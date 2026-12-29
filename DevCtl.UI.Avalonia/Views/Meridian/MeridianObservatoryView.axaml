@@ -1,0 +1,307 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
+             x:Class="DevCtl.UI.Avalonia.Views.Meridian.MeridianObservatoryView">
+  <Grid RowDefinitions="Auto,*" Margin="0">
+    <!-- Top Deck Switcher Bar -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgSurface}"
+            BorderBrush="{StaticResource BorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="16,10">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+        <Border Grid.Column="0" Background="#162828" BorderBrush="{StaticResource AccentMeridian}" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,0,10,0" VerticalAlignment="Center">
+          <TextBlock Text="MERIDIAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentMeridian}" LetterSpacing="1.3" />
+        </Border>
+        <TextBlock x:Name="DeckCounterText"
+                   Grid.Column="1"
+                   Text="DECK 01/04"
+                   FontFamily="Consolas, Cascadia Mono, monospace"
+                   FontSize="11.5"
+                   Foreground="{StaticResource TextMuted}"
+                   VerticalAlignment="Center"
+                   Margin="0,0,16,0" />
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="DeckBtn0" Classes="secondary" Content="01 Telemetry &amp; Doctor" Click="DeckBtn_OnClick" Tag="0" />
+          <Button x:Name="DeckBtn1" Classes="ghost" Content="02 Python Envs" Click="DeckBtn_OnClick" Tag="1" />
+          <Button x:Name="DeckBtn2" Classes="ghost" Content="03 Kaggle Live" Click="DeckBtn_OnClick" Tag="2" />
+          <Button x:Name="DeckBtn3" Classes="ghost" Content="04 Toolchain, Vault &amp; Cache" Click="DeckBtn_OnClick" Tag="3" />
+        </StackPanel>
+
+        <Button x:Name="RefreshBtn" Grid.Column="3" Classes="secondary" Content="↻ Refresh" Click="RefreshBtn_OnClick" />
+      </Grid>
+    </Border>
+
+    <!-- Deck Content Host -->
+    <Grid Grid.Row="1" Margin="16">
+      <!-- ==================== DECK 01: TELEMETRY & DOCTOR ==================== -->
+      <Grid x:Name="Deck0Panel" IsVisible="True" ColumnDefinitions="*,14,380" RowDefinitions="*,14,Auto">
+        <!-- Left: Live ScottPlot Telemetry -->
+        <Border Grid.Row="0" Grid.Column="0" Classes="panel">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="Live Resource Telemetry" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock x:Name="TelemetryLiveBadge" Text="• 3s" FontSize="11" Foreground="{StaticResource AccentMeridian}" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14">
+                <TextBlock x:Name="RamMetricText" Text="RAM --%" FontFamily="Consolas, Cascadia Mono, monospace" FontSize="12" Foreground="{StaticResource AccentMeridian}" />
+                <TextBlock x:Name="CommitMetricText" Text="COMMIT --%" FontFamily="Consolas, Cascadia Mono, monospace" FontSize="12" Foreground="{StaticResource AccentVector}" />
+                <TextBlock x:Name="CpuMetricText" Text="CPU --%" FontFamily="Consolas, Cascadia Mono, monospace" FontSize="12" Foreground="{StaticResource AccentForge}" />
+              </StackPanel>
+            </Grid>
+
+            <sp:AvaPlot x:Name="TelemetryPlot" Grid.Row="1" MinHeight="230" />
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
+              <TextBlock x:Name="MachineMetaText" FontSize="11" Foreground="{StaticResource TextMuted}" Text="40-sample rolling buffer · zero idle polling when hidden" />
+              <TextBlock x:Name="RamDetailText" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Right: Drives + GPU -->
+        <StackPanel Grid.Row="0" Grid.Column="2" Spacing="12">
+          <!-- GPU Card -->
+          <Border Classes="panel">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="GRAPHICS / ACCELERATOR" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+                <Border x:Name="GpuStateBadge" Grid.Column="1" Background="#1D2229" CornerRadius="4" Padding="6,2">
+                  <TextBlock x:Name="GpuStateText" Text="STANDBY" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                </Border>
+              </Grid>
+              <TextBlock x:Name="GpuNameText" Text="Integrated / No GPU" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+              <TextBlock x:Name="GpuStatsText" Text="VRAM n/a · Temp n/a" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+            </StackPanel>
+          </Border>
+
+          <!-- Multi-Drive Storage -->
+          <Border Classes="panel">
+            <StackPanel Spacing="8">
+              <TextBlock Text="STORAGE VOLUMES" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+              <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DrivesPanel" Spacing="8" />
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Bottom: Filterable Doctor Checks -->
+        <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Classes="panel" MaxHeight="260">
+          <Grid RowDefinitions="Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,8">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="Doctor Checks" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock x:Name="DoctorSummaryText" Text="" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="DocFilterAll" Classes="secondary" Content="All" Click="DocFilter_OnClick" Tag="All" />
+                <Button x:Name="DocFilterAttention" Classes="ghost" Content="Attention" Click="DocFilter_OnClick" Tag="Attention" />
+                <Button x:Name="DocFilterPython" Classes="ghost" Content="Python" Click="DocFilter_OnClick" Tag="Python" />
+                <Button x:Name="DocFilterGit" Classes="ghost" Content="Git" Click="DocFilter_OnClick" Tag="Git" />
+              </StackPanel>
+            </Grid>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="DoctorChecksPanel" Spacing="5" />
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- ==================== DECK 02: PYTHON ENVIRONMENT MANAGER ==================== -->
+      <Grid x:Name="Deck1Panel" IsVisible="False" ColumnDefinitions="310,14,*">
+        <!-- Left: Discovered Environments -->
+        <Border Grid.Column="0" Classes="panel">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,10">
+              <TextBlock Text="DISCOVERED ENVIRONMENTS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+              <TextBlock x:Name="PyEnvSummaryText" Text="Scanning environments…" FontSize="11.5" Foreground="{StaticResource TextSecondary}" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="PyEnvListPanel" Spacing="6" />
+            </ScrollViewer>
+            <StackPanel Grid.Row="2" Spacing="6" Margin="0,10,0,0">
+              <Button x:Name="CreateVenvBtn" Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="+ Create Scoped .venv" Click="CreateVenvBtn_OnClick" />
+              <Button x:Name="PipCheckBtn" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="uv pip check" Click="PipCheckBtn_OnClick" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Right: Searchable Package Table -->
+        <Border Grid.Column="2" Classes="panel">
+          <Grid RowDefinitions="Auto,Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+              <StackPanel Grid.Column="0">
+                <TextBlock x:Name="SelectedEnvTitle" Text="Select an environment" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock x:Name="SelectedEnvMeta" Text="" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button x:Name="CheckOutdatedBtn" Grid.Column="1" Classes="secondary" Content="↑ Check Outdated" Click="CheckOutdatedBtn_OnClick" />
+            </Grid>
+            <TextBox x:Name="PkgSearchBox" Grid.Row="1" Watermark="Filter packages by name, version, or category…" Margin="0,0,0,8" TextChanged="PkgSearchBox_OnTextChanged" />
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="PkgListPanel" Spacing="4" />
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- ==================== DECK 03: KAGGLE LIVE BRIDGE ==================== -->
+      <Grid x:Name="Deck2Panel" IsVisible="False">
+        <!-- Main Kaggle UI -->
+        <Grid x:Name="KaggleContentGrid" ColumnDefinitions="340,14,*">
+          <!-- Left: Notebooks Radar -->
+          <Border Grid.Column="0" Classes="panel">
+            <Grid RowDefinitions="Auto,Auto,*,Auto">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                <TextBlock Grid.Column="0" Text="MY KAGGLE NOTEBOOKS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" VerticalAlignment="Center" />
+                <Button x:Name="RefreshRadarBtn" Grid.Column="1" Classes="ghost" Content="↻ Refresh Radar" Click="RefreshRadarBtn_OnClick" />
+              </Grid>
+              <Grid Grid.Row="1" ColumnDefinitions="*,6,Auto" Margin="0,0,0,8">
+                <TextBox x:Name="CustomSlugBox" Grid.Column="0" Watermark="owner/kernel-slug" FontSize="12" />
+                <Button x:Name="InspectSlugBtn" Grid.Column="2" Classes="secondary" Content="Inspect" Click="InspectSlugBtn_OnClick" />
+              </Grid>
+              <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="KaggleListPanel" Spacing="6" />
+              </ScrollViewer>
+              <TextBlock x:Name="KaggleRadarStatus" Grid.Row="3" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0" Text="Idle — click Refresh Radar to load kernels" />
+            </Grid>
+          </Border>
+
+          <!-- Right: Primary Live Console + Optional Secondary Peek Console -->
+          <Grid Grid.Column="2" RowDefinitions="*,Auto">
+            <Border Grid.Row="0" Classes="panel">
+              <Grid RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,0,8">
+                  <StackPanel Grid.Column="0" Spacing="1">
+                    <TextBlock x:Name="PrimaryStreamTitle" Text="No notebook selected" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="PrimaryStreamStatus" Text="Select a kernel on the left to stream logs (-f)." FontSize="11" Foreground="{StaticResource TextMuted}" />
+                  </StackPanel>
+                  <Button x:Name="LockStreamBtn" Grid.Column="1" Classes="ghost" Content="🔓 Lock" Margin="6,0,0,0" Click="LockStreamBtn_OnClick" />
+                  <Button x:Name="StopStreamBtn" Grid.Column="2" Classes="ghost" Content="■ Stop" Margin="6,0,0,0" Click="StopStreamBtn_OnClick" />
+                  <Button x:Name="PullOutputsBtn" Grid.Column="3" Classes="secondary" Content="Pull Outputs ↓" Margin="6,0,0,0" Click="PullOutputsBtn_OnClick" />
+                </Grid>
+                <Border Grid.Row="1" Background="{StaticResource BgSunken}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10">
+                  <TextBox x:Name="PrimaryConsoleBox"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           TextWrapping="Wrap"
+                           BorderThickness="0"
+                           Background="Transparent"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           FontSize="11.5"
+                           Padding="0"
+                           Foreground="{StaticResource TextSecondary}"
+                           Watermark="Live kaggle kernels logs -f stream will appear here…" />
+                </Border>
+              </Grid>
+            </Border>
+
+            <!-- Secondary Static Peek Console (shown when clicking another kernel while Locked) -->
+            <Border x:Name="PeekConsolePanel" Grid.Row="1" Classes="panel" IsVisible="False" Margin="0,12,0,0" Height="210">
+              <Grid RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border Background="#202530" CornerRadius="4" Padding="6,1">
+                      <TextBlock Text="PEEK" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource AccentVector}" />
+                    </Border>
+                    <TextBlock x:Name="PeekTitleText" Text="" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <Button x:Name="ClosePeekBtn" Grid.Column="1" Classes="ghost" Content="✕" Padding="7,2" Click="ClosePeekBtn_OnClick" />
+                </Grid>
+                <Border Grid.Row="1" Background="{StaticResource BgSunken}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8">
+                  <TextBox x:Name="PeekConsoleBox"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           TextWrapping="Wrap"
+                           BorderThickness="0"
+                           Background="Transparent"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           FontSize="11"
+                           Padding="0"
+                           Foreground="{StaticResource TextSecondary}" />
+                </Border>
+              </Grid>
+            </Border>
+          </Grid>
+        </Grid>
+
+        <!-- Optional Connector Gate Overlay -->
+        <Border x:Name="KaggleGateOverlay"
+                IsVisible="False"
+                Background="{StaticResource BgCanvas}"
+                CornerRadius="10">
+          <Border Classes="panel" Width="500" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
+            <StackPanel Spacing="10">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Border Background="#2B2218" BorderBrush="{StaticResource SemWarning}" BorderThickness="1" CornerRadius="4" Padding="7,2">
+                  <TextBlock x:Name="KaggleGateBadge" Text="OPTIONAL CONNECTOR" FontSize="10" FontWeight="Bold" Foreground="{StaticResource SemWarning}" LetterSpacing="1.0" />
+                </Border>
+                <TextBlock Text="Kaggle Live Bridge" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock x:Name="KaggleGateStatusText" FontSize="12.5" Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap" />
+              <TextBlock x:Name="KaggleGateHintText" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
+              <TextBlock Text="Zero background probes run while this connector is disabled or unconfigured." FontSize="11" Foreground="{StaticResource TextMuted}" />
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                <Button x:Name="KaggleEnableBtn" Classes="primary" Content="Enable" IsVisible="False" Click="KaggleEnableBtn_OnClick" />
+                <Button x:Name="KaggleDocsBtn" Classes="secondary" Content="Setup Docs ↗" Click="KaggleDocsBtn_OnClick" />
+                <Button x:Name="KaggleRedetectBtn" Classes="ghost" Content="↻ Re-detect" Click="KaggleRedetectBtn_OnClick" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Border>
+      </Grid>
+
+      <!-- ==================== DECK 04: TOOLCHAIN, VAULT & BUILD-CACHE SWEEPER ==================== -->
+      <Grid x:Name="Deck3Panel" IsVisible="False" ColumnDefinitions="360,14,*">
+        <!-- Left: Core CLI Toolchain Matrix -->
+        <Border Grid.Column="0" Classes="panel">
+          <Grid RowDefinitions="Auto,*">
+            <StackPanel Grid.Row="0" Spacing="2" Margin="0,0,0,8">
+              <TextBlock Text="CORE CLI TOOLCHAIN" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" LetterSpacing="0.8" />
+              <TextBlock x:Name="ToolchainSummaryText" Text="Inspecting PATH binaries…" FontSize="11.5" Foreground="{StaticResource TextSecondary}" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="ToolchainListPanel" Spacing="5" />
+            </ScrollViewer>
+          </Grid>
+        </Border>
+
+        <!-- Right: 3 Sub-Tabs -->
+        <Border Grid.Column="2" Classes="panel">
+          <Grid RowDefinitions="Auto,*">
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="0,0,0,10">
+              <Button x:Name="SubTabPathBtn" Classes="secondary" Content="PATH Integrity" Click="Deck3SubTab_OnClick" Tag="0" />
+              <Button x:Name="SubTabVaultBtn" Classes="ghost" Content="Masked Env Vault" Click="Deck3SubTab_OnClick" Tag="1" />
+              <Button x:Name="SubTabCacheBtn" Classes="ghost" Content="Build-Cache Sweeper" Click="Deck3SubTab_OnClick" Tag="2" />
+            </StackPanel>
+
+            <Grid Grid.Row="1">
+              <!-- PATH Integrity -->
+              <ScrollViewer x:Name="SubTabPathPanel" IsVisible="True" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="PathEntriesPanel" Spacing="5" />
+              </ScrollViewer>
+
+              <!-- Masked Env Vault -->
+              <ScrollViewer x:Name="SubTabVaultPanel" IsVisible="False" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="EnvVaultPanel" Spacing="4" />
+              </ScrollViewer>
+
+              <!-- Build-Cache Sweeper -->
+              <Grid x:Name="SubTabCachePanel" IsVisible="False" RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                  <TextBlock x:Name="CacheSummaryText" Grid.Column="0" FontSize="12" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Text="Scanning regenerable build/lint caches…" />
+                  <Button x:Name="RescanCacheBtn" Grid.Column="1" Classes="ghost" Content="↻ Rescan" Click="RescanCacheBtn_OnClick" />
+                </Grid>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                  <StackPanel x:Name="CacheListPanel" Spacing="6" />
+                </ScrollViewer>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

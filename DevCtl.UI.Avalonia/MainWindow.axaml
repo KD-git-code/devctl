@@ -1,26 +1,31 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
         x:Class="DevCtl.UI.Avalonia.MainWindow"
         Title="DevCtl — Engineering Control Center"
-        Width="1320" Height="820"
-        MinWidth="960" MinHeight="620"
+        Width="1380" Height="860"
+        MinWidth="980" MinHeight="640"
         WindowStartupLocation="CenterScreen">
 
-  <Grid ColumnDefinitions="210,*">
+  <Grid ColumnDefinitions="224,*">
     <!-- ==================== LEFT SIDEBAR RAIL ==================== -->
     <Border Grid.Column="0"
             Background="{StaticResource BgSurface}"
             BorderBrush="{StaticResource BorderSubtle}"
             BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="Auto,*,Auto" Margin="12,16,12,14">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="12,16,12,12">
         <!-- Brand Header -->
-        <StackPanel Grid.Row="0" Spacing="6" Margin="4,0,4,18">
-          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Border Width="10" Height="10" CornerRadius="3" Background="{StaticResource AccentForge}" />
-            <TextBlock Text="DEVCTL" FontSize="17" FontWeight="Bold" LetterSpacing="2"
-                       Foreground="{StaticResource TextPrimary}" />
-          </StackPanel>
+        <StackPanel Grid.Row="0" Spacing="8" Margin="4,0,4,12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Border Width="11" Height="11" CornerRadius="3" Background="{StaticResource AccentForge}" />
+              <TextBlock Text="DEVCTL" FontSize="17" FontWeight="Bold" LetterSpacing="2"
+                         Foreground="{StaticResource TextPrimary}" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="ghost" Padding="6,2" FontSize="10"
+                    Content="⌘K" ToolTip.Tip="Command Palette (Ctrl+K)"
+                    Click="OnOpenCommandPaletteClick" />
+          </Grid>
+
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Border Background="{StaticResource BgRaised}" BorderBrush="{StaticResource BorderSubtle}"
                     BorderThickness="1" CornerRadius="4" Padding="6,2">
@@ -29,341 +34,463 @@
             </Border>
             <Border Background="{StaticResource BgRaised}" BorderBrush="{StaticResource BorderSubtle}"
                     BorderThickness="1" CornerRadius="4" Padding="6,2">
-              <TextBlock x:Name="TxtVersionBadge" Text="v0.9.9" FontSize="10"
+              <TextBlock x:Name="TxtVersionBadge" Text="v1.0.0" FontSize="10"
                          Foreground="{StaticResource TextMuted}" />
             </Border>
           </StackPanel>
         </StackPanel>
 
+        <!-- Quick Create / Clone Strip -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="6" Margin="0,0,0,12">
+          <Button Grid.Column="0" Classes="primary" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" Padding="6,6" FontSize="11"
+                  Content="+ New" Click="OnNewProjectClick" />
+          <Button Grid.Column="1" Classes="secondary" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" Padding="6,6" FontSize="11"
+                  Content="Clone ↓" Click="OnCloneRepoClick" />
+        </Grid>
+
         <!-- Navigation Rail -->
-        <StackPanel Grid.Row="1" Spacing="4">
-          <Button x:Name="NavDashboard" Classes="nav-active" Content="Forge Dashboard" Click="OnNavClick" Tag="dashboard" />
-          <Button x:Name="NavRepos" Classes="nav" Content="Repositories" Click="OnNavClick" Tag="repos" />
-          <Button x:Name="NavMeridian" Classes="nav" Content="Meridian Observatory" Click="OnNavClick" Tag="meridian" />
-          <Button x:Name="NavIntelligence" Classes="nav" Content="Intelligence Canvas" Click="OnNavClick" Tag="intelligence" />
-          <Button x:Name="NavAudit" Classes="nav" Content="Audit Log" Click="OnNavClick" Tag="audit" />
-          <Button x:Name="NavSettings" Classes="nav" Content="Settings &amp; Setup" Click="OnNavClick" Tag="settings" />
-        </StackPanel>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Text="WORKBENCH" FontSize="9" FontWeight="Bold" LetterSpacing="1.2"
+                       Foreground="{StaticResource TextMuted}" Margin="8,2,0,4" />
+            <Button x:Name="NavDashboard" Classes="nav-active" Content="Forge Dashboard" Click="OnNavClick" Tag="dashboard" />
+            <Button x:Name="NavRepos" Classes="nav" Content="Repositories" Click="OnNavClick" Tag="repos" />
+            <Button x:Name="NavConversations" Classes="nav" Content="AG Chats" Click="OnNavClick" Tag="conversations" />
+            <Button x:Name="NavMlRuns" Classes="nav" Content="ML Runs" Click="OnNavClick" Tag="mlruns" />
+            <Button x:Name="NavOperations" Classes="nav" Click="OnNavClick" Tag="operations">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="Operations" VerticalAlignment="Center" />
+                <Border x:Name="BadgeRunningOps" Grid.Column="1" IsVisible="False"
+                        Background="{StaticResource AccentForge}" CornerRadius="8" Padding="6,1">
+                  <TextBlock x:Name="TxtRunningOpsCount" Text="0" FontSize="10" FontWeight="Bold"
+                             Foreground="#100F14" />
+                </Border>
+              </Grid>
+            </Button>
+
+            <TextBlock Text="OBSERVATORY" FontSize="9" FontWeight="Bold" LetterSpacing="1.2"
+                       Foreground="{StaticResource TextMuted}" Margin="8,10,0,4" />
+            <Button x:Name="NavMeridian" Classes="nav" Content="Meridian Observatory" Click="OnNavClick" Tag="meridian" />
+            <Button x:Name="NavIntelligence" Classes="nav" Content="Intelligence Canvas" Click="OnNavClick" Tag="intelligence" />
+
+            <TextBlock Text="SYSTEM" FontSize="9" FontWeight="Bold" LetterSpacing="1.2"
+                       Foreground="{StaticResource TextMuted}" Margin="8,10,0,4" />
+            <Button x:Name="NavAudit" Classes="nav" Content="Audit Log" Click="OnNavClick" Tag="audit" />
+            <Button x:Name="NavSettings" Classes="nav" Content="Settings &amp; Setup" Click="OnNavClick" Tag="settings" />
+          </StackPanel>
+        </ScrollViewer>
 
         <!-- Footer -->
-        <StackPanel Grid.Row="2" Spacing="8">
+        <StackPanel Grid.Row="3" Spacing="6" Margin="0,10,0,0">
           <Border Background="{StaticResource BgSunken}" BorderBrush="{StaticResource BorderSubtle}"
-                  BorderThickness="1" CornerRadius="7" Padding="9,8">
-            <StackPanel Spacing="3">
+                  BorderThickness="1" CornerRadius="7" Padding="9,7">
+            <StackPanel Spacing="2">
               <TextBlock x:Name="TxtMachineName" Text="HOST" FontSize="11" FontWeight="SemiBold"
                          Foreground="{StaticResource TextPrimary}" TextTrimming="CharacterEllipsis" />
               <TextBlock x:Name="TxtFooterSummary" Text="Scanning workspace…" FontSize="10"
                          Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
-          <Button x:Name="BtnSyncWorkspace" Classes="secondary" HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" Content="↻ Sync Workspace" Click="OnSyncWorkspaceClick" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <Button x:Name="BtnSyncWorkspace" Grid.Column="0" Classes="secondary"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    FontSize="11" Content="↻ Sync" Click="OnSyncWorkspaceClick" />
+            <Button Grid.Column="1" Classes="ghost" Padding="8,6" FontSize="11"
+                    Content="Ops ⌃J" ToolTip.Tip="Toggle Live Operations Drawer (Ctrl+J)"
+                    Click="OnToggleOpsDrawerClick" />
+          </Grid>
           <TextBlock x:Name="TxtStatusToast" Text="" FontSize="10" Foreground="{StaticResource AccentMeridian}"
-                     TextWrapping="Wrap" HorizontalAlignment="Center" />
+                     TextWrapping="Wrap" HorizontalAlignment="Center" MinHeight="14" />
         </StackPanel>
       </Grid>
     </Border>
 
-    <!-- ==================== CONTENT STAGE ==================== -->
-    <Grid Grid.Column="1" Background="{StaticResource BgCanvas}">
-      <!-- 1. FORGE DASHBOARD -->
-      <ScrollViewer x:Name="PanelDashboard" IsVisible="True" Padding="24,20">
-        <StackPanel Spacing="18">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel>
-              <TextBlock Text="Forge Dashboard" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
-              <TextBlock x:Name="TxtDashboardSubtitle" Text="Cross-platform engineering control center"
-                         FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
-            </StackPanel>
-            <Button Grid.Column="1" Classes="ghost" Content="↻ Refresh Telemetry"
-                    VerticalAlignment="Center" Click="OnSyncWorkspaceClick" />
-          </Grid>
+    <!-- ==================== CONTENT STAGE + BOTTOM OPS DRAWER ==================== -->
+    <Grid Grid.Column="1" RowDefinitions="*,Auto" Background="{StaticResource BgCanvas}">
 
-          <!-- Hardware Telemetry Cards (dynamic WrapPanel) -->
-          <WrapPanel x:Name="HardwareCardsPanel" Orientation="Horizontal" />
-
-          <!-- 4 KPI Pill Cards -->
-          <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
-            <Border Grid.Column="0" Classes="panel">
-              <StackPanel Spacing="4">
-                <TextBlock Text="ACTIVE REPOS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
-                <TextBlock x:Name="TxtKpiRepos" Text="0" FontSize="26" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+      <!-- MAIN VIEWPORT (ROW 0) -->
+      <Grid Grid.Row="0">
+        <!-- 1. FORGE DASHBOARD -->
+        <ScrollViewer x:Name="PanelDashboard" IsVisible="True" Padding="24,20">
+          <StackPanel Spacing="18">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="Forge Dashboard" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock x:Name="TxtDashboardSubtitle" Text="Cross-platform engineering control center"
+                           FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" />
               </StackPanel>
-            </Border>
-            <Border Grid.Column="1" Classes="panel">
-              <StackPanel Spacing="4">
-                <TextBlock Text="DIRTY REPOS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
-                <TextBlock x:Name="TxtKpiDirty" Text="0" FontSize="26" FontWeight="Bold" Foreground="{StaticResource SemWarning}" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="secondary" Content="⌘K Palette" Click="OnOpenCommandPaletteClick" />
+                <Button Classes="secondary" Content="Morning Sync" Click="OnMorningSyncClick" />
+                <Button Classes="ghost" Content="↻ Refresh" Click="OnSyncWorkspaceClick" />
               </StackPanel>
-            </Border>
-            <Border Grid.Column="2" Classes="panel">
-              <StackPanel Spacing="4">
-                <TextBlock Text="OPEN TASKS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
-                <TextBlock x:Name="TxtKpiTasks" Text="0" FontSize="26" FontWeight="Bold" Foreground="{StaticResource AccentVector}" />
-              </StackPanel>
-            </Border>
-            <Border Grid.Column="3" Classes="panel">
-              <StackPanel Spacing="4">
-                <TextBlock Text="SHARED .VENV PKGS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
-                <TextBlock x:Name="TxtKpiPackages" Text="0" FontSize="26" FontWeight="Bold" Foreground="{StaticResource AccentMeridian}" />
-              </StackPanel>
-            </Border>
-          </Grid>
+            </Grid>
 
-          <!-- Recently Committed Repos -->
-          <StackPanel Spacing="10">
-            <TextBlock Text="Recently Active Repositories" FontSize="14" FontWeight="SemiBold"
-                       Foreground="{StaticResource TextPrimary}" />
-            <WrapPanel x:Name="RecentReposPanel" Orientation="Horizontal" />
-          </StackPanel>
+            <!-- Hardware Telemetry Cards (dynamic WrapPanel) -->
+            <WrapPanel x:Name="HardwareCardsPanel" Orientation="Horizontal" />
 
-          <!-- Doctor Signals Summary -->
-          <Border Classes="panel">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="Doctor Signals" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-                <TextBlock x:Name="TxtDoctorSummaryBadge" Grid.Column="1" Text="Checking…" FontSize="11"
-                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-              </Grid>
-              <StackPanel x:Name="DashboardDoctorList" Spacing="6" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-      </ScrollViewer>
-
-      <!-- 2. REPOSITORIES & VECTOR INSPECTOR -->
-      <Grid x:Name="PanelRepos" IsVisible="False" Margin="24,20" RowDefinitions="Auto,Auto,*" RowSpacing="12">
-        <StackPanel Grid.Row="0">
-          <TextBlock Text="Repositories &amp; Vector Inspector" FontSize="22" FontWeight="Bold"
-                     Foreground="{StaticResource TextPrimary}" />
-          <TextBlock Text="Filter, inspect Git state, manage trust &amp; repository tasks." FontSize="12"
-                     Foreground="{StaticResource TextSecondary}" />
-        </StackPanel>
-
-        <Grid Grid.Row="1" ColumnDefinitions="280,*" ColumnSpacing="12">
-          <TextBox x:Name="TxtRepoSearch" Watermark="Search repos, branches, paths…"
-                   TextChanged="OnRepoSearchChanged" />
-          <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="RepoFilterChipsPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
-          </ScrollViewer>
-        </Grid>
-
-        <Grid Grid.Row="2" ColumnDefinitions="360,*" ColumnSpacing="14">
-          <!-- Left scrollable repo list -->
-          <Border Grid.Column="0" Classes="panel" Padding="8">
-            <ScrollViewer>
-              <StackPanel x:Name="RepoListPanel" Spacing="6" />
-            </ScrollViewer>
-          </Border>
-
-          <!-- Right Vector Inspector -->
-          <Border Grid.Column="1" Classes="panel" Padding="18">
-            <ScrollViewer>
-              <StackPanel x:Name="RepoInspectorPanel" Spacing="14">
-                <TextBlock Text="Select a repository to inspect." Foreground="{StaticResource TextMuted}" />
-              </StackPanel>
-            </ScrollViewer>
-          </Border>
-        </Grid>
-      </Grid>
-
-      <!-- 3. MERIDIAN OBSERVATORY -->
-      <ScrollViewer x:Name="PanelMeridian" IsVisible="False" Padding="24,20">
-        <StackPanel Spacing="18">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel>
-              <TextBlock Text="Meridian Observatory" FontSize="22" FontWeight="Bold"
-                         Foreground="{StaticResource TextPrimary}" />
-              <TextBlock Text="Live RAM &amp; CPU oscilloscope (samples every 3s only while visible — 0% idle when hidden)."
-                         FontSize="12" Foreground="{StaticResource TextSecondary}" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Border Background="{StaticResource BgRaised}" CornerRadius="5" Padding="8,4">
-                <TextBlock x:Name="TxtMeridianRamReadout" Text="RAM: --%" FontSize="11" FontWeight="SemiBold"
-                           Foreground="{StaticResource AccentMeridian}" />
+            <!-- 5 KPI Pill Cards -->
+            <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="10">
+              <Border Grid.Column="0" Classes="panel">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="ACTIVE REPOS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
+                  <TextBlock x:Name="TxtKpiRepos" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+                </StackPanel>
               </Border>
-              <Border Background="{StaticResource BgRaised}" CornerRadius="5" Padding="8,4">
-                <TextBlock x:Name="TxtMeridianCpuReadout" Text="CPU: --%" FontSize="11" FontWeight="SemiBold"
-                           Foreground="{StaticResource AccentForge}" />
+              <Border Grid.Column="1" Classes="panel">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="DIRTY REPOS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
+                  <TextBlock x:Name="TxtKpiDirty" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource SemWarning}" />
+                </StackPanel>
               </Border>
-            </StackPanel>
-          </Grid>
+              <Border Grid.Column="2" Classes="panel">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="OPEN TASKS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
+                  <TextBlock x:Name="TxtKpiTasks" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentVector}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="3" Classes="panel">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="SHARED .VENV PKGS" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
+                  <TextBlock x:Name="TxtKpiPackages" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentMeridian}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="4" Classes="panel">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="RECLAIMABLE CACHE" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
+                  <TextBlock x:Name="TxtKpiCache" Text="—" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentForge}" />
+                </StackPanel>
+              </Border>
+            </Grid>
 
-          <!-- Live ScottPlot Oscilloscope -->
-          <Border Classes="panel" Padding="10">
-            <sp:AvaPlot x:Name="MeridianPlot" Height="250" />
-          </Border>
-
-          <!-- Storage Capacity Bars -->
-          <Border Classes="panel">
+            <!-- Recently Committed Repos (Top 6 Forge Cards — click opens Vector Project Workspace) -->
             <StackPanel Spacing="10">
-              <TextBlock Text="Storage Volumes" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-              <StackPanel x:Name="MeridianStoragePanel" Spacing="8" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="Recently Active Repositories" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="ghost" FontSize="11" Content="View All Repositories →"
+                        Click="OnGoToReposClick" />
+              </Grid>
+              <WrapPanel x:Name="RecentReposPanel" Orientation="Horizontal" />
             </StackPanel>
-          </Border>
 
-          <!-- Doctor Checks & Toolchain -->
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
-            <Border Grid.Column="0" Classes="panel">
-              <StackPanel Spacing="8">
-                <TextBlock Text="Doctor Health Checks" FontSize="14" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextPrimary}" />
-                <StackPanel x:Name="MeridianDoctorPanel" Spacing="6" />
-              </StackPanel>
-            </Border>
-            <Border Grid.Column="1" Classes="panel">
+            <!-- Doctor Signals Summary -->
+            <Border Classes="panel">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="CLI Toolchain" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{StaticResource TextPrimary}" />
-                  <Button Grid.Column="1" Classes="ghost" Content="↻ Probe" Click="OnRefreshToolchainClick" />
+                  <TextBlock Text="Doctor Signals" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                  <TextBlock x:Name="TxtDoctorSummaryBadge" Grid.Column="1" Text="Checking…" FontSize="11"
+                             Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
                 </Grid>
-                <StackPanel x:Name="MeridianToolchainPanel" Spacing="5" />
+                <StackPanel x:Name="DashboardDoctorList" Spacing="6" />
               </StackPanel>
             </Border>
-          </Grid>
-        </StackPanel>
-      </ScrollViewer>
+          </StackPanel>
+        </ScrollViewer>
 
-      <!-- 4. INTELLIGENCE CANVAS -->
-      <Grid x:Name="PanelIntelligence" IsVisible="False" RowDefinitions="Auto,*,Auto">
-        <!-- Toolbar -->
-        <Border Grid.Row="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}"
-                BorderThickness="0,0,0,1" Padding="16,10">
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <TextBlock Text="Intelligence Canvas" FontSize="15" FontWeight="Bold"
-                         Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
-              <Button x:Name="BtnBackToEcosystem" Classes="secondary" Content="← Back to Ecosystem"
-                      IsVisible="False" Click="OnBackToEcosystemClick" />
-              <TextBlock x:Name="TxtIntelBreadcrumb" Text="Ecosystem Graph" FontSize="12"
-                         Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="6,0,0,0" />
+        <!-- 2. REPOSITORIES LIST & QUICK INSPECTOR -->
+        <Grid x:Name="PanelRepos" IsVisible="False" Margin="24,20" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="Repositories" FontSize="22" FontWeight="Bold"
+                         Foreground="{StaticResource TextPrimary}" />
+              <TextBlock Text="Select any repository to inspect or open the full 5-tab Vector Project Workspace." FontSize="12"
+                         Foreground="{StaticResource TextSecondary}" />
             </StackPanel>
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <ToggleButton x:Name="BtnToggleHeuristics" Classes="ghost" Content="✦ Deeper Heuristics"
-                            IsVisible="False" IsCheckedChanged="OnToggleHeuristicsChanged" />
-              <Button Classes="secondary" Content="Fit View" Click="OnFitCanvasClick" />
-              <Button Classes="ghost" Content="↻ Rebuild" Click="OnRebuildIntelClick" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="primary" Content="+ New Project" Click="OnNewProjectClick" />
+              <Button Classes="secondary" Content="Clone .git ↓" Click="OnCloneRepoClick" />
             </StackPanel>
           </Grid>
-        </Border>
 
-        <!-- Interactive Pan/Zoom Canvas -->
-        <Border x:Name="IntelViewport" Grid.Row="1" Background="{StaticResource BgSunken}" ClipToBounds="True"
-                PointerPressed="OnIntelPointerPressed"
-                PointerMoved="OnIntelPointerMoved"
-                PointerReleased="OnIntelPointerReleased"
-                PointerWheelChanged="OnIntelPointerWheelChanged">
-          <Canvas x:Name="IntelCanvas" HorizontalAlignment="Left" VerticalAlignment="Top"
-                  Width="10" Height="10" />
-        </Border>
-
-        <!-- Bottom Probe Bar -->
-        <Border Grid.Row="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}"
-                BorderThickness="0,1,0,0" Padding="16,10">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="2" VerticalAlignment="Center">
-              <TextBlock x:Name="TxtProbeTitle" Text="Drag to pan · Scroll to zoom · Double-click any repo node to explore its file constellation."
-                         FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-              <TextBlock x:Name="TxtProbeDetail" Text="" FontSize="11" Foreground="{StaticResource TextMuted}"
-                         TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-            <StackPanel x:Name="ProbeActionsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+          <Grid Grid.Row="1" ColumnDefinitions="280,*" ColumnSpacing="12">
+            <TextBox x:Name="TxtRepoSearch" Watermark="Search repos, branches, paths…"
+                     TextChanged="OnRepoSearchChanged" />
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="RepoFilterChipsPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+            </ScrollViewer>
           </Grid>
-        </Border>
-      </Grid>
 
-      <!-- 5. AUDIT LOG -->
-      <Grid x:Name="PanelAudit" IsVisible="False" Margin="24,20" RowDefinitions="Auto,Auto,*" RowSpacing="12">
-        <StackPanel Grid.Row="0">
-          <TextBlock Text="Audit Log" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
-          <TextBlock Text="Redacted SQLite audit entries (latest 150 records)." FontSize="12"
-                     Foreground="{StaticResource TextSecondary}" />
-        </StackPanel>
-
-        <Grid Grid.Row="1" ColumnDefinitions="320,*,Auto" ColumnSpacing="10">
-          <TextBox x:Name="TxtAuditSearch" Watermark="Search command, target, outcome…"
-                   TextChanged="OnAuditSearchChanged" />
-          <Button Grid.Column="2" Classes="secondary" Content="↻ Refresh" Click="OnRefreshAuditClick" />
+          <Grid Grid.Row="2" ColumnDefinitions="360,*" ColumnSpacing="14">
+            <Border Grid.Column="0" Classes="panel" Padding="8">
+              <ScrollViewer>
+                <StackPanel x:Name="RepoListPanel" Spacing="6" />
+              </ScrollViewer>
+            </Border>
+            <Border Grid.Column="1" Classes="panel" Padding="18">
+              <ScrollViewer>
+                <StackPanel x:Name="RepoInspectorPanel" Spacing="14">
+                  <TextBlock Text="Select a repository to inspect." Foreground="{StaticResource TextMuted}" />
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </Grid>
         </Grid>
 
-        <Border Grid.Row="2" Classes="panel" Padding="8">
-          <ScrollViewer>
-            <StackPanel x:Name="AuditListPanel" Spacing="5" />
-          </ScrollViewer>
-        </Border>
-      </Grid>
+        <!-- 2B. FULL 5-TAB VECTOR PROJECT WORKSPACE HOST -->
+        <ContentControl x:Name="PanelProjectWorkspace" IsVisible="False" />
 
-      <!-- 6. SETTINGS & FIRST-RUN ONBOARDING -->
-      <ScrollViewer x:Name="PanelSettings" IsVisible="False" Padding="24,20">
-        <StackPanel Spacing="16" MaxWidth="820" HorizontalAlignment="Left">
-          <StackPanel>
-            <TextBlock Text="Settings &amp; Setup" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
-            <TextBlock Text="Configure workspace roots, Git identity mode, and optional connectors." FontSize="12"
-                       Foreground="{StaticResource TextSecondary}" />
-          </StackPanel>
+        <!-- 3A. ANTIGRAVITY CONVERSATIONS -->
+        <ContentControl x:Name="PanelConversations" IsVisible="False" />
 
-          <!-- Inline First-Run Onboarding Banner -->
-          <Border x:Name="OnboardingBanner" IsVisible="False"
-                  Background="#221E18" BorderBrush="{StaticResource AccentForge}"
-                  BorderThickness="1" CornerRadius="10" Padding="16">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
-              <StackPanel Spacing="4">
-                <TextBlock Text="Welcome to DevCtl — First-Run Setup" FontSize="15" FontWeight="Bold"
-                           Foreground="{StaticResource AccentForge}" />
-                <TextBlock Text="Review your workspace root and Git identity settings below, then click Complete Setup to finish onboarding."
-                           FontSize="12" Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap" />
+        <!-- 3B. MLBRIDGE RUNS -->
+        <ContentControl x:Name="PanelMlRuns" IsVisible="False" />
+
+        <!-- 3C. OPERATIONS CENTER -->
+        <ContentControl x:Name="PanelOperations" IsVisible="False" />
+
+        <!-- 4. FULL 4-DECK MERIDIAN OBSERVATORY -->
+        <ContentControl x:Name="PanelMeridian" IsVisible="False" />
+
+        <!-- 5. INTELLIGENCE CANVAS (Ecosystem Impact Graph + Repo File Constellation) -->
+        <Grid x:Name="PanelIntelligence" IsVisible="False" RowDefinitions="Auto,*,Auto">
+          <!-- Toolbar -->
+          <Border Grid.Row="0" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}"
+                  BorderThickness="0,0,0,1" Padding="16,10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="Intelligence Canvas" FontSize="15" FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" />
+                <Button x:Name="BtnBackToEcosystem" Classes="secondary" Content="← Back to Ecosystem"
+                        IsVisible="False" Click="OnBackToEcosystemClick" />
+                <TextBlock x:Name="TxtIntelBreadcrumb" Text="Ecosystem Graph" FontSize="12"
+                           Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="6,0,0,0" />
               </StackPanel>
-              <Button Grid.Column="1" Classes="primary" Content="Complete Setup"
-                      VerticalAlignment="Center" Click="OnCompleteOnboardingClick" />
+
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ToggleButton x:Name="BtnToggleHeuristics" Classes="ghost" Content="✦ Deeper Heuristics"
+                              IsVisible="False" IsCheckedChanged="OnToggleHeuristicsChanged" />
+                <Button x:Name="BtnScanOsv" Classes="secondary" Content="🛡 Scan OSV"
+                        Click="OnScanOsvClick" />
+                <ToggleButton x:Name="BtnToggleOsvDrawer" Classes="ghost" Content="OSV Findings (0)"
+                              IsCheckedChanged="OnToggleOsvDrawerChanged" />
+                <ToggleButton x:Name="BtnToggleClusterWidget" Classes="ghost" Content="Clusters"
+                              IsCheckedChanged="OnToggleClusterWidgetChanged" />
+                <Button x:Name="BtnResetLayout" Classes="ghost" Content="Reset Layout"
+                        ToolTip.Tip="Clear custom dragged node positions"
+                        Click="OnResetGraphLayoutClick" />
+                <Button Classes="secondary" Content="Fit View" Click="OnFitCanvasClick" />
+                <Button Classes="ghost" Content="↻ Rebuild" Click="OnRebuildIntelClick" />
+              </StackPanel>
             </Grid>
           </Border>
 
-          <!-- Workspace Paths -->
-          <Border Classes="panel">
-            <StackPanel Spacing="12">
-              <TextBlock Text="Workspace Directories" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-              <StackPanel Spacing="4">
-                <TextBlock Text="Workspace Root (DevRoot)" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                <TextBox x:Name="TxtSettingDevRoot" Watermark="e.g. ~/dev or C:\Users\You\dev" />
-              </StackPanel>
-              <StackPanel Spacing="4">
-                <TextBlock Text="Vaults Root (Obsidian)" FontSize="11" Foreground="{StaticResource TextSecondary}" />
-                <TextBox x:Name="TxtSettingVaultsRoot" Watermark="e.g. ~/Vaults" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Classes="primary" Content="Apply &amp; Rescan" Click="OnApplyPathsClick" />
-                <TextBlock x:Name="TxtSettingsFeedback" Text="" FontSize="12"
-                           VerticalAlignment="Center" Foreground="{StaticResource SemSuccess}" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
+          <!-- Interactive Pan/Zoom/Drag Canvas + Floating Overlays -->
+          <Grid Grid.Row="1">
+            <Border x:Name="IntelViewport" Background="{StaticResource BgSunken}" ClipToBounds="True"
+                    PointerPressed="OnIntelPointerPressed"
+                    PointerMoved="OnIntelPointerMoved"
+                    PointerReleased="OnIntelPointerReleased"
+                    PointerWheelChanged="OnIntelPointerWheelChanged">
+              <Canvas x:Name="IntelCanvas" HorizontalAlignment="Left" VerticalAlignment="Top"
+                      Width="10" Height="10" />
+            </Border>
 
-          <!-- Git Identity Mode -->
-          <Border Classes="panel">
-            <StackPanel Spacing="10">
-              <TextBlock Text="Git Identity Mode" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-              <TextBlock Text="Choose whether DevCtl uses multi-account gsw profile switching or delegates auth to native Git Credential Manager."
-                         FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="18">
-                <RadioButton x:Name="RadioGitGsw" GroupName="GitMode" Content="DevCtl gsw (Multi-account)"
-                             Checked="OnGitModeChanged" />
-                <RadioButton x:Name="RadioGitNative" GroupName="GitMode" Content="Native Git GCM"
-                             Checked="OnGitModeChanged" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
+            <!-- Floating Top-Right OSV Findings Drawer (toggleable) -->
+            <Border x:Name="OsvFindingsCard" IsVisible="False"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="16" Width="340" MaxHeight="380"
+                    Background="#EE16151B" BorderBrush="{StaticResource SemDanger}"
+                    BorderThickness="1" CornerRadius="10" Padding="12">
+              <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                  <TextBlock x:Name="TxtOsvDrawerTitle" Text="OSV Vulnerability Advisories"
+                             FontSize="12" FontWeight="Bold" Foreground="{StaticResource SemDanger}"
+                             VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="ghost" Padding="6,2" FontSize="10" Content="✕"
+                          Click="OnCloseOsvDrawerClick" />
+                </Grid>
+                <ScrollViewer Grid.Row="1">
+                  <StackPanel x:Name="OsvFindingsList" Spacing="6" />
+                </ScrollViewer>
+              </Grid>
+            </Border>
 
-          <!-- Optional Connectors -->
-          <Border Classes="panel">
-            <StackPanel Spacing="10">
-              <TextBlock Text="Optional Connectors" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-              <StackPanel x:Name="ConnectorsListPanel" Spacing="8" />
-            </StackPanel>
+            <!-- Floating Bottom-Right Cluster Counts Card (toggleable) -->
+            <Border x:Name="ClusterCountCard" IsVisible="False"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="16" Width="230"
+                    Background="#EE16151B" BorderBrush="{StaticResource BorderStrong}"
+                    BorderThickness="1" CornerRadius="10" Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="CLUSTER COUNTS" FontSize="10" FontWeight="Bold" LetterSpacing="1"
+                             Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="ghost" Padding="5,1" FontSize="10" Content="✕"
+                          Click="OnCloseClusterWidgetClick" />
+                </Grid>
+                <StackPanel x:Name="ClusterCountList" Spacing="4" />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- Bottom Probe Bar -->
+          <Border Grid.Row="2" Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}"
+                  BorderThickness="0,1,0,0" Padding="16,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtProbeTitle"
+                           Text="Drag canvas to pan · Drag nodes to reposition · Scroll to zoom · Double-click any repo node for file constellation."
+                           FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock x:Name="TxtProbeDetail" Text="" FontSize="11" Foreground="{StaticResource TextMuted}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <StackPanel x:Name="ProbeActionsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+            </Grid>
           </Border>
-        </StackPanel>
-      </ScrollViewer>
+        </Grid>
+
+        <!-- 6. AUDIT LOG -->
+        <Grid x:Name="PanelAudit" IsVisible="False" Margin="24,20" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+          <StackPanel Grid.Row="0">
+            <TextBlock Text="Audit Log" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+            <TextBlock Text="Redacted SQLite audit entries (latest 150 records)." FontSize="12"
+                       Foreground="{StaticResource TextSecondary}" />
+          </StackPanel>
+
+          <Grid Grid.Row="1" ColumnDefinitions="320,*,Auto" ColumnSpacing="10">
+            <TextBox x:Name="TxtAuditSearch" Watermark="Search command, target, outcome…"
+                     TextChanged="OnAuditSearchChanged" />
+            <Button Grid.Column="2" Classes="secondary" Content="↻ Refresh" Click="OnRefreshAuditClick" />
+          </Grid>
+
+          <Border Grid.Row="2" Classes="panel" Padding="8">
+            <ScrollViewer>
+              <StackPanel x:Name="AuditListPanel" Spacing="5" />
+            </ScrollViewer>
+          </Border>
+        </Grid>
+
+        <!-- 7. SETTINGS, CLUSTERS, TRUST BOUNDARY & SETUP WIZARD -->
+        <ScrollViewer x:Name="PanelSettings" IsVisible="False" Padding="24,20">
+          <StackPanel Spacing="16" MaxWidth="860" HorizontalAlignment="Left">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="Settings &amp; Setup" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock Text="Configure workspace roots, custom clusters, trust boundaries, Git identity mode, and optional connectors." FontSize="12"
+                           Foreground="{StaticResource TextSecondary}" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="primary" Content="✦ Launch Setup Wizard"
+                      VerticalAlignment="Center" Click="OnLaunchSetupWizardClick" />
+            </Grid>
+
+            <!-- Workspace Paths -->
+            <Border Classes="panel">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Workspace Directories" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <StackPanel Spacing="4">
+                  <TextBlock Text="Workspace Root (DevRoot)" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                  <TextBox x:Name="TxtSettingDevRoot" Watermark="e.g. ~/dev or C:\Users\You\dev" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                  <TextBlock Text="Vaults Root (Obsidian)" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                  <TextBox x:Name="TxtSettingVaultsRoot" Watermark="e.g. ~/Vaults" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Button Classes="primary" Content="Apply &amp; Rescan" Click="OnApplyPathsClick" />
+                  <TextBlock x:Name="TxtSettingsFeedback" Text="" FontSize="12"
+                             VerticalAlignment="Center" Foreground="{StaticResource SemSuccess}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Project Clusters Manager -->
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Project Clusters" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock Text="Define custom stacks (e.g. Rust, .NET 10, Linux) with custom accent colors and default workspace subdirectories."
+                           FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="*,110,130,Auto" ColumnSpacing="8">
+                  <TextBox x:Name="TxtNewClusterName" Watermark="Cluster Name (e.g. Rust Systems)" />
+                  <TextBox x:Name="TxtNewClusterColor" Watermark="#D2865C" />
+                  <TextBox x:Name="TxtNewClusterSubdir" Watermark="Subdir (e.g. rust)" />
+                  <Button Grid.Column="3" Classes="secondary" Content="+ Add Cluster" Click="OnAddClusterClick" />
+                </Grid>
+                <WrapPanel x:Name="SettingsClustersPanel" Orientation="Horizontal" />
+              </StackPanel>
+            </Border>
+
+            <!-- Git Identity Mode -->
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Git Identity Mode" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock Text="Choose whether DevCtl uses multi-account gsw profile switching or delegates auth to native Git Credential Manager."
+                           FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="18">
+                  <RadioButton x:Name="RadioGitGsw" GroupName="GitMode" Content="DevCtl gsw (Multi-account)"
+                               Checked="OnGitModeChanged" />
+                  <RadioButton x:Name="RadioGitNative" GroupName="GitMode" Content="Native Git GCM"
+                               Checked="OnGitModeChanged" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Optional Connectors -->
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Optional Connectors" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <StackPanel x:Name="ConnectorsListPanel" Spacing="8" />
+              </StackPanel>
+            </Border>
+
+            <!-- Searchable Repo Trust Boundary -->
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,220" ColumnSpacing="10">
+                  <StackPanel>
+                    <TextBlock Text="Repository Trust Boundary" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                    <TextBlock Text="Untrusted repos require explicit confirmation before executing project code." FontSize="11"
+                               Foreground="{StaticResource TextSecondary}" />
+                  </StackPanel>
+                  <TextBox x:Name="TxtTrustSearch" Grid.Column="1" Watermark="Filter repos…"
+                           TextChanged="OnTrustSearchChanged" VerticalAlignment="Center" />
+                </Grid>
+                <ScrollViewer MaxHeight="240">
+                  <StackPanel x:Name="SettingsTrustListPanel" Spacing="5" />
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- BOTTOM COLLAPSIBLE LIVE OPERATIONS DRAWER (ROW 1, Ctrl+J) -->
+      <Border x:Name="OpsDrawer" Grid.Row="1" IsVisible="False"
+              Height="210"
+              Background="{StaticResource BgSurface}"
+              BorderBrush="{StaticResource AccentForge}"
+              BorderThickness="0,1,0,0"
+              Padding="14,10">
+        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Border Width="8" Height="8" CornerRadius="4" Background="{StaticResource AccentForge}" />
+              <TextBlock x:Name="TxtDrawerTitle" Text="Live Operations Drawer" FontSize="12" FontWeight="Bold"
+                         Foreground="{StaticResource TextPrimary}" />
+              <TextBlock x:Name="TxtDrawerStatus" Text="Idle" FontSize="11"
+                         Foreground="{StaticResource TextSecondary}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+              <Button x:Name="BtnDrawerCancel" Classes="ghost" Padding="8,3" FontSize="11" Content="Cancel Active"
+                      IsVisible="False" Click="OnDrawerCancelClick" />
+              <Button Classes="secondary" Padding="8,3" FontSize="11" Content="Open Operations Center"
+                      Click="OnOpenOperationsFromDrawerClick" />
+              <Button Classes="ghost" Padding="6,3" FontSize="11" Content="✕"
+                      Click="OnCloseOpsDrawerClick" />
+            </StackPanel>
+          </Grid>
+
+          <Border Grid.Row="1" Background="{StaticResource BgSunken}" BorderBrush="{StaticResource BorderSubtle}"
+                  BorderThickness="1" CornerRadius="6" Padding="8">
+            <TextBox x:Name="TxtDrawerOutput" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                     Background="Transparent" BorderThickness="0" Padding="0"
+                     FontFamily="Consolas,JetBrains Mono,Monospace" FontSize="11"
+                     Foreground="{StaticResource TextSecondary}" />
+          </Border>
+        </Grid>
+      </Border>
     </Grid>
   </Grid>
 </Window>

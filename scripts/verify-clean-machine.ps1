@@ -23,9 +23,9 @@ try {
         throw "Security guardrail check failed with exit code $LASTEXITCODE"
     }
 
-    # Step 2: Build Release (warnings as errors) + run all tests
+    # Step 2: Build Release (warnings as errors; allow transient NuGet advisory feed timeout NU1900) + run all tests
     Write-Host "`n[2/4] Building Release (TreatWarningsAsErrors) & running unit tests..." -ForegroundColor Yellow
-    dotnet build DevCtl.sln -c Release -p:TreatWarningsAsErrors=true
+    dotnet build DevCtl.sln -c Release -p:TreatWarningsAsErrors=true -p:WarningsNotAsErrors=NU1900
     if ($LASTEXITCODE -ne 0) {
         throw "Release build failed with exit code $LASTEXITCODE"
     }

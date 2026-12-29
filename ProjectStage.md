@@ -1,6 +1,6 @@
 # DevCtl — Engineering Control Center Roadmap
 
-Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **Forge / Vector / Meridian** design system with least-privilege (`asInvoker`) security guardrails.
+Cross-platform `.NET 10` LTS workstation (`DevCtl.UI` native WPF on Windows, `DevCtl.UI.Avalonia` cross-platform Linux/macOS/Windows UI, and `devctl` CLI) built on one permanent tactile **Forge / Vector / Meridian** design system with least-privilege (`asInvoker`) security guardrails.
 
 ## Stage 1: Core Architecture, Security Gate & Forge Shell [done]
 - [x] Unified warm-charcoal & copper design system (`ForgeTokens`, `Typography`, `Controls`)
@@ -58,7 +58,7 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] **Phase 4A (`v0.9.9`):** `.NET 10` LTS Upgrade (patched SQLite `10.0.16`), Cross-Platform `PlatformEnv` (`/proc/meminfo`, `/proc/stat`, `/sys/class/drm`, XDG paths, POSIX PATH & venvs), Native Linux CLI & Cloud Dual-OS CI (`windows-latest` + `ubuntu-latest`)
 - [x] **Phase 4B (`v1.0.0`):** Cross-Platform `DevCtl.UI.Avalonia` Desktop UI (`Avalonia 11.3.24` + `ScottPlot.Avalonia` live oscilloscope + Radial Repo Visualizer) + Linux Packaging (`build-linux.sh` tar.gz/AppImage & `devctl.desktop`) verified on `ubuntu-latest` CI
 - [x] **Phase 5 (`v1.0.0`):** Clean-Machine & Cross-Platform Verification Matrix (multi-drive/Linux hardware tests, clean-slate `DEVCTL_DATA_DIR` verification script, Windows Sandbox `.wsb`, and live `ubuntu-latest` Linux `tar.gz` bundle verification)
-- [ ] **Phase 6 (`v1.0.0` Release Gate):** Full Avalonia UI Cross-Platform Parity (Command Palette, Ops Drawer, Vector Git Workbench, 4-Deck Meridian, 6-Step Onboarding Modal) -> Dual Windows + Linux `v1.0.0` GitHub Release
+- [x] **Phase 6 (`v1.0.0` Release Gate):** Full Avalonia UI Cross-Platform Parity (Command Palette, Live Operations Drawer, 5-Tab Vector Project Workspace & Git Workbench, 4-Deck Meridian Observatory, 6-Step Onboarding Modal, Draggable OSV/Silhouettes Intelligence Canvas, Deadlock-Free Async Permission Guardrail) -> Dual Windows + Linux `v1.0.0` GitHub Release
 
 ## Stage 8: Optional Ecosystem Bridges [optional]
 - [ ] `TaskDash.Plugin.DevCtlBridge` bi-directional task sync
