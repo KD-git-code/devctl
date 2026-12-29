@@ -1,0 +1,411 @@
+<Window x:Class="DevCtl.UI.Windows.OnboardingWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DevCtl — Workstation Setup Wizard"
+        Width="780" Height="640"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Border x:Name="WizardCard" Background="{StaticResource Surface.RaisedGradient}"
+            BorderBrush="{StaticResource Border.Strong}"
+            BorderThickness="1" CornerRadius="10" Margin="14" ClipToBounds="True"
+            UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.56" Color="#000000"/>
+        </Border.Effect>
+        <Grid>
+            <!-- Static GPU-cached machined micro-texture + warm copper/teal atmospheric wash -->
+            <Border Background="{StaticResource Surface.CanvasTexture}" IsHitTestVisible="False"/>
+            <Border Background="{StaticResource Surface.ForgeAmbientWash}" IsHitTestVisible="False"/>
+
+            <DockPanel>
+                <!-- Brushed Metallic Meridian-to-Forge Top Accent Bar -->
+                <Border DockPanel.Dock="Top" Height="3" Background="{StaticResource Accent.MeridianForgeStripe}"/>
+
+                <DockPanel Margin="26,20,26,20">
+                    <!-- Top Header + 6-Step Progress Stepper -->
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                        <DockPanel Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown" Cursor="SizeAll" Margin="0,0,0,12">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button Content="Skip for Now" Style="{StaticResource BtnGhost}" Padding="10,4" FontSize="10.5"
+                                        Click="BtnSkip_Click" Margin="0,0,6,0" ToolTip="Dismiss setup wizard (you can reopen it anytime from Settings)"/>
+                                <Button Content="✕" Style="{StaticResource BtnGhost}" BorderThickness="0" Padding="7,4" Click="BtnSkip_Click"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,3">
+                                    <Border Background="{StaticResource Accent.ForgeSoft}" BorderBrush="{StaticResource Accent.ForgeBorder}"
+                                            BorderThickness="1" CornerRadius="3" Padding="6,1.5" Margin="0,0,8,0">
+                                        <TextBlock Text="DEVCTL · PHASE 2 SETUP" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtStepCounter" Text="STEP 1 OF 6" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{StaticResource Accent.Meridian}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtWizardTitle" Text="Choose Your Workspace Strategy" Style="{StaticResource Text.Subheading}" FontSize="20"/>
+                                <TextBlock x:Name="TxtWizardSubtitle" Text="Integrate an existing folder non-destructively or scaffold a clean canonical workspace."
+                                           Style="{StaticResource Text.Meta}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Clickable 6-Step Progress Stepper -->
+                        <UniformGrid Columns="6">
+                            <Button x:Name="StepPill0" Content="1 · Workspace" Tag="0" Style="{StaticResource ChipButtonActive}" Padding="6,5" FontSize="10" Margin="0,0,5,0" Click="StepPill_Click"/>
+                            <Button x:Name="StepPill1" Content="2 · Toolchain" Tag="1" Style="{StaticResource ChipButton}" Padding="6,5" FontSize="10" Margin="0,0,5,0" Click="StepPill_Click"/>
+                            <Button x:Name="StepPill2" Content="3 · Python" Tag="2" Style="{StaticResource ChipButton}" Padding="6,5" FontSize="10" Margin="0,0,5,0" Click="StepPill_Click"/>
+                            <Button x:Name="StepPill3" Content="4 · Git ID" Tag="3" Style="{StaticResource ChipButton}" Padding="6,5" FontSize="10" Margin="0,0,5,0" Click="StepPill_Click"/>
+                            <Button x:Name="StepPill4" Content="5 · Connectors" Tag="4" Style="{StaticResource ChipButton}" Padding="6,5" FontSize="10" Margin="0,0,5,0" Click="StepPill_Click"/>
+                            <Button x:Name="StepPill5" Content="6 · Clusters" Tag="5" Style="{StaticResource ChipButton}" Padding="6,5" FontSize="10" Click="StepPill_Click"/>
+                        </UniformGrid>
+                    </StackPanel>
+
+                    <!-- Bottom Navigation Bar -->
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="BtnBack" Content="← Back" Style="{StaticResource BtnGhost}" Padding="14,7" Margin="0,0,8,0" Click="BtnBack_Click" IsEnabled="False"/>
+                            <Button x:Name="BtnNext" Content="Next Step →" Style="{StaticResource BtnPrimary}" Padding="18,7" Click="BtnNext_Click"/>
+                            <Button x:Name="BtnFinish" Content="✦ Finish &amp; Launch DevCtl" Style="{StaticResource BtnPrimary}" Padding="18,7" Visibility="Collapsed" Click="BtnFinish_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="TxtStatusMsg" Text="Non-destructive setup · existing user files are never moved or deleted."
+                                   Style="{StaticResource Text.Meta}" FontSize="10.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+
+                    <!-- Step Content Container -->
+                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                            BorderThickness="1" CornerRadius="7" Padding="18,16">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <Grid x:Name="StepHost">
+
+                                <!-- ==================== STEP 1: WORKSPACE & PREVIEW ==================== -->
+                                <StackPanel x:Name="Step0Workspace" Visibility="Visible">
+                                    <TextBlock Text="WORKSPACE MODE" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="CardModeExisting" Grid.Column="0" Background="{StaticResource Surface.Raised}"
+                                                BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1.4" CornerRadius="6" Padding="12" Cursor="Hand"
+                                                MouseLeftButtonDown="CardModeExisting_Click">
+                                            <StackPanel>
+                                                <RadioButton x:Name="RadModeExisting" GroupName="WsMode" Content="Integrate Existing Folder" IsChecked="True"
+                                                             FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" Click="WsMode_Changed"/>
+                                                <TextBlock Text="Point DevCtl at your current dev/Projects folder. Scans nested &amp; flat repos read-only without moving files."
+                                                           Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="20,4,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border x:Name="CardModeFresh" Grid.Column="2" Background="{StaticResource Surface.Raised}"
+                                                BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="12" Cursor="Hand"
+                                                MouseLeftButtonDown="CardModeFresh_Click">
+                                            <StackPanel>
+                                                <RadioButton x:Name="RadModeFresh" GroupName="WsMode" Content="Create Fresh Workspace"
+                                                             FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" Click="WsMode_Changed"/>
+                                                <TextBlock Text="Scaffolds a clean workspace root with canonical systems/, web/, python/genai/, and academic/ folders."
+                                                           Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="20,4,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <TextBlock Text="PRIMARY WORKSPACE ROOT (DEV ROOT)" Style="{StaticResource Text.Section}" Margin="0,0,0,5"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtDevRoot" Grid.Column="0" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" Padding="9,6" TextChanged="TxtDevRoot_TextChanged"/>
+                                        <Button Grid.Column="2" Content="Browse…" Style="{StaticResource BtnSecondary}" Padding="12,6" Click="BtnBrowseDevRoot_Click"/>
+                                    </Grid>
+
+                                    <TextBlock Text="OBSIDIAN VAULTS ROOT (OPTIONAL)" Style="{StaticResource Text.Section}" Margin="0,0,0,5"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtVaultsRoot" Grid.Column="0" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" Padding="9,6"/>
+                                        <Button Grid.Column="2" Content="Browse…" Style="{StaticResource BtnGhost}" Padding="12,6" Click="BtnBrowseVaults_Click"/>
+                                    </Grid>
+
+                                    <CheckBox x:Name="ChkCanonicalSubdirs" Content="Ensure canonical category folders exist (systems/, web/, python/genai/, academic/)"
+                                              IsChecked="False" FontSize="11" Foreground="{StaticResource Text.Secondary}" Margin="0,0,0,12"/>
+
+                                    <!-- Live Read-Only Workspace Preview Box -->
+                                    <Border Background="{StaticResource Surface.Base}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                                            BorderThickness="1" CornerRadius="6" Padding="12,10">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,5">
+                                                <TextBlock x:Name="TxtPreviewCount" DockPanel.Dock="Right" Text="Scanning…" FontFamily="{StaticResource Font.Mono}"
+                                                           FontSize="10" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                                                <TextBlock Text="LIVE READ-ONLY WORKSPACE PREVIEW" Style="{StaticResource Text.Section}" FontSize="9.5"/>
+                                            </DockPanel>
+                                            <TextBlock x:Name="TxtPreviewFolders" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5"
+                                                       Foreground="{StaticResource Text.Primary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="TxtPreviewRepos" Text="" Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- ==================== STEP 2: TOOLCHAIN CHECK ==================== -->
+                                <StackPanel x:Name="Step1Toolchain" Visibility="Collapsed">
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button x:Name="BtnRescanTools" DockPanel.Dock="Right" Content="↻ Rescan Toolchain" Style="{StaticResource BtnSecondary}"
+                                                Padding="10,4" FontSize="10.5" Click="BtnRescanTools_Click"/>
+                                        <StackPanel>
+                                            <TextBlock Text="LOCAL DEVELOPER TOOLCHAIN PROBE" Style="{StaticResource Text.Section}"/>
+                                            <TextBlock x:Name="TxtToolchainSummary" Text="Probing installed developer tools on PATH…"
+                                                       Style="{StaticResource Text.Meta}" FontSize="10.5" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <ItemsControl x:Name="LstWizardTools" Margin="0,0,0,12">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}"
+                                                        BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,6,6">
+                                                    <DockPanel>
+                                                        <Border DockPanel.Dock="Right" Background="{Binding BadgeBg}" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding BadgeText}" FontFamily="{StaticResource Font.Mono}" FontSize="8.5" FontWeight="Bold" Foreground="{Binding BadgeFg}"/>
+                                                        </Border>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding VersionText}" Style="{StaticResource Text.Mono}" FontSize="9" Foreground="{StaticResource Text.Muted}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Border Background="{StaticResource Surface.Base}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="11,9">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Copy Install Cmd" Style="{StaticResource BtnGhost}" Padding="9,4" FontSize="10"
+                                                    Click="BtnCopyToolchainHint_Click" VerticalAlignment="Center"/>
+                                            <StackPanel>
+                                                <TextBlock Text="LENIENT SETUP — ONLY GIT IS RECOMMENDED" Style="{StaticResource Text.Section}" FontSize="9" Foreground="{StaticResource Accent.Meridian}"/>
+                                                <TextBlock x:Name="TxtInstallHint" Text="winget install Git.Git Microsoft.PowerShell astral-sh.uv GitHub.cli"
+                                                           Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Secondary}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- ==================== STEP 3: PYTHON ENVIRONMENT STRATEGY ==================== -->
+                                <StackPanel x:Name="Step2Python" Visibility="Collapsed">
+                                    <TextBlock Text="PYTHON ENVIRONMENT STRATEGY" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
+
+                                    <Border x:Name="BannerPythonStub" Visibility="Collapsed" Background="{StaticResource Semantic.WarningSoft}"
+                                            BorderBrush="{StaticResource Semantic.Warning}" BorderThickness="1" CornerRadius="6" Padding="11,8" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="⚠ WINDOWS STORE PYTHON STUB DETECTED ON PATH" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Semantic.Warning}"/>
+                                            <TextBlock Text="WindowsApps\python.exe is shadowing Python. Disable App Execution Aliases in Windows Settings or use `uv` to manage Python cleanly."
+                                                       Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1.2" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <RadioButton x:Name="RadPyShared" GroupName="PyStrat" Content="Universal Shared Workspace .venv (uv)  ·  Recommended" IsChecked="True"
+                                                         FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                            <TextBlock x:Name="TxtPySharedDetail" Text="Maintains one shared uv-managed dev\.venv pool (prevents multi-GB PyTorch/CUDA duplicates). Projects needing custom versions can still spawn scoped .venvs."
+                                                       Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="20,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <RadioButton x:Name="RadPyLocal" GroupName="PyStrat" Content="Per-Project Local .venv Folders Only"
+                                                         FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                            <TextBlock Text="Does not create a root shared .venv. Each Python repository manages its own isolated virtual environment."
+                                                       Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="20,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="12">
+                                        <StackPanel>
+                                            <RadioButton x:Name="RadPySkip" GroupName="PyStrat" Content="Skip Python Setup (Not using Python / ML)"
+                                                         FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                            <TextBlock Text="Leaves Python environment creation untouched. You can configure Python Envs anytime inside Meridian."
+                                                       Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="20,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- ==================== STEP 4: GIT IDENTITY (GSW vs GCM) ==================== -->
+                                <StackPanel x:Name="Step3Git" Visibility="Collapsed">
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Border DockPanel.Dock="Right" Background="{StaticResource Surface.Base}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="3">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="BtnWizGitGsw" Content="DevCtl gsw (Multi-Account)" Style="{StaticResource ChipButtonActive}" Padding="10,4" FontSize="10.5" Click="BtnWizGitGsw_Click" Margin="0,0,3,0"/>
+                                                <Button x:Name="BtnWizGitGcm" Content="Native Git GCM" Style="{StaticResource ChipButton}" Padding="10,4" FontSize="10.5" Click="BtnWizGitGcm_Click"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="GIT IDENTITY MANAGEMENT" Style="{StaticResource Text.Section}"/>
+                                            <TextBlock Text="Opt out to native Git Credential Manager anytime." Style="{StaticResource Text.Meta}" FontSize="10.5"/>
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <Border x:Name="PanelWizGcmNote" Visibility="Collapsed" Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Accent.VectorBorder}" BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,6,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="NATIVE GIT CREDENTIAL MANAGER (GCM) SELECTED" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                                            <TextBlock Text="DevCtl will NOT override per-repo Git user.name, user.email, or credential usernames. Git handles authentication natively using your global config and GCM."
+                                                       Style="{StaticResource Text.Meta}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <StackPanel x:Name="PanelWizGswForm">
+                                        <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="PRIMARY ACCOUNT (PERSONAL) — PREFILLED FROM GIT GLOBAL CONFIG" Style="{StaticResource Text.Section}" FontSize="9" Foreground="{StaticResource Accent.Vector}" Margin="0,0,0,8"/>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Author Name" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitPriName" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Author Email" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitPriEmail" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="4">
+                                                        <TextBlock Text="GitHub Username" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitPriGh" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <CheckBox x:Name="ChkAddSecondaryGit" Content="Configure a secondary Git account (e.g. academic or work) + folder pin"
+                                                  FontSize="11" Foreground="{StaticResource Text.Secondary}" Click="ChkAddSecondaryGit_Click" Margin="0,0,0,8"/>
+
+                                        <Border x:Name="PanelSecondaryGit" Visibility="Collapsed" Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="0.7*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Profile ID" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitSecId" Text="work" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Author Name" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitSecName" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="4">
+                                                        <TextBlock Text="Author Email" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitSecEmail" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="GitHub Username" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitSecGh" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Auto-Pin Workspace Folder (optional)" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="TxtGitSecFolder" Text="academic" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- ==================== STEP 5: OPTIONAL CONNECTORS ==================== -->
+                                <StackPanel x:Name="Step4Connectors" Visibility="Collapsed">
+                                    <TextBlock Text="OPTIONAL ECOSYSTEM CONNECTORS" Style="{StaticResource Text.Section}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Unchecked integrations stay cleanly disabled with zero background probes or CLI noise."
+                                               Style="{StaticResource Text.Meta}" FontSize="10.5" Margin="0,0,0,12"/>
+
+                                    <ItemsControl x:Name="LstWizConnectors">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}"
+                                                        BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
+                                                    <DockPanel>
+                                                        <Border DockPanel.Dock="Right" Background="{Binding BadgeBg}" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                            <TextBlock Text="{Binding BadgeText}" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{Binding BadgeFg}"/>
+                                                        </Border>
+                                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Text.Meta}" FontSize="10.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- ==================== STEP 6: STARTER CLUSTERS & PREFERENCES ==================== -->
+                                <StackPanel x:Name="Step5Clusters" Visibility="Collapsed">
+                                    <TextBlock Text="PROJECT CLUSTERS &amp; MOTION PREFERENCES" Style="{StaticResource Text.Section}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Built-in clusters (Python/ML, .NET 8, Web/Node, Systems) are ready automatically. Pick any extra clusters you plan to work with:"
+                                               Style="{StaticResource Text.Meta}" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                                    <ItemsControl x:Name="LstWizClusters" Margin="0,0,0,14">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}"
+                                                        BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,8,8">
+                                                    <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" VerticalContentAlignment="Center">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Ellipse Width="9" Height="9" Fill="{Binding ColorBrush}" Margin="0,0,7,0"/>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold"/>
+                                                                <TextBlock Text="{Binding SubdirLabel}" Style="{StaticResource Text.Mono}" FontSize="9" Foreground="{StaticResource Text.Muted}"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </CheckBox>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Border Background="{StaticResource Surface.Raised}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkWizAnimations" Content="Enable smooth GPU-accelerated page transitions &amp; canvas glides (can be changed anytime in Settings)"
+                                                  IsChecked="True" FontSize="11" Foreground="{StaticResource Text.Primary}"/>
+                                    </Border>
+
+                                    <Border Background="{StaticResource Surface.Base}" BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="6" Padding="12,10">
+                                        <StackPanel>
+                                            <TextBlock Text="READY TO APPLY CONFIGURATION" Style="{StaticResource Text.Section}" FontSize="9.5" Foreground="{StaticResource Accent.Forge}" Margin="0,0,0,5"/>
+                                            <TextBlock x:Name="TxtFinalSummary" Text="" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                            </Grid>
+                        </ScrollViewer>
+                    </Border>
+                </DockPanel>
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

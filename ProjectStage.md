@@ -54,7 +54,7 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] **Phase 0 (`v0.9.5`):** Code Health, Security & Redundancy Audit (ReDoS timeouts, symlink blocks, XXE guard, OSV caps, CTS leak fixes)
 - [x] **Phase 1 (`v0.9.6`):** Dynamic Multi-Drive/GPU Hardware, De-Hardcoded Workspace Roots (`DEVCTL_DATA_DIR`, dynamic root heuristics), Standalone `gsw` Repo + Native GCM Opt-Out, Optional Connectors (`mlbridge devctl-init` handshake, Kaggle/Antigravity/Obsidian toggles) & Folder Account Pinning
 - [x] **Phase 2 (`v0.9.7`):** Intelligence Repo Visualizer (Radial Constellation expandable folder/file canvas + Deeper Heuristics intra-repo dependency/config/test-target toggle)
-- [ ] **Phase 3 (`v0.9.8`):** Inno Setup 6 Windows Installer (`PrivilegesRequired=lowest`) + C# Phase 2 First-Run Onboarding Wizard
+- [x] **Phase 3 (`v0.9.8`):** Inno Setup 6 Windows Installer (`PrivilegesRequired=lowest`, `asInvoker`, User PATH + bundled `gsw` shim) + C# 6-Step Phase 2 First-Run Onboarding Wizard (`--onboarding` & `DEVCTL_DATA_DIR`)
 - [ ] **Phase 4 (`v1.0.0`):** `.NET 10` LTS Upgrade + Linux Avalonia UI Port
 - [ ] **Phase 5 (`v1.0.0`):** Clean-Machine & Cross-Platform Verification Matrix
 

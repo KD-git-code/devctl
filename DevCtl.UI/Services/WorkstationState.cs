@@ -80,6 +80,7 @@ public sealed class WorkstationState
     public event Action<string, string?>? NavigateWithTabRequested;
     public event Action? OpenNewProjectWizardRequested;
     public event Action<string?>? OpenCloneRepoWizardRequested;
+    public event Action? OpenOnboardingWizardRequested;
     public event Action<string>? OperationDrawerRevealRequested;
 
     public Func<PermissionPromptRequest, PermissionPromptOutcome>? PermissionPrompter
@@ -168,6 +169,8 @@ public sealed class WorkstationState
     }
 
     public void RequestOpenCloneWizard(string? defaultScope = null) => OpenCloneRepoWizardRequested?.Invoke(defaultScope);
+
+    public void RequestOpenOnboardingWizard() => OpenOnboardingWizardRequested?.Invoke();
 
     public PermissionPromptOutcome AskPermission(PermissionPromptRequest req)
         => Operations.PermissionPrompter?.Invoke(req) ?? PermissionPromptOutcome.Cancelled;
@@ -352,6 +355,19 @@ public sealed class WorkstationState
         AutoUpdater.ReloadWatchersIfEnabled();
         await RefreshAllAsync(silent: true);
         return (true, $"Workspace root updated to {Config.DevRoot}");
+    }
+
+    public async Task ReloadAfterOnboardingAsync()
+    {
+        Config = DevCtlConfig.CreateDefault(Db.GetConfiguredDevRoot(), Db.GetConfiguredVaultsRoot());
+        ConnectorRegistry = new ConnectorRegistryService(Config, Db);
+        GitIdentityMode = Db.GetGitIdentityMode();
+        Clusters = Db.GetClusters();
+        Cache.InvalidatePrefix("workspace.");
+        Cache.InvalidatePrefix("intelligence.graph");
+        Cache.InvalidatePrefix("meridian.");
+        AutoUpdater.ReloadWatchersIfEnabled();
+        await RefreshAllAsync(silent: true);
     }
 
     public void ReloadClusters()

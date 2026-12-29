@@ -30,16 +30,65 @@ public partial class IntelligenceView
     private static readonly SolidColorBrush RepoConfigPulseStroke = Freeze(Color.FromRgb(252, 224, 162));
     private static readonly SolidColorBrush RepoFolderBg = Freeze(Color.FromRgb(25, 24, 33));
     private static readonly SolidColorBrush RepoFileBg = Freeze(Color.FromRgb(19, 18, 24));
+    private static readonly SolidColorBrush RepoFileTestBg = Freeze(Color.FromRgb(0x21, 0x18, 0x17));
+    private static readonly SolidColorBrush RepoFileConfigBg = Freeze(Color.FromRgb(0x1E, 0x1B, 0x14));
+    private static readonly SolidColorBrush RepoFileNotebookBg = Freeze(Color.FromRgb(0x16, 0x20, 0x22));
+    private static readonly SolidColorBrush RepoFileMarkdownBg = Freeze(Color.FromRgb(0x1A, 0x1B, 0x22));
     private static readonly SolidColorBrush RepoRootBg = Freeze(Color.FromRgb(28, 25, 34));
+    private static readonly SolidColorBrush ForgeCopperBrush = Freeze(Color.FromRgb(0xD2, 0x86, 0x5C));
+    private static readonly SolidColorBrush AmberBrassBrush = Freeze(Color.FromRgb(0xD9, 0xA8, 0x5B));
+    private static readonly SolidColorBrush MeridianTealBrush = Freeze(Color.FromRgb(0x59, 0xAF, 0xA7));
+    private static readonly SolidColorBrush SlateAlloyBrush = Freeze(Color.FromRgb(0x7E, 0x93, 0xB8));
+    private static readonly SolidColorBrush DogEarCutBrush = Freeze(Color.FromRgb(0x12, 0x11, 0x17));
     private static readonly SolidColorBrush GitModBrush = Freeze(Color.FromRgb(230, 176, 86));
     private static readonly SolidColorBrush GitAddBrush = Freeze(Color.FromRgb(102, 194, 138));
     private static readonly SolidColorBrush GitDelBrush = Freeze(Color.FromRgb(222, 106, 106));
+
+    private static readonly DoubleCollection TestDashArray = FreezeDashes(4, 2.5);
+    private static readonly DoubleCollection ApertureDashArray = FreezeDashes(3, 2.5);
+
+    private static readonly Geometry CornerReticleTopLeftGeo = FreezeGeo("M0,10 L0,0 L10,0");
+    private static readonly Geometry CornerReticleBottomRightGeo = FreezeGeo("M10,0 L10,10 L0,10");
+    private static readonly Geometry FolderClosedGeo = FreezeGeo("M0,2 C0,0.9 0.9,0 2,0 L5.5,0 L7.2,2 L12,2 C13.1,2 14,2.9 14,4 L14,10 C14,11.1 13.1,12 12,12 L2,12 C0.9,12 0,11.1 0,10 Z");
+    private static readonly Geometry FolderOpenGeo = FreezeGeo("M0,2 C0,0.9 0.9,0 2,0 L5.2,0 L6.8,2 L12,2 C12.9,2 13.6,2.6 13.8,3.4 L2.6,3.4 L0.4,10.5 L0,10 Z M2.9,4.6 L14.4,4.6 L12.5,11.2 C12.3,11.7 11.8,12 11.2,12 L1.4,12 C0.7,12 0.2,11.3 0.4,10.6 Z");
+    private static readonly Geometry DogEarCutGeo = FreezeGeo("M0,0 L9,0 L9,9 Z");
+    private static readonly Geometry DogEarFoldGeo = FreezeGeo("M0,0 L0,9 L9,9 Z");
+
+    private static DoubleCollection FreezeDashes(params double[] values)
+    {
+        var dc = new DoubleCollection(values);
+        dc.Freeze();
+        return dc;
+    }
+
+    private static Geometry FreezeGeo(string pathData)
+    {
+        var geo = Geometry.Parse(pathData);
+        geo.Freeze();
+        return geo;
+    }
+
+    private static string GetFolderSemanticHex(string folderName)
+    {
+        var lower = (folderName ?? "").Trim().ToLowerInvariant();
+        if (lower is "src" or "app" or "lib" or "core")
+            return "#59AFA7"; // Meridian Teal
+        if (lower is "test" or "tests" or "__tests__" || lower.EndsWith(".tests", StringComparison.Ordinal))
+            return "#D2865C"; // Forge Copper
+        if (lower is "docs" or ".github" or "assets" or "resources")
+            return "#74A1C8"; // Vector Blue
+        if (lower is "scripts" or "installer" or "tools" or "config" or "infra")
+            return "#D9A85B"; // Amber Brass
+        return "#7E93B8"; // Slate Alloy
+    }
 
     private sealed class RepoNodeVisual
     {
         public required RepoTreeNode Model { get; init; }
         public required Border Root { get; init; }
+        public required Border HighlightBorder { get; init; }
         public required Border GlowRing { get; init; }
+        public Shape? DashedBorder { get; init; }
         public required Brush AccentBrush { get; init; }
         public required Brush RestBorderBrush { get; init; }
         public double X { get; set; }
@@ -362,37 +411,26 @@ public partial class IntelligenceView
         }
     }
 
-    private static (double W, double H) GetRepoNodeSize(RepoTreeNode node) => node.Kind switch
-    {
-        RepoNodeKind.RepoRoot => (186, 66),
-        RepoNodeKind.Folder => (166, 46),
-        _ => (168, 42)
-    };
+    private static (double W, double H) GetRepoNodeSize(RepoTreeNode node)
+        => RepoVisualizerService.GetNodeFootprint(node.Kind);
 
     private RepoNodeVisual CreateRepoNodeVisual(RepoTreeNode node, double x, double y, double w, double h)
     {
-        var accent = node.Kind == RepoNodeKind.RepoRoot
-            ? GetFrozenHexBrush(_repoSnapshot?.ClusterColorHex, 255, "#59AFA7")
-            : node.Kind == RepoNodeKind.Folder
-                ? GetFrozenHexBrush("#7E93B8")
-                : GetFrozenHexBrush(node.ColorHex, 255, "#8E9BB8");
+        if (node.Kind == RepoNodeKind.RepoRoot)
+            return CreateRepoRootVisual(node, x, y, w, h);
+        if (node.Kind == RepoNodeKind.Folder)
+            return CreateRepoFolderVisual(node, x, y, w, h);
+        return CreateRepoFileVisual(node, x, y, w, h);
+    }
 
-        var soft = node.Kind == RepoNodeKind.RepoRoot
-            ? GetFrozenHexBrush(_repoSnapshot?.ClusterColorHex, 42, "#59AFA7")
-            : node.Kind == RepoNodeKind.Folder
-                ? GetFrozenHexBrush("#7E93B8", 34)
-                : GetFrozenHexBrush(node.ColorHex, 38, "#8E9BB8");
-
-        bool isExpandedFolder = node.Kind == RepoNodeKind.Folder && _repoExpandedFolders.Contains(node.Id);
-        var restBorder = node.Kind == RepoNodeKind.RepoRoot
-            ? accent
-            : isExpandedFolder
-                ? GetFrozenHexBrush("#7E93B8", 130)
-                : UiRes.Brush("Border.Subtle");
+    private RepoNodeVisual CreateRepoRootVisual(RepoTreeNode node, double x, double y, double w, double h)
+    {
+        var accent = GetFrozenHexBrush(_repoSnapshot?.ClusterColorHex, 255, "#59AFA7");
+        var reticleBrush = GetFrozenHexBrush(_repoSnapshot?.ClusterColorHex, 155, "#59AFA7");
 
         var glowRing = new Border
         {
-            CornerRadius = new CornerRadius(node.Kind == RepoNodeKind.RepoRoot ? 14 : 6),
+            CornerRadius = new CornerRadius(14),
             BorderBrush = accent,
             BorderThickness = new Thickness(1.6),
             Opacity = 0.0,
@@ -404,73 +442,267 @@ public partial class IntelligenceView
         {
             Width = w,
             Height = h,
-            CornerRadius = new CornerRadius(node.Kind == RepoNodeKind.RepoRoot ? 12 : 6),
-            Background = node.Kind == RepoNodeKind.RepoRoot ? RepoRootBg
-                : node.Kind == RepoNodeKind.Folder ? RepoFolderBg : RepoFileBg,
-            BorderBrush = restBorder,
-            BorderThickness = new Thickness(node.Kind == RepoNodeKind.RepoRoot ? 1.6 : 1.05),
+            CornerRadius = new CornerRadius(12),
+            Background = RepoRootBg,
+            BorderBrush = accent,
+            BorderThickness = new Thickness(1.6),
             Cursor = Cursors.Hand
         };
 
         var rootGrid = new Grid();
         rootGrid.Children.Add(glowRing);
 
-        var innerClip = new Border { CornerRadius = card.CornerRadius, ClipToBounds = true };
+        var innerClip = new Border { CornerRadius = new CornerRadius(10.5), ClipToBounds = true };
         var innerGrid = new Grid();
 
-        if (node.Kind == RepoNodeKind.RepoRoot)
+        // Gradient top accent bar (Accent.MeridianForgeStripe)
+        innerGrid.Children.Add(new Border
         {
-            innerGrid.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Top, Height = 2.5, Background = accent });
-        }
-        else if (node.Kind == RepoNodeKind.Folder)
-        {
-            innerGrid.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 3.0, Background = accent });
-        }
+            VerticalAlignment = VerticalAlignment.Top,
+            Height = 3.0,
+            Background = UiRes.Brush("Accent.MeridianForgeStripe"),
+            IsHitTestVisible = false
+        });
 
-        var dock = new DockPanel { Margin = new Thickness(8, 5, 8, 5) };
-
-        // Left: VS Code-style file extension pill OR Folder expand chevron
-        if (node.Kind == RepoNodeKind.Folder)
+        // Corner L-reticles (top-left + bottom-right)
+        innerGrid.Children.Add(new WpfPath
         {
-            var chevron = new TextBlock
-            {
-                Text = isExpandedFolder ? "▾" : "▸",
-                FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
-                FontSize = 11,
-                FontWeight = FontWeights.Bold,
-                Foreground = accent,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(2, 0, 6, 0)
-            };
-            DockPanel.SetDock(chevron, Dock.Left);
-            dock.Children.Add(chevron);
-        }
-        else if (node.Kind == RepoNodeKind.File)
+            Data = CornerReticleTopLeftGeo,
+            Stroke = reticleBrush,
+            StrokeThickness = 1.25,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(5, 6, 0, 0),
+            IsHitTestVisible = false
+        });
+        innerGrid.Children.Add(new WpfPath
         {
-            var badge = new Border
-            {
-                Background = soft,
-                BorderBrush = GetFrozenHexBrush(node.ColorHex, 110, "#8E9BB8"),
-                BorderThickness = new Thickness(0.8),
-                CornerRadius = new CornerRadius(3),
-                Padding = new Thickness(4, 1, 4, 1),
-                Margin = new Thickness(0, 0, 7, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            badge.Child = new TextBlock
-            {
-                Text = node.BadgeText,
-                FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
-                FontSize = 8.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = accent
-            };
-            DockPanel.SetDock(badge, Dock.Left);
-            dock.Children.Add(badge);
-        }
+            Data = CornerReticleBottomRightGeo,
+            Stroke = reticleBrush,
+            StrokeThickness = 1.25,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 5, 5),
+            IsHitTestVisible = false
+        });
 
-        // Right: Folder child count pill OR File TEST/CFG micro-tag
-        if (node.Kind == RepoNodeKind.Folder && node.TotalDescendantFiles > 0)
+        var dock = new DockPanel { Margin = new Thickness(11, 8, 11, 6) };
+
+        // Left machined Aperture Emblem (28x28)
+        var aperture = new Grid
+        {
+            Width = 28,
+            Height = 28,
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        aperture.Children.Add(new Ellipse
+        {
+            Width = 26,
+            Height = 26,
+            Stroke = accent,
+            StrokeThickness = 1.1,
+            Opacity = 0.85,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        aperture.Children.Add(new Ellipse
+        {
+            Width = 16,
+            Height = 16,
+            Stroke = accent,
+            StrokeThickness = 1.0,
+            StrokeDashArray = ApertureDashArray,
+            Opacity = 0.72,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        // 4 cardinal crosshair ticks
+        aperture.Children.Add(new Border { Width = 1.2, Height = 4.2, Background = accent, Opacity = 0.9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top });
+        aperture.Children.Add(new Border { Width = 1.2, Height = 4.2, Background = accent, Opacity = 0.9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom });
+        aperture.Children.Add(new Border { Width = 4.2, Height = 1.2, Background = accent, Opacity = 0.9, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
+        aperture.Children.Add(new Border { Width = 4.2, Height = 1.2, Background = accent, Opacity = 0.9, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        // Center dot
+        aperture.Children.Add(new Ellipse
+        {
+            Width = 5.5,
+            Height = 5.5,
+            Fill = accent,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        DockPanel.SetDock(aperture, Dock.Left);
+        dock.Children.Add(aperture);
+
+        // Center text stack
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        stack.Children.Add(new TextBlock
+        {
+            Text = "REPO ROOT",
+            FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+            FontSize = 8,
+            FontWeight = FontWeights.Bold,
+            Foreground = accent
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = node.Name,
+            FontFamily = (FontFamily)Application.Current.Resources["Font.UI"],
+            FontSize = 13.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = UiRes.Brush("Text.Primary"),
+            Margin = new Thickness(0, 1, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = $"{_repoSnapshot?.TotalFiles ?? 0} files · {CodeMetricsService.FormatLoc(_repoSnapshot?.TotalLoc ?? 0)} LOC",
+            FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+            FontSize = 8.8,
+            Foreground = UiRes.Brush("Text.Muted"),
+            Margin = new Thickness(0, 1.5, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+
+        dock.Children.Add(stack);
+        innerGrid.Children.Add(dock);
+        innerClip.Child = innerGrid;
+        rootGrid.Children.Add(innerClip);
+
+        card.Child = rootGrid;
+        Canvas.SetLeft(card, x);
+        Canvas.SetTop(card, y);
+
+        var nv = new RepoNodeVisual
+        {
+            Model = node,
+            Root = card,
+            HighlightBorder = card,
+            GlowRing = glowRing,
+            AccentBrush = accent,
+            RestBorderBrush = accent,
+            X = x,
+            Y = y,
+            Width = w,
+            Height = h
+        };
+        WireRepoNodeEvents(nv);
+        return nv;
+    }
+
+    private RepoNodeVisual CreateRepoFolderVisual(RepoTreeNode node, double x, double y, double w, double h)
+    {
+        var semHex = GetFolderSemanticHex(node.Name);
+        var accent = GetFrozenHexBrush(semHex, 255, "#7E93B8");
+        var soft = GetFrozenHexBrush(semHex, 36, "#7E93B8");
+        var tabBg = GetFrozenHexBrush(semHex, 46, "#7E93B8");
+        var tabBorder = GetFrozenHexBrush(semHex, 138, "#7E93B8");
+
+        bool isExpandedFolder = _repoExpandedFolders.Contains(node.Id);
+        var restBorder = isExpandedFolder
+            ? GetFrozenHexBrush(semHex, 145, "#7E93B8")
+            : GetFrozenHexBrush(semHex, 78, "#7E93B8");
+
+        // Transparent outer wrapper holding 2-row Grid (Row 0 = 8px tab, Row 1 = folder body)
+        var wrapper = new Border
+        {
+            Width = w,
+            Height = h,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand
+        };
+
+        var outerGrid = new Grid();
+        outerGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
+        outerGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        // Top-left protruding Folder Tab (overlaps body top by 1px cleanly)
+        var tab = new Border
+        {
+            Width = 56,
+            Height = 9,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 0, -1),
+            CornerRadius = new CornerRadius(4, 4, 0, 0),
+            Background = tabBg,
+            BorderBrush = tabBorder,
+            BorderThickness = new Thickness(1.05, 1.05, 1.05, 0),
+            IsHitTestVisible = false
+        };
+        Grid.SetRow(tab, 0);
+        Panel.SetZIndex(tab, 2);
+        outerGrid.Children.Add(tab);
+
+        // GlowRing wraps the folder body cleanly inside Row 1
+        var glowRing = new Border
+        {
+            CornerRadius = new CornerRadius(2, 8, 8, 8),
+            BorderBrush = accent,
+            BorderThickness = new Thickness(1.6),
+            Opacity = 0.0,
+            IsHitTestVisible = false,
+            Margin = new Thickness(-3)
+        };
+        Grid.SetRow(glowRing, 1);
+        outerGrid.Children.Add(glowRing);
+
+        // Main folder body
+        var bodyBorder = new Border
+        {
+            CornerRadius = new CornerRadius(0, 6, 6, 6),
+            Background = RepoFolderBg,
+            BorderBrush = restBorder,
+            BorderThickness = new Thickness(1.05)
+        };
+        Grid.SetRow(bodyBorder, 1);
+
+        var innerClip = new Border { CornerRadius = new CornerRadius(0, 5, 5, 5), ClipToBounds = true };
+        var innerGrid = new Grid();
+        innerGrid.Children.Add(new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Width = 3.0,
+            Background = accent,
+            IsHitTestVisible = false
+        });
+
+        var dock = new DockPanel { Margin = new Thickness(9, 4, 8, 4) };
+
+        // Left: Crisp vector Folder Icon Path + chevron
+        var iconStack = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        iconStack.Children.Add(new WpfPath
+        {
+            Data = isExpandedFolder ? FolderOpenGeo : FolderClosedGeo,
+            Fill = accent,
+            Width = 14,
+            Height = 12,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+            IsHitTestVisible = false
+        });
+        iconStack.Children.Add(new TextBlock
+        {
+            Text = isExpandedFolder ? "▾" : "▸",
+            FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            Foreground = accent,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        DockPanel.SetDock(iconStack, Dock.Left);
+        dock.Children.Add(iconStack);
+
+        // Right: Descendant file count pill
+        if (node.TotalDescendantFiles > 0)
         {
             var cntPill = new Border
             {
@@ -491,13 +723,373 @@ public partial class IntelligenceView
             DockPanel.SetDock(cntPill, Dock.Right);
             dock.Children.Add(cntPill);
         }
-        else if (node.Kind == RepoNodeKind.File && (node.IsTestFile || node.IsConfigFile))
+
+        // Center: Folder name + metadata subline
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        stack.Children.Add(new TextBlock
         {
-            var tagColor = node.IsTestFile ? UiRes.Brush("Accent.Forge") : RepoConfigEdgeStroke;
-            var tagBg = node.IsTestFile ? UiRes.Brush("Accent.ForgeSoft") : GetFrozenHexBrush("#D9A85B", 34);
+            Text = node.Name,
+            FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+            FontSize = 10.8,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = UiRes.Brush("Text.Primary"),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = isExpandedFolder ? $"{node.DirectChildCount} items · open" : $"{node.DirectChildCount} items · collapsed",
+            FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+            FontSize = 8.6,
+            Foreground = UiRes.Brush("Text.Muted"),
+            Margin = new Thickness(0, 1.5, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        dock.Children.Add(stack);
+
+        innerGrid.Children.Add(dock);
+        innerClip.Child = innerGrid;
+        bodyBorder.Child = innerClip;
+        outerGrid.Children.Add(bodyBorder);
+
+        wrapper.Child = outerGrid;
+        Canvas.SetLeft(wrapper, x);
+        Canvas.SetTop(wrapper, y);
+
+        var nv = new RepoNodeVisual
+        {
+            Model = node,
+            Root = wrapper,
+            HighlightBorder = bodyBorder,
+            GlowRing = glowRing,
+            AccentBrush = accent,
+            RestBorderBrush = restBorder,
+            X = x,
+            Y = y,
+            Width = w,
+            Height = h
+        };
+        WireRepoNodeEvents(nv);
+        return nv;
+    }
+
+    private RepoNodeVisual CreateRepoFileVisual(RepoTreeNode node, double x, double y, double w, double h)
+    {
+        var ext = (node.Extension ?? "").Trim().ToLowerInvariant();
+        bool isTest = node.IsTestFile;
+        bool isConfig = !isTest && node.IsConfigFile;
+        bool isNotebook = !isTest && !isConfig && ext == ".ipynb";
+        bool isMarkdown = !isTest && !isConfig && ext == ".md";
+        bool isSource = !isTest && !isConfig && !isNotebook && !isMarkdown;
+
+        Brush accent;
+        Brush bg;
+        Brush restBorder;
+        if (isTest)
+        {
+            accent = ForgeCopperBrush;
+            bg = RepoFileTestBg;
+            restBorder = GetFrozenHexBrush("#D2865C", 130);
+        }
+        else if (isConfig)
+        {
+            accent = AmberBrassBrush;
+            bg = RepoFileConfigBg;
+            restBorder = GetFrozenHexBrush("#D9A85B", 115);
+        }
+        else if (isNotebook)
+        {
+            accent = MeridianTealBrush;
+            bg = RepoFileNotebookBg;
+            restBorder = GetFrozenHexBrush("#59AFA7", 115);
+        }
+        else if (isMarkdown)
+        {
+            accent = SlateAlloyBrush;
+            bg = RepoFileMarkdownBg;
+            restBorder = GetFrozenHexBrush("#7E93B8", 105);
+        }
+        else
+        {
+            accent = GetFrozenHexBrush(node.ColorHex, 255, "#8E9BB8");
+            bg = RepoFileBg;
+            restBorder = UiRes.Brush("Border.Subtle");
+        }
+
+        var langAccent = GetFrozenHexBrush(node.ColorHex, 255, "#8E9BB8");
+        var langSoft = GetFrozenHexBrush(node.ColorHex, 38, "#8E9BB8");
+
+        var glowRing = new Border
+        {
+            CornerRadius = new CornerRadius(7),
+            BorderBrush = accent,
+            BorderThickness = new Thickness(1.6),
+            Opacity = 0.0,
+            IsHitTestVisible = false,
+            Margin = new Thickness(-3)
+        };
+
+        // Test files use a dashed Rectangle overlay instead of a solid BorderStroke
+        var card = new Border
+        {
+            Width = w,
+            Height = h,
+            CornerRadius = new CornerRadius(isSource ? 5 : 5, isSource ? 2 : 5, 5, 5),
+            Background = bg,
+            BorderBrush = isTest ? Brushes.Transparent : restBorder,
+            BorderThickness = new Thickness(isTest ? 0 : 1.05),
+            Cursor = Cursors.Hand
+        };
+
+        var rootGrid = new Grid();
+        rootGrid.Children.Add(glowRing);
+
+        var innerClip = new Border
+        {
+            CornerRadius = new CornerRadius(isSource ? 4 : 4, isSource ? 1 : 4, 4, 4),
+            ClipToBounds = true
+        };
+        var innerGrid = new Grid();
+
+        Shape? dashedBorder = null;
+        if (isTest)
+        {
+            dashedBorder = new Rectangle
+            {
+                RadiusX = 5,
+                RadiusY = 5,
+                Stroke = restBorder,
+                StrokeThickness = 1.15,
+                StrokeDashArray = TestDashArray,
+                IsHitTestVisible = false
+            };
+            innerGrid.Children.Add(dashedBorder);
+        }
+        else if (isConfig)
+        {
+            // Double-hairline Amber-Brass left bracket
+            var bracket = new Grid
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 6,
+                IsHitTestVisible = false
+            };
+            bracket.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 1.5, Background = AmberBrassBrush });
+            bracket.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(3.5, 0, 0, 0), Width = 1.5, Background = AmberBrassBrush, Opacity = 0.65 });
+            bracket.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Width = 5, Height = 1.5, Background = AmberBrassBrush });
+            bracket.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left, Width = 5, Height = 1.5, Background = AmberBrassBrush });
+            innerGrid.Children.Add(bracket);
+        }
+        else if (isMarkdown)
+        {
+            // Double vertical book-spine lines
+            var spine = new Grid
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 5,
+                IsHitTestVisible = false
+            };
+            spine.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 1.5, Background = SlateAlloyBrush });
+            spine.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(3.5, 0, 0, 0), Width = 1.5, Background = SlateAlloyBrush, Opacity = 0.55 });
+            innerGrid.Children.Add(spine);
+        }
+        else if (isSource)
+        {
+            // Vibrant language-colored left vertical bar
+            innerGrid.Children.Add(new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 3.0,
+                Background = langAccent,
+                IsHitTestVisible = false
+            });
+        }
+
+        // Source Code top-right folded document corner dog-ear
+        if (isSource)
+        {
+            var dogEar = new Grid
+            {
+                Width = 9,
+                Height = 9,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false
+            };
+            dogEar.Children.Add(new WpfPath { Data = DogEarCutGeo, Fill = DogEarCutBrush });
+            dogEar.Children.Add(new WpfPath { Data = DogEarFoldGeo, Fill = GetFrozenHexBrush(node.ColorHex, 115, "#8E9BB8") });
+            innerGrid.Children.Add(dogEar);
+        }
+
+        double leftPad = (isConfig || isMarkdown) ? 10 : (isSource ? 9 : 8);
+        var dock = new DockPanel { Margin = new Thickness(leftPad, 5, isSource ? 10 : 8, 5) };
+
+        // Left category marker
+        if (isTest)
+        {
+            var diamond = new Grid
+            {
+                Width = 17,
+                Height = 17,
+                Margin = new Thickness(0, 0, 7, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            diamond.Children.Add(new Rectangle
+            {
+                Width = 12,
+                Height = 12,
+                Fill = GetFrozenHexBrush("#D2865C", 34),
+                Stroke = ForgeCopperBrush,
+                StrokeThickness = 1.0,
+                RadiusX = 1.5,
+                RadiusY = 1.5,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(45)
+            });
+            diamond.Children.Add(new TextBlock
+            {
+                Text = "✓",
+                FontSize = 8.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = ForgeCopperBrush,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, -0.5, 0, 0)
+            });
+            DockPanel.SetDock(diamond, Dock.Left);
+            dock.Children.Add(diamond);
+        }
+        else if (isConfig)
+        {
+            var cfgLeft = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            cfgLeft.Children.Add(new TextBlock
+            {
+                Text = "⚙",
+                FontSize = 10.5,
+                Foreground = AmberBrassBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0)
+            });
+            var extBadge = new Border
+            {
+                Background = GetFrozenHexBrush("#D9A85B", 30),
+                BorderBrush = GetFrozenHexBrush("#D9A85B", 110),
+                BorderThickness = new Thickness(0.8),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(3.5, 1, 3.5, 1),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            extBadge.Child = new TextBlock
+            {
+                Text = node.BadgeText,
+                FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+                FontSize = 8,
+                FontWeight = FontWeights.Bold,
+                Foreground = AmberBrassBrush
+            };
+            cfgLeft.Children.Add(extBadge);
+            DockPanel.SetDock(cfgLeft, Dock.Left);
+            dock.Children.Add(cfgLeft);
+        }
+        else if (isNotebook)
+        {
+            // 3 stacked vertical cell-bars representing Jupyter notebook cells
+            var cells = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 7, 0)
+            };
+            for (int i = 0; i < 3; i++)
+            {
+                cells.Children.Add(new Border
+                {
+                    Width = 3.5,
+                    Height = 7.5,
+                    CornerRadius = new CornerRadius(1),
+                    Background = MeridianTealBrush,
+                    Opacity = i == 1 ? 0.55 : 0.95,
+                    Margin = new Thickness(0, i == 0 ? 0 : 2, 0, 0)
+                });
+            }
+            DockPanel.SetDock(cells, Dock.Left);
+            dock.Children.Add(cells);
+        }
+        else if (isSource)
+        {
+            var badge = new Border
+            {
+                Background = langSoft,
+                BorderBrush = GetFrozenHexBrush(node.ColorHex, 115, "#8E9BB8"),
+                BorderThickness = new Thickness(0.8),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(4, 1, 4, 1),
+                Margin = new Thickness(0, 0, 7, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.Child = new TextBlock
+            {
+                Text = node.BadgeText,
+                FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+                FontSize = 8.2,
+                FontWeight = FontWeights.Bold,
+                Foreground = langAccent
+            };
+            DockPanel.SetDock(badge, Dock.Left);
+            dock.Children.Add(badge);
+        }
+
+        // Right micro-pill
+        if (isTest)
+        {
+            var rightStack = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            var tstPill = new Border
+            {
+                Background = UiRes.Brush("Accent.ForgeSoft"),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(3.5, 0.5, 3.5, 0.5),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            tstPill.Child = new TextBlock
+            {
+                Text = "TST",
+                FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+                FontSize = 7.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = ForgeCopperBrush
+            };
+            rightStack.Children.Add(tstPill);
+            rightStack.Children.Add(new TextBlock
+            {
+                Text = node.BadgeText,
+                FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+                FontSize = 7.2,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = langAccent,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 1.5, 1, 0)
+            });
+            DockPanel.SetDock(rightStack, Dock.Right);
+            dock.Children.Add(rightStack);
+        }
+        else if (isConfig || isNotebook || isMarkdown)
+        {
+            string pillText = isConfig ? "CFG" : (isNotebook ? "NB" : "MD");
+            var pillBg = isConfig ? GetFrozenHexBrush("#D9A85B", 34)
+                : isNotebook ? GetFrozenHexBrush("#59AFA7", 36)
+                : GetFrozenHexBrush("#7E93B8", 34);
             var tagPill = new Border
             {
-                Background = tagBg,
+                Background = pillBg,
                 CornerRadius = new CornerRadius(3),
                 Padding = new Thickness(4, 0.5, 4, 0.5),
                 Margin = new Thickness(4, 0, 0, 0),
@@ -505,50 +1097,43 @@ public partial class IntelligenceView
             };
             tagPill.Child = new TextBlock
             {
-                Text = node.IsTestFile ? "TST" : "CFG",
+                Text = pillText,
                 FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
                 FontSize = 8,
                 FontWeight = FontWeights.Bold,
-                Foreground = tagColor
+                Foreground = accent
             };
             DockPanel.SetDock(tagPill, Dock.Right);
             dock.Children.Add(tagPill);
         }
 
-        // Center: Name + compact metadata subline
+        // Center: filename + LOC/size subtitle
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(new TextBlock
         {
             Text = node.Name,
-            FontFamily = (FontFamily)Application.Current.Resources[node.Kind == RepoNodeKind.RepoRoot ? "Font.UI" : "Font.Mono"],
-            FontSize = node.Kind == RepoNodeKind.RepoRoot ? 13 : 10.8,
-            FontWeight = node.Kind == RepoNodeKind.File ? FontWeights.Medium : FontWeights.SemiBold,
+            FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
+            FontSize = 10.6,
+            FontWeight = FontWeights.Medium,
             Foreground = UiRes.Brush("Text.Primary"),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-
-        string sub = node.Kind switch
-        {
-            RepoNodeKind.RepoRoot => $"{_repoSnapshot?.TotalFiles ?? 0} files · {CodeMetricsService.FormatLoc(_repoSnapshot?.TotalLoc ?? 0)} LOC",
-            RepoNodeKind.Folder => isExpandedFolder ? $"{node.DirectChildCount} items · open" : $"{node.DirectChildCount} items · click to expand",
-            _ => node.LineCount > 0 ? $"{node.LineCount} LOC · {FormatBytes(node.SizeBytes)}" : FormatBytes(node.SizeBytes)
-        };
         stack.Children.Add(new TextBlock
         {
-            Text = sub,
+            Text = node.LineCount > 0 ? $"{node.LineCount} LOC · {FormatBytes(node.SizeBytes)}" : FormatBytes(node.SizeBytes),
             FontFamily = (FontFamily)Application.Current.Resources["Font.Mono"],
-            FontSize = 8.8,
+            FontSize = 8.6,
             Foreground = UiRes.Brush("Text.Muted"),
             Margin = new Thickness(0, 1.5, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-
         dock.Children.Add(stack);
+
         innerGrid.Children.Add(dock);
         innerClip.Child = innerGrid;
         rootGrid.Children.Add(innerClip);
 
-        // Git status indicator dot (top-right corner) for Modified / Added / Untracked / Deleted files
+        // Git status indicator dot (offset slightly left of dog-ear on source files)
         if (node.GitState != RepoFileGitState.Clean)
         {
             var dotFill = node.GitState switch
@@ -566,7 +1151,7 @@ public partial class IntelligenceView
                 StrokeThickness = 1.4,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, -3, -3, 0),
+                Margin = new Thickness(0, -3, isSource ? 9 : -3, 0),
                 ToolTip = $"Git status: {node.GitState}"
             });
         }
@@ -579,7 +1164,9 @@ public partial class IntelligenceView
         {
             Model = node,
             Root = card,
+            HighlightBorder = card,
             GlowRing = glowRing,
+            DashedBorder = dashedBorder,
             AccentBrush = accent,
             RestBorderBrush = restBorder,
             X = x,
@@ -587,30 +1174,42 @@ public partial class IntelligenceView
             Width = w,
             Height = h
         };
+        WireRepoNodeEvents(nv);
+        return nv;
+    }
 
-        card.MouseEnter += (_, _) =>
+    private void WireRepoNodeEvents(RepoNodeVisual nv)
+    {
+        var node = nv.Model;
+        nv.Root.MouseEnter += (_, _) =>
         {
-            if (_repoSelectedNodeId != node.Id) card.BorderBrush = accent;
+            if (_repoSelectedNodeId != node.Id)
+            {
+                if (nv.DashedBorder is not null) nv.DashedBorder.Stroke = nv.AccentBrush;
+                else nv.HighlightBorder.BorderBrush = nv.AccentBrush;
+            }
             if (_repoSelectedNodeId is null && _repoDraggingNode is null)
             {
                 _repoHoveredNodeId = node.Id;
                 ApplyRepoHoverPulses(node.Id);
             }
         };
-        card.MouseLeave += (_, _) =>
+        nv.Root.MouseLeave += (_, _) =>
         {
-            if (_repoSelectedNodeId != node.Id) card.BorderBrush = restBorder;
+            if (_repoSelectedNodeId != node.Id)
+            {
+                if (nv.DashedBorder is not null) nv.DashedBorder.Stroke = nv.RestBorderBrush;
+                else nv.HighlightBorder.BorderBrush = nv.RestBorderBrush;
+            }
             if (_repoSelectedNodeId is null && _repoHoveredNodeId == node.Id)
             {
                 _repoHoveredNodeId = null;
                 ClearRepoHoverPulses();
             }
         };
-        card.MouseLeftButtonDown += (_, e) => OnRepoNodeMouseDown(nv, e);
-        card.MouseMove += (_, e) => OnRepoNodeMouseMove(nv, e);
-        card.MouseLeftButtonUp += (_, e) => OnRepoNodeMouseUp(nv, e);
-
-        return nv;
+        nv.Root.MouseLeftButtonDown += (_, e) => OnRepoNodeMouseDown(nv, e);
+        nv.Root.MouseMove += (_, e) => OnRepoNodeMouseMove(nv, e);
+        nv.Root.MouseLeftButtonUp += (_, e) => OnRepoNodeMouseUp(nv, e);
     }
 
     private RepoEdgeVisual CreateRepoTreeEdgeVisual(string sourceId, string targetId)
@@ -909,7 +1508,8 @@ public partial class IntelligenceView
             {
                 nv.Root.Opacity = 1.0;
                 nv.GlowRing.Opacity = 0.0;
-                nv.Root.BorderBrush = nv.RestBorderBrush;
+                if (nv.DashedBorder is not null) nv.DashedBorder.Stroke = nv.RestBorderBrush;
+                else nv.HighlightBorder.BorderBrush = nv.RestBorderBrush;
                 Panel.SetZIndex(nv.Root, 1);
             }
             ClearRepoHoverPulses();
@@ -929,7 +1529,9 @@ public partial class IntelligenceView
             bool isConn = connected.Contains(nv.Model.Id);
             nv.Root.Opacity = isSelf || isConn ? 1.0 : 0.25;
             nv.GlowRing.Opacity = isSelf ? 0.95 : (isConn ? 0.42 : 0.0);
-            nv.Root.BorderBrush = isSelf ? nv.AccentBrush : (isConn ? nv.AccentBrush : UiRes.Brush("Border.Subtle"));
+            var targetBrush = isSelf ? nv.AccentBrush : (isConn ? nv.AccentBrush : UiRes.Brush("Border.Subtle"));
+            if (nv.DashedBorder is not null) nv.DashedBorder.Stroke = targetBrush;
+            else nv.HighlightBorder.BorderBrush = targetBrush;
             Panel.SetZIndex(nv.Root, isSelf ? 10 : (isConn ? 5 : 1));
         }
 

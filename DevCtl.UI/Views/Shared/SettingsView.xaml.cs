@@ -177,6 +177,9 @@ public partial class SettingsView : UserControl
 
     // ==================== WORKSPACE ROOTS & CONNECTORS ====================
 
+    private void BtnLaunchOnboarding_Click(object sender, RoutedEventArgs e)
+        => _state.RequestOpenOnboardingWizard();
+
     private async void BtnApplyRoots_Click(object sender, RoutedEventArgs e)
     {
         BtnApplyRoots.IsEnabled = false;

@@ -1018,4 +1018,39 @@ public sealed class DevCtlDb : IProjectTaskStore
 
     public void SetConfiguredVaultsRoot(string vaultsRoot)
         => SetPreference("workspace.vaults_root", (vaultsRoot ?? "").Trim());
+
+    public bool IsOnboardingCompleted()
+        => string.Equals(GetPreference("onboarding.completed", "false"), "true", StringComparison.OrdinalIgnoreCase);
+
+    public void SetOnboardingCompleted(bool completed)
+        => SetPreference("onboarding.completed", completed ? "true" : "false");
+
+    public bool ShouldShowFirstRunOnboarding()
+    {
+        if (IsOnboardingCompleted())
+            return false;
+
+        // Upgrade-safe: if this DB already contains user data or a configured dev root,
+        // mark onboarding completed automatically so existing users never see a surprise wizard.
+        bool isExistingUser = !string.IsNullOrWhiteSpace(GetConfiguredDevRoot());
+        if (!isExistingUser)
+        {
+            using var con = OpenConnection();
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = """
+                SELECT (EXISTS (SELECT 1 FROM project_meta LIMIT 1))
+                    OR (EXISTS (SELECT 1 FROM audit_log LIMIT 1))
+                """;
+            var scalar = cmd.ExecuteScalar();
+            isExistingUser = scalar is long l ? l != 0 : scalar is int i && i != 0;
+        }
+
+        if (isExistingUser)
+        {
+            SetOnboardingCompleted(true);
+            return false;
+        }
+
+        return true;
+    }
 }

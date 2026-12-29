@@ -1115,9 +1115,9 @@ public sealed partial class RepoVisualizerService
 
     public static (double Width, double Height) GetNodeFootprint(RepoNodeKind kind) => kind switch
     {
-        RepoNodeKind.RepoRoot => (186.0, 66.0),
-        RepoNodeKind.Folder => (166.0, 46.0),
-        _ => (168.0, 42.0)
+        RepoNodeKind.RepoRoot => (216.0, 76.0),
+        RepoNodeKind.Folder => (176.0, 54.0),
+        _ => (176.0, 46.0)
     };
 
     private static void RelaxNonOverlappingAabb(

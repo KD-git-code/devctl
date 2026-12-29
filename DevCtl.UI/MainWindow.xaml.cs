@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private string? _initialView;
     private string? _initialProject;
     private string? _initialTab;
+    private bool _launchOnboarding;
     private string? _drawerOpId;
     private ProjectInfo? _drawerRuffTarget;
     private bool _drawerOpen;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
         _state.NavigateWithTabRequested += (route, tab) => Dispatcher.Invoke(() => Navigate(route, tab));
         _state.OpenNewProjectWizardRequested += () => Dispatcher.Invoke(OpenNewProjectWizard);
         _state.OpenCloneRepoWizardRequested += scope => Dispatcher.Invoke(() => OpenCloneRepoWizard(scope));
+        _state.OpenOnboardingWizardRequested += () => Dispatcher.Invoke(OpenOnboardingWizard);
         _state.OperationDrawerRevealRequested += _cmd => Dispatcher.Invoke(() =>
         {
             PulseApertureDial(45.0);
@@ -74,6 +76,12 @@ public partial class MainWindow : Window
                         p.Name.Contains(_initialProject, StringComparison.OrdinalIgnoreCase));
                 if (match is not null)
                     OpenVectorWorkspace(match, _initialTab);
+            }
+
+            if (_launchOnboarding || _state.Db.ShouldShowFirstRunOnboarding())
+            {
+                _launchOnboarding = false;
+                OpenOnboardingWizard();
             }
         };
 
@@ -126,6 +134,12 @@ public partial class MainWindow : Window
                 _state.NotifyToast($"DevCtl already running — switched to {_initialView}", ToastKind.Info, 2400);
                 return;
             }
+            if (_launchOnboarding)
+            {
+                _launchOnboarding = false;
+                OpenOnboardingWizard();
+                return;
+            }
         }
 
         _state.NotifyToast("DevCtl is already running — focused existing window.", ToastKind.Info, 2400);
@@ -133,8 +147,17 @@ public partial class MainWindow : Window
 
     public void ApplyStartupArgs(string[] args)
     {
-        for (int i = 0; i < args.Length - 1; i++)
+        for (int i = 0; i < args.Length; i++)
         {
+            if (args[i].Equals("--onboarding", StringComparison.OrdinalIgnoreCase) ||
+                args[i].Equals("--wizard", StringComparison.OrdinalIgnoreCase))
+            {
+                _launchOnboarding = true;
+                continue;
+            }
+
+            if (i + 1 >= args.Length) break;
+
             if (args[i].Equals("--view", StringComparison.OrdinalIgnoreCase))
             {
                 _initialView = args[++i].ToLowerInvariant() switch
@@ -556,6 +579,12 @@ public partial class MainWindow : Window
                 _state.NotifyToast(result.Summary, ToastKind.Danger, 4000);
             }
         }
+    }
+
+    private void OpenOnboardingWizard()
+    {
+        var dlg = new OnboardingWizardWindow(_state) { Owner = this };
+        dlg.ShowDialog();
     }
 
     private void BtnToggleSidebar_Click(object sender, RoutedEventArgs e)
