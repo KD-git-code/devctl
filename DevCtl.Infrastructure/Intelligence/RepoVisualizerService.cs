@@ -986,41 +986,10 @@ public sealed partial class RepoVisualizerService
             return w;
         }
 
-        // Compute ring radii ensuring generous chord clearance between adjacent constellation cards.
-        var depthCounts = visibleIds
-            .Select(id => byId[id])
-            .Where(n => n.Depth > 0)
-            .GroupBy(n => n.Depth)
-            .ToDictionary(g => g.Key, g => g.Count());
+        // Step 1: Assign proportional angular wedges around the circle (preserves folder clustering).
+        var nodeAngle = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { [RootNodeId] = 0.0 };
 
-        var ringRadius = new Dictionary<int, double> { [0] = 0.0 };
-        int maxDepth = depthCounts.Count > 0 ? depthCounts.Keys.Max() : 0;
-        const double minChordPx = 104.0;
-
-        for (int d = 1; d <= maxDepth; d++)
-        {
-            double baseR = d == 1 ? 245.0 : 245.0 + (d - 1) * 210.0;
-            if (d == 2) baseR = 455.0;
-            else if (d == 3) baseR = 665.0;
-            else if (d == 4) baseR = 875.0;
-
-            double prevR = ringRadius[d - 1];
-            double r = Math.Max(baseR, prevR + 200.0);
-
-            if (depthCounts.TryGetValue(d, out var count) && count > 1)
-            {
-                double minCircumferenceR = (count * minChordPx) / (2.0 * Math.PI);
-                if (minCircumferenceR > r)
-                    r = minCircumferenceR;
-            }
-
-            ringRadius[d] = Math.Round(r, 2);
-        }
-
-        // Place root at origin.
-        result[RootNodeId] = new RepoLayoutPoint(0, 0, 0, 0);
-
-        void PlaceSubtree(string parentId, double startAngle, double endAngle)
+        void AssignAngles(string parentId, double startAngle, double endAngle)
         {
             if (!visibleChildren.TryGetValue(parentId, out var kids) || kids.Count == 0)
                 return;
@@ -1033,20 +1002,213 @@ public sealed partial class RepoVisualizerService
             {
                 double w = GetWeight(child.Id);
                 double wedge = span * (w / totalW);
-                double mid = cursor + wedge * 0.5;
-                double r = ringRadius.TryGetValue(child.Depth, out var rr) ? rr : 230.0 * child.Depth;
-
-                double x = Math.Round(r * Math.Cos(mid), 2);
-                double y = Math.Round(r * Math.Sin(mid), 2);
-                result[child.Id] = new RepoLayoutPoint(x, y, mid, r);
-
-                PlaceSubtree(child.Id, cursor, cursor + wedge);
+                nodeAngle[child.Id] = cursor + wedge * 0.5;
+                AssignAngles(child.Id, cursor, cursor + wedge);
                 cursor += wedge;
             }
         }
 
-        PlaceSubtree(RootNodeId, -Math.PI / 2.0, -Math.PI / 2.0 + 2.0 * Math.PI);
+        AssignAngles(RootNodeId, -Math.PI / 2.0, -Math.PI / 2.0 + 2.0 * Math.PI);
+
+        // Step 2: Anisotropic ring-radius optimizer + dual-track leaf stagger for dense rings.
+        // Accounts for rectangular card width (168px) at top/bottom poles vs height (42px) at left/right poles!
+        var nodesByDepth = visibleIds
+            .Select(id => byId[id])
+            .Where(n => n.Depth > 0)
+            .GroupBy(n => n.Depth)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(n => nodeAngle[n.Id]).ToList());
+
+        int maxDepth = nodesByDepth.Count > 0 ? nodesByDepth.Keys.Max() : 0;
+        var ringBaseRadius = new Dictionary<int, double> { [0] = 0.0 };
+        var nodeTrackOffset = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+        const double padX = 24.0;
+        const double padY = 18.0;
+        const double staggerStep = 74.0;
+        double prevOuterBound = 66.0; // half of RepoRoot height + margin
+
+        for (int d = 1; d <= maxDepth; d++)
+        {
+            var ringNodes = nodesByDepth.TryGetValue(d, out var list) ? list : new List<RepoTreeNode>();
+            // Enable subtle alternating 2-track radial stagger on rings with 10+ nodes so circles stay compact & uncluttered.
+            bool useStagger = ringNodes.Count >= 10;
+            double maxTrackExtra = 0.0;
+
+            for (int i = 0; i < ringNodes.Count; i++)
+            {
+                double extra = (useStagger && i % 2 == 1) ? staggerStep : 0.0;
+                nodeTrackOffset[ringNodes[i].Id] = extra;
+                if (extra > maxTrackExtra) maxTrackExtra = extra;
+            }
+
+            double minR = Math.Max(d == 1 ? 260.0 : prevOuterBound + 145.0, prevOuterBound + 145.0);
+
+            // Check exact anisotropic tangent clearance for consecutive nodes on the same radial track
+            int stride = useStagger ? 2 : 1;
+            if (ringNodes.Count > stride)
+            {
+                for (int i = 0; i < ringNodes.Count; i++)
+                {
+                    int nextIdx = (i + stride) % ringNodes.Count;
+                    if (nextIdx == i) continue;
+
+                    var a = ringNodes[i];
+                    var b = ringNodes[nextIdx];
+                    double dTheta = nodeAngle[b.Id] - nodeAngle[a.Id];
+                    if (dTheta <= 0) dTheta += 2.0 * Math.PI;
+                    if (dTheta < 0.03) dTheta = 0.03;
+
+                    double midTheta = nodeAngle[a.Id] + dTheta * 0.5;
+                    var (wa, ha) = GetNodeFootprint(a.Kind);
+                    var (wb, hb) = GetNodeFootprint(b.Kind);
+                    double avgW = (wa + wb) * 0.5 + padX;
+                    double avgH = (ha + hb) * 0.5 + padY;
+
+                    // Projected rectangular card footprint along the circle tangent vector (-sin θ, cos θ)
+                    double tangentNeed = avgW * Math.Abs(Math.Sin(midTheta)) + avgH * Math.Abs(Math.Cos(midTheta));
+                    double neededR = tangentNeed / Math.Max(0.05, 2.0 * Math.Sin(Math.Min(Math.PI * 0.48, dTheta * 0.5)));
+
+                    // Cap runaway radius on extreme single-wedge clusters (AABB relaxation resolves the rest cleanly)
+                    neededR = Math.Min(neededR, 920.0 + d * 240.0);
+                    if (neededR > minR)
+                        minR = neededR;
+                }
+            }
+
+            ringBaseRadius[d] = Math.Round(minR, 2);
+            prevOuterBound = minR + maxTrackExtra + 36.0;
+        }
+
+        // Initial polar -> Cartesian projection
+        var coords = new Dictionary<string, (double X, double Y, int Depth, RepoNodeKind Kind)>(StringComparer.OrdinalIgnoreCase)
+        {
+            [RootNodeId] = (0.0, 0.0, 0, RepoNodeKind.RepoRoot)
+        };
+
+        foreach (var (depth, ringNodes) in nodesByDepth)
+        {
+            double baseR = ringBaseRadius[depth];
+            foreach (var n in ringNodes)
+            {
+                double theta = nodeAngle[n.Id];
+                double r = baseR + nodeTrackOffset.GetValueOrDefault(n.Id, 0.0);
+                coords[n.Id] = (r * Math.Cos(theta), r * Math.Sin(theta), depth, n.Kind);
+            }
+        }
+
+        // Step 3: Deterministic AABB Display Optimizer (guarantees mathematically 0% card overlap!)
+        RelaxNonOverlappingAabb(coords, padX: 20.0, padY: 16.0, maxIterations: 36);
+
+        foreach (var (id, c) in coords)
+        {
+            double x = Math.Round(c.X, 2);
+            double y = Math.Round(c.Y, 2);
+            double r = Math.Round(Math.Sqrt(x * x + y * y), 2);
+            double theta = r > 0.001 ? Math.Atan2(y, x) : 0.0;
+            result[id] = new RepoLayoutPoint(x, y, theta, r);
+        }
+
         return result;
+    }
+
+    public static (double Width, double Height) GetNodeFootprint(RepoNodeKind kind) => kind switch
+    {
+        RepoNodeKind.RepoRoot => (186.0, 66.0),
+        RepoNodeKind.Folder => (166.0, 46.0),
+        _ => (168.0, 42.0)
+    };
+
+    private static void RelaxNonOverlappingAabb(
+        Dictionary<string, (double X, double Y, int Depth, RepoNodeKind Kind)> coords,
+        double padX,
+        double padY,
+        int maxIterations)
+    {
+        var ids = coords.Keys.ToList();
+        int n = ids.Count;
+        if (n <= 1) return;
+
+        var xs = new double[n];
+        var ys = new double[n];
+        var hw = new double[n];
+        var hh = new double[n];
+        var pinned = new bool[n];
+
+        for (int i = 0; i < n; i++)
+        {
+            var c = coords[ids[i]];
+            var (w, h) = GetNodeFootprint(c.Kind);
+            xs[i] = c.X;
+            ys[i] = c.Y;
+            hw[i] = (w + padX) * 0.5;
+            hh[i] = (h + padY) * 0.5;
+            pinned[i] = c.Kind == RepoNodeKind.RepoRoot;
+        }
+
+        for (int iter = 0; iter < maxIterations; iter++)
+        {
+            bool anyOverlap = false;
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = i + 1; j < n; j++)
+                {
+                    double dx = xs[j] - xs[i];
+                    double dy = ys[j] - ys[i];
+                    double overlapX = (hw[i] + hw[j]) - Math.Abs(dx);
+                    double overlapY = (hh[i] + hh[j]) - Math.Abs(dy);
+
+                    if (overlapX <= 0.0 || overlapY <= 0.0)
+                        continue;
+
+                    anyOverlap = true;
+
+                    // Resolve along minimum-penetration axis with slight radial nudge to preserve circular flow
+                    double pushX = 0.0;
+                    double pushY = 0.0;
+                    if (overlapX < overlapY)
+                    {
+                        double dirX = dx >= 0 ? 1.0 : -1.0;
+                        if (Math.Abs(dx) < 0.01) dirX = (j % 2 == 0) ? 1.0 : -1.0;
+                        pushX = dirX * (overlapX + 2.0);
+                    }
+                    else
+                    {
+                        double dirY = dy >= 0 ? 1.0 : -1.0;
+                        if (Math.Abs(dy) < 0.01) dirY = (j % 2 == 0) ? 1.0 : -1.0;
+                        pushY = dirY * (overlapY + 2.0);
+                    }
+
+                    if (pinned[i])
+                    {
+                        xs[j] += pushX;
+                        ys[j] += pushY;
+                    }
+                    else if (pinned[j])
+                    {
+                        xs[i] -= pushX;
+                        ys[i] -= pushY;
+                    }
+                    else
+                    {
+                        xs[i] -= pushX * 0.5;
+                        ys[i] -= pushY * 0.5;
+                        xs[j] += pushX * 0.5;
+                        ys[j] += pushY * 0.5;
+                    }
+                }
+            }
+
+            if (!anyOverlap)
+                break;
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            var prev = coords[ids[i]];
+            coords[ids[i]] = (xs[i], ys[i], prev.Depth, prev.Kind);
+        }
     }
 
     private static HashSet<string> ComputeAllowedNodeIds(

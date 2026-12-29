@@ -273,4 +273,49 @@ public sealed class Phase2RepoVisualizerTests
             SafeCleanup(root);
         }
     }
+
+    [Fact]
+    public async Task ComputeRadialLayout_DisplayOptimizerGuaranteesZeroAabbOverlapOnDenseConstellation()
+    {
+        var root = CreateTempDir("dense_layout");
+        try
+        {
+            for (int i = 0; i < 16; i++)
+                WriteText(root, $"src/module_{i:D2}.py", $"def fn_{i}():\n    return {i}\n");
+            for (int i = 0; i < 8; i++)
+                WriteText(root, $"tests/test_mod_{i:D2}.py", $"from src.module_{i:D2} import fn_{i}\n");
+            WriteText(root, "README.md", "# Dense\n");
+            WriteText(root, "pyproject.toml", "[project]\nname = 'dense'\n");
+
+            var svc = new RepoVisualizerService();
+            var snap = await svc.BuildSnapshotAsync("dense-repo", root);
+            var allExpanded = new HashSet<string>(
+                snap.Nodes.Where(n => n.Kind != RepoNodeKind.File).Select(n => n.Id),
+                StringComparer.OrdinalIgnoreCase);
+
+            var layout = RepoVisualizerService.ComputeRadialLayout(snap, allExpanded);
+            var byId = snap.Nodes.ToDictionary(n => n.Id, StringComparer.OrdinalIgnoreCase);
+            var entries = layout.ToList();
+
+            Assert.True(entries.Count >= 28);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var (wA, hA) = RepoVisualizerService.GetNodeFootprint(byId[entries[i].Key].Kind);
+                var pA = entries[i].Value;
+                for (int j = i + 1; j < entries.Count; j++)
+                {
+                    var (wB, hB) = RepoVisualizerService.GetNodeFootprint(byId[entries[j].Key].Kind);
+                    var pB = entries[j].Value;
+                    bool overlapX = Math.Abs(pA.X - pB.X) < (wA + wB) * 0.5;
+                    bool overlapY = Math.Abs(pA.Y - pB.Y) < (hA + hB) * 0.5;
+                    Assert.False(overlapX && overlapY,
+                        $"Cards '{entries[i].Key}' and '{entries[j].Key}' overlapped at ({pA.X},{pA.Y}) vs ({pB.X},{pB.Y}).");
+                }
+            }
+        }
+        finally
+        {
+            SafeCleanup(root);
+        }
+    }
 }

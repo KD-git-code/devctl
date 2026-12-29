@@ -319,16 +319,22 @@ public partial class IntelligenceView
 
     private void RenderConstellationOrbitRings(Dictionary<string, RepoLayoutPoint> layout, Dictionary<string, RepoTreeNode> byId)
     {
-        var depthRadii = new Dictionary<int, double>();
+        var depthRadiiLists = new Dictionary<int, List<double>>();
         foreach (var (id, pt) in layout)
         {
             if (!byId.TryGetValue(id, out var n) || n.Depth <= 0 || pt.Radius <= 10) continue;
-            if (!depthRadii.TryGetValue(n.Depth, out var cur) || pt.Radius > cur)
-                depthRadii[n.Depth] = pt.Radius;
+            if (!depthRadiiLists.TryGetValue(n.Depth, out var list))
+            {
+                list = new List<double>();
+                depthRadiiLists[n.Depth] = list;
+            }
+            list.Add(pt.Radius);
         }
 
-        foreach (var (depth, radius) in depthRadii.OrderBy(kv => kv.Key))
+        foreach (var (depth, list) in depthRadiiLists.OrderBy(kv => kv.Key))
         {
+            list.Sort();
+            double radius = list[list.Count / 2]; // Median radius keeps guide ring cleanly centered through the band!
             var ring = new Ellipse
             {
                 Width = radius * 2.0,
