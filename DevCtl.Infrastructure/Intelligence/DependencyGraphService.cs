@@ -83,10 +83,18 @@ public sealed partial class DependencyGraphService
     public DependencyGraphSnapshot BuildGraph(
         string devRoot,
         IReadOnlyList<ProjectInfo> projects,
-        PythonEnvService? pyEnvService = null)
+        PythonEnvService? pyEnvService = null,
+        IReadOnlyList<ProjectClusterDefinition>? clusters = null)
     {
         var sw = Stopwatch.StartNew();
         var activeProjects = projects.Where(p => !p.IsArchived && Directory.Exists(p.FullPath)).ToList();
+        var clusterList = clusters is { Count: > 0 } ? clusters : ClusterCatalog.BuiltInDefaults();
+        var clusterById = clusterList.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
+
+        ProjectClusterDefinition ResolveCluster(string id)
+            => clusterById.TryGetValue(id, out var found)
+                ? found
+                : clusterList[0];
 
         var nodesById = new Dictionary<string, GraphNodeModel>(StringComparer.OrdinalIgnoreCase);
         var edgesByKey = new Dictionary<string, GraphEdgeModel>(StringComparer.OrdinalIgnoreCase);
@@ -153,12 +161,21 @@ public sealed partial class DependencyGraphService
         foreach (var proj in activeProjects)
         {
             var repoId = $"repo:{proj.Name.ToLowerInvariant()}";
-            var eco = proj.Stack switch
+            var primaryClusterId = proj.EffectivePrimaryClusterId;
+            var primaryCluster = ResolveCluster(primaryClusterId);
+
+            var eco = primaryClusterId.ToLowerInvariant() switch
             {
-                ProjectStack.PythonMl => GraphEcosystem.Python,
-                ProjectStack.DotNet => GraphEcosystem.DotNet,
-                ProjectStack.WebNode => GraphEcosystem.WebNode,
-                _ => HasPythonFiles(proj.FullPath) ? GraphEcosystem.Python : GraphEcosystem.Shared
+                "python-ml" => GraphEcosystem.Python,
+                "dotnet" => GraphEcosystem.DotNet,
+                "web-node" => GraphEcosystem.WebNode,
+                _ => proj.Stack switch
+                {
+                    ProjectStack.PythonMl => GraphEcosystem.Python,
+                    ProjectStack.DotNet => GraphEcosystem.DotNet,
+                    ProjectStack.WebNode => GraphEcosystem.WebNode,
+                    _ => HasPythonFiles(proj.FullPath) ? GraphEcosystem.Python : GraphEcosystem.Shared
+                }
             };
 
             var gitHint = proj.Git.IsGitRepo
@@ -168,15 +185,19 @@ public sealed partial class DependencyGraphService
             nodesById[repoId] = new GraphNodeModel(
                 Id: repoId,
                 Label: proj.Name,
-                Subtitle: $"{proj.StackLabel} · {gitHint}",
+                Subtitle: $"{primaryCluster.Name} · {gitHint}",
                 Kind: GraphNodeKind.Repository,
                 Ecosystem: eco,
                 Tier: 1,
                 Version: proj.Git.ShortSha,
                 Summary: string.IsNullOrWhiteSpace(proj.Note)
-                    ? $"{proj.Category} repository ({proj.StackLabel}) at {proj.FullPath}"
+                    ? $"{proj.Category} repository ({primaryCluster.Name}) at {proj.FullPath}"
                     : proj.Note,
-                PathOrExe: proj.FullPath);
+                PathOrExe: proj.FullPath,
+                PrimaryClusterId: primaryCluster.Id,
+                SecondaryClusterId: proj.SecondaryClusterId ?? "",
+                ClusterName: primaryCluster.Name,
+                ClusterColorHex: primaryCluster.ColorHex);
 
             // Connect Repo -> Runtime Hub
             if (eco == GraphEcosystem.Python)
@@ -347,8 +368,8 @@ public sealed partial class DependencyGraphService
             };
         }
 
-        // 6. Compute deterministic, zero-overlap tiered spatial layout
-        var positionedNodes = ComputeLayeredLayout(nodesById.Values.ToList(), edgesList);
+        // 6. Compute deterministic, zero-overlap tiered spatial layout with distinct inter-cluster gaps
+        var (positionedNodes, clusterBands) = ComputeLayeredLayout(nodesById.Values.ToList(), edgesList, clusterList);
 
         sw.Stop();
         int sharedCount = positionedNodes.Count(n => n.IsSharedImpact);
@@ -361,7 +382,8 @@ public sealed partial class DependencyGraphService
             Edges: edgesList,
             TotalDiscoveredPythonPackages: totalPyPkgs,
             RepoCount: repoCount,
-            SharedPackageCount: sharedCount);
+            SharedPackageCount: sharedCount,
+            ClusterBands: clusterBands);
     }
 
     /// <summary>
@@ -473,60 +495,101 @@ public sealed partial class DependencyGraphService
         return count;
     }
 
-    private static IReadOnlyList<GraphNodeModel> ComputeLayeredLayout(
+    private static (IReadOnlyList<GraphNodeModel> Nodes, IReadOnlyList<GraphClusterBand> Bands) ComputeLayeredLayout(
         List<GraphNodeModel> nodes,
-        List<GraphEdgeModel> edges)
+        List<GraphEdgeModel> edges,
+        IReadOnlyList<ProjectClusterDefinition> clusters)
     {
         var map = nodes.ToDictionary(n => n.Id, StringComparer.OrdinalIgnoreCase);
+        var clusterOrder = clusters
+            .Select((c, idx) => (c.Id, Order: c.SortOrder * 100 + idx))
+            .ToDictionary(x => x.Id, x => x.Order, StringComparer.OrdinalIgnoreCase);
 
-        // Tier 1: Repositories on left vertical column grouped cleanly by Ecosystem (compact widescreen height!)
-        var repos = nodes.Where(n => n.Kind == GraphNodeKind.Repository)
-            .OrderBy(n => n.Ecosystem)
-            .ThenBy(n => n.Label, StringComparer.OrdinalIgnoreCase)
+        // Tier 1: Repositories on left vertical column grouped cleanly by Primary Cluster with generous inter-cluster gaps!
+        var repoGroups = nodes
+            .Where(n => n.Kind == GraphNodeKind.Repository)
+            .GroupBy(n => string.IsNullOrWhiteSpace(n.PrimaryClusterId) ? "systems" : n.PrimaryClusterId, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => clusterOrder.TryGetValue(g.Key, out var ord) ? ord : 99999)
+            .ThenBy(g => g.First().ClusterName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        double repoSpacing = 68;
-        double repoStartY = 55;
-        for (int i = 0; i < repos.Count; i++)
-            map[repos[i].Id] = repos[i] with { DefaultX = 55, DefaultY = repoStartY + i * repoSpacing };
+        const double repoSpacing = 68;
+        const double interClusterGap = 86;
+        const double bandHeaderPad = 24;
+        double cursorY = 66;
+        var bands = new List<GraphClusterBand>();
 
-        double totalSpanY = Math.Max(540, repos.Count * repoSpacing);
+        foreach (var grp in repoGroups)
+        {
+            var ordered = grp.OrderBy(r => r.Label, StringComparer.OrdinalIgnoreCase).ToList();
+            double bandTop = cursorY - bandHeaderPad;
+            foreach (var r in ordered)
+            {
+                map[r.Id] = r with { DefaultX = 55, DefaultY = cursorY };
+                cursorY += repoSpacing;
+            }
+            double bandBottom = cursorY - (repoSpacing - 58) + 12;
+            var sample = ordered[0];
+            bands.Add(new GraphClusterBand(
+                ClusterId: grp.Key,
+                ClusterName: string.IsNullOrWhiteSpace(sample.ClusterName) ? grp.Key : sample.ClusterName,
+                ColorHex: string.IsNullOrWhiteSpace(sample.ClusterColorHex) ? "#8E9BB8" : sample.ClusterColorHex,
+                MinY: bandTop,
+                MaxY: bandBottom,
+                RepoCount: ordered.Count));
+            cursorY += interClusterGap;
+        }
+
+        double totalSpanY = Math.Max(580, cursorY);
 
         // Tier 0: Runtime Hubs centered in column 2 aligned with the vertical centroid of their repos
         var hubs = nodes.Where(n => n.Kind == GraphNodeKind.Runtime)
             .OrderBy(n => n.Ecosystem)
             .ToList();
+        var allRepos = nodes.Where(n => n.Kind == GraphNodeKind.Repository).ToList();
         for (int i = 0; i < hubs.Count; i++)
         {
             var hub = hubs[i];
-            var ecoRepos = repos.Where(r => r.Ecosystem == hub.Ecosystem).Select(r => map[r.Id].DefaultY).ToList();
+            var ecoRepos = allRepos.Where(r => r.Ecosystem == hub.Ecosystem).Select(r => map[r.Id].DefaultY).ToList();
             double y = ecoRepos.Count > 0
                 ? ecoRepos.Average()
                 : 120 + i * (totalSpanY / Math.Max(1, hubs.Count));
             if (i > 0)
             {
                 var prevY = map[hubs[i - 1].Id].DefaultY;
-                if (y < prevY + 145) y = prevY + 145;
+                if (y < prevY + 165) y = prevY + 165;
             }
-            map[hub.Id] = hub with { DefaultX = 385, DefaultY = Math.Round(y, 1) };
+            map[hub.Id] = hub with { DefaultX = 400, DefaultY = Math.Round(y, 1) };
         }
 
-        // Tier 2: Direct / Core Packages laid out in 3 balanced widescreen lanes so total height matches Repos (~820px)!
-        var tier2 = nodes.Where(n => n.Kind == GraphNodeKind.Package && n.Tier == 2)
-            .OrderByDescending(n => n.DependentRepoCount)
-            .ThenBy(n => n.Ecosystem)
-            .ThenBy(n => n.Label, StringComparer.OrdinalIgnoreCase)
+        // Tier 2: Direct / Core Packages grouped by Ecosystem with clear vertical cluster separation!
+        var tier2Groups = nodes
+            .Where(n => n.Kind == GraphNodeKind.Package && n.Tier == 2)
+            .GroupBy(n => n.Ecosystem)
+            .OrderBy(g => g.Key)
             .ToList();
 
-        int maxPerCol = Math.Max(7, Math.Min(10, (int)Math.Ceiling(Math.Min(tier2.Count, 27) / 3.0)));
-        double pkgSpacing = 64;
-        for (int i = 0; i < tier2.Count; i++)
+        double pkgCursorY = 66;
+        const double pkgRowStep = 62;
+        const double pkgGroupGap = 72;
+        foreach (var grp in tier2Groups)
         {
-            int col = i / maxPerCol;
-            int row = i % maxPerCol;
-            double x = 720 + col * 255;
-            double y = 55 + row * pkgSpacing + (col % 2 == 1 ? 22 : 0);
-            map[tier2[i].Id] = tier2[i] with { DefaultX = x, DefaultY = y };
+            var ordered = grp
+                .OrderByDescending(n => n.DependentRepoCount)
+                .ThenBy(n => n.Label, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            int cols = ordered.Count > 8 ? 3 : ordered.Count > 4 ? 2 : 1;
+            int rows = (int)Math.Ceiling(ordered.Count / (double)cols);
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                int col = i % cols;
+                int row = i / cols;
+                double x = 740 + col * 245;
+                double y = pkgCursorY + row * pkgRowStep;
+                map[ordered[i].Id] = ordered[i] with { DefaultX = x, DefaultY = y };
+            }
+            pkgCursorY += rows * pkgRowStep + pkgGroupGap;
         }
 
         // Tier 3: Transitive / Extra Packages parked neatly on outer right grid (repositioned beside parent on expand!)
@@ -539,11 +602,11 @@ public sealed partial class DependencyGraphService
         {
             int col = i % 3;
             int row = i / 3;
-            map[tier3[i].Id] = tier3[i] with { DefaultX = 1520 + col * 240, DefaultY = 55 + row * 62 };
+            map[tier3[i].Id] = tier3[i] with { DefaultX = 1560 + col * 240, DefaultY = 66 + row * 62 };
         }
 
         _ = edges;
-        return map.Values.ToList();
+        return (map.Values.ToList(), bands);
     }
 
     // ==================== LOCAL MANIFEST & STATIC IMPORT PARSERS ====================

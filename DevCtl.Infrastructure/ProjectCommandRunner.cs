@@ -58,15 +58,34 @@ public static class ProjectCommandRunner
                     CommandRiskLevel.Mutating, ExecutesProjectCode: true, "prek run --all-files")
                 : new("project.prek", "", Array.Empty<string>(), CommandRiskLevel.Mutating, true, "", "No .pre-commit-config.yaml found in this repository."),
             "fetch" => p.Git.IsGitRepo
-                ? new("git.fetch", "git", new[] { "fetch", "--all", "--prune" },
+                ? new("git.fetch", "git", BuildFetchArgs(p),
                     CommandRiskLevel.Mutating, ExecutesProjectCode: false, "git fetch --all --prune")
                 : new("git.fetch", "", Array.Empty<string>(), CommandRiskLevel.Mutating, false, "", "Not a Git repository."),
             "status" => p.Git.IsGitRepo
-                ? new("git.status", "git", new[] { "status", "-sb" },
-                    CommandRiskLevel.ReadOnly, ExecutesProjectCode: false, "git status -sb")
+                ? new("git.status", "git", new[] { "--no-optional-locks", "status", "-sb" },
+                    CommandRiskLevel.ReadOnly, ExecutesProjectCode: false, "git --no-optional-locks status -sb")
                 : new("git.status", "", Array.Empty<string>(), CommandRiskLevel.ReadOnly, false, "", "Not a Git repository."),
             _ => new("project.unknown", "", Array.Empty<string>(), CommandRiskLevel.ReadOnly, false, "", $"Unknown action '{action}'. Supported: test, lint, ruff-fix, prek, fetch, status.")
         };
+    }
+
+    private static IReadOnlyList<string> BuildFetchArgs(ProjectInfo p)
+    {
+        var args = new List<string>();
+        if (!string.IsNullOrWhiteSpace(p.Git.RemoteUrl) &&
+            p.Git.RemoteUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            var gcmUser = new DevCtl.Infrastructure.Git.GswService().ResolveEffectiveGcmUsername(p.FullPath, p.Git.RemoteUrl);
+            if (!string.IsNullOrWhiteSpace(gcmUser))
+            {
+                args.Add("-c");
+                args.Add($"credential.https://github.com.username={gcmUser}");
+            }
+        }
+        args.Add("fetch");
+        args.Add("--all");
+        args.Add("--prune");
+        return args;
     }
 
     /// <summary>

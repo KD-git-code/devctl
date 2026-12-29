@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Shapes;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.UI.Services;
@@ -25,8 +26,7 @@ public partial class RepositoriesView : UserControl
         _sort = _state.ViewState.ReposSort;
         TxtSearch.Text = _state.ViewState.ReposSearch;
 
-        foreach (var b in PanelChips.Children.OfType<Button>())
-            b.Style = Application.Current.Resources[string.Equals(b.Tag as string, _filter, StringComparison.OrdinalIgnoreCase) ? "ChipButtonActive" : "ChipButton"] as Style;
+        BuildChips();
 
         foreach (var item in CmbSort.Items.OfType<ComboBoxItem>())
         {
@@ -45,7 +45,63 @@ public partial class RepositoriesView : UserControl
 
     public void FocusSearch() => TxtSearch.Focus();
 
-    private void OnStateChanged() => Dispatcher.Invoke(Render);
+    private void OnStateChanged() => Dispatcher.Invoke(() =>
+    {
+        BuildChips();
+        Render();
+    });
+
+    private void BuildChips()
+    {
+        PanelChips.Children.Clear();
+
+        void AddStaticChip(string label, string tag)
+        {
+            var btn = new Button
+            {
+                Content = label,
+                Tag = tag,
+                Margin = new Thickness(0, 0, 6, 6),
+                Style = Application.Current.Resources[string.Equals(tag, _filter, StringComparison.OrdinalIgnoreCase) ? "ChipButtonActive" : "ChipButton"] as Style
+            };
+            btn.Click += Chip_Click;
+            PanelChips.Children.Add(btn);
+        }
+
+        void AddClusterChip(ProjectClusterDefinition cluster)
+        {
+            var tag = "CLUSTER:" + cluster.Id;
+            var stack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            stack.Children.Add(new Ellipse
+            {
+                Width = 7,
+                Height = 7,
+                Fill = ClusterBrushHelper.Solid(cluster.ColorHex),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            stack.Children.Add(new TextBlock { Text = cluster.Name, VerticalAlignment = VerticalAlignment.Center });
+
+            var btn = new Button
+            {
+                Content = stack,
+                Tag = tag,
+                Margin = new Thickness(0, 0, 6, 6),
+                Style = Application.Current.Resources[string.Equals(tag, _filter, StringComparison.OrdinalIgnoreCase) ? "ChipButtonActive" : "ChipButton"] as Style
+            };
+            btn.Click += Chip_Click;
+            PanelChips.Children.Add(btn);
+        }
+
+        AddStaticChip("All Active", "ALL");
+        AddStaticChip("★ Pinned", "PINNED");
+        foreach (var cluster in _state.Clusters)
+            AddClusterChip(cluster);
+        AddStaticChip("Academic", "ACADEMIC_CAT");
+        AddStaticChip("Dirty", "DIRTY");
+        AddStaticChip("Trusted", "TRUSTED");
+        AddStaticChip("Archived", "ARCHIVED");
+    }
 
     private void Render()
     {
@@ -53,17 +109,29 @@ public partial class RepositoriesView : UserControl
         var q = (TxtSearch.Text ?? "").Trim();
 
         IEnumerable<ProjectInfo> query = _state.Projects;
-        query = _filter switch
+        if (_filter.StartsWith("CLUSTER:", StringComparison.OrdinalIgnoreCase))
         {
-            "ARCHIVED" => query.Where(p => p.IsArchived),
-            "PINNED" => query.Where(p => !p.IsArchived && p.IsPinned),
-            "SYSTEMS_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Systems", StringComparison.OrdinalIgnoreCase)),
-            "ACADEMIC_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Academic", StringComparison.OrdinalIgnoreCase)),
-            "DIRTY" => query.Where(p => !p.IsArchived && p.Git.DirtyCount > 0),
-            "TRUSTED" => query.Where(p => !p.IsArchived && p.TrustState == ProjectTrustState.Trusted),
-            "ALL" => query.Where(p => !p.IsArchived),
-            _ => query.Where(p => !p.IsArchived && p.Stack.ToString().Equals(_filter, StringComparison.OrdinalIgnoreCase))
-        };
+            var clusterId = _filter["CLUSTER:".Length..];
+            query = query.Where(p => !p.IsArchived &&
+                (p.EffectivePrimaryClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase) ||
+                 (!string.IsNullOrWhiteSpace(p.SecondaryClusterId) && p.SecondaryClusterId.Equals(clusterId, StringComparison.OrdinalIgnoreCase))));
+        }
+        else
+        {
+            query = _filter switch
+            {
+                "ARCHIVED" => query.Where(p => p.IsArchived),
+                "PINNED" => query.Where(p => !p.IsArchived && p.IsPinned),
+                "SYSTEMS_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Systems", StringComparison.OrdinalIgnoreCase)),
+                "ACADEMIC_CAT" => query.Where(p => !p.IsArchived && p.Category.Equals("Academic", StringComparison.OrdinalIgnoreCase)),
+                "DIRTY" => query.Where(p => !p.IsArchived && p.Git.DirtyCount > 0),
+                "TRUSTED" => query.Where(p => !p.IsArchived && p.TrustState == ProjectTrustState.Trusted),
+                "ALL" => query.Where(p => !p.IsArchived),
+                _ => query.Where(p => !p.IsArchived &&
+                    (p.Stack.ToString().Equals(_filter, StringComparison.OrdinalIgnoreCase) ||
+                     p.EffectivePrimaryClusterId.Equals(_filter, StringComparison.OrdinalIgnoreCase)))
+            };
+        }
 
         if (!string.IsNullOrEmpty(q))
         {
@@ -82,7 +150,7 @@ public partial class RepositoriesView : UserControl
             _ => query
         };
 
-        var rows = query.Select(p => new ProjectRowVm(p, _state.Config.DevRoot)).ToList();
+        var rows = query.Select(p => new ProjectRowVm(p, _state.Config.DevRoot, _state.Clusters)).ToList();
         GridRepos.ItemsSource = rows;
         TxtSubtitle.Text = $"{rows.Count} repository(ies) shown · Double-click any row or click Open → to enter its Vector workspace.";
     }

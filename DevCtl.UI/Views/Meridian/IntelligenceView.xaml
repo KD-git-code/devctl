@@ -11,9 +11,9 @@
                             <RectangleGeometry Rect="0,0,28,28"/>
                         </GeometryDrawing.Geometry>
                     </GeometryDrawing>
-                    <GeometryDrawing Brush="#2B2834">
+                    <GeometryDrawing Brush="#282530">
                         <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="14,14" RadiusX="1.15" RadiusY="1.15"/>
+                            <EllipseGeometry Center="14,14" RadiusX="1.05" RadiusY="1.05"/>
                         </GeometryDrawing.Geometry>
                     </GeometryDrawing>
                 </DrawingGroup>
@@ -21,7 +21,7 @@
         </DrawingBrush>
     </UserControl.Resources>
 
-    <!-- FULL-BLEED UNOBSTRUCTED CANVAS STAGE -->
+    <!-- FULL-BLEED UNOBSTRUCTED 60 FPS CANVAS STAGE -->
     <Grid x:Name="CanvasViewport" ClipToBounds="True" Background="#0E0D11"
           MouseWheel="CanvasViewport_MouseWheel"
           MouseLeftButtonDown="CanvasViewport_MouseLeftButtonDown"
@@ -29,27 +29,23 @@
           MouseLeftButtonUp="CanvasViewport_MouseLeftButtonUp"
           SizeChanged="CanvasViewport_SizeChanged">
 
-        <!-- Machined Dot-Grid & Subtle Meridian/Forge Optical Depth Wash -->
-        <Border Background="{StaticResource Intelligence.DotGrid}" IsHitTestVisible="False"/>
-        <Border IsHitTestVisible="False">
-            <Border.Background>
-                <RadialGradientBrush Center="0.22,0.16" GradientOrigin="0.22,0.16" RadiusX="0.65" RadiusY="0.65">
-                    <GradientStop Color="#1459AFA7" Offset="0"/>
-                    <GradientStop Color="#000E0D11" Offset="1"/>
-                </RadialGradientBrush>
-            </Border.Background>
+        <!-- Static GPU-Cached Machined Dot-Grid & Subtle Depth Wash (0% re-raster cost during pan/zoom) -->
+        <Border Background="{StaticResource Intelligence.DotGrid}" IsHitTestVisible="False">
+            <Border.CacheMode><BitmapCache/></Border.CacheMode>
         </Border>
         <Border IsHitTestVisible="False">
+            <Border.CacheMode><BitmapCache/></Border.CacheMode>
             <Border.Background>
-                <RadialGradientBrush Center="0.82,0.84" GradientOrigin="0.82,0.84" RadiusX="0.55" RadiusY="0.55">
-                    <GradientStop Color="#10D2865C" Offset="0"/>
+                <RadialGradientBrush Center="0.20,0.16" GradientOrigin="0.20,0.16" RadiusX="0.62" RadiusY="0.62">
+                    <GradientStop Color="#1259AFA7" Offset="0"/>
                     <GradientStop Color="#000E0D11" Offset="1"/>
                 </RadialGradientBrush>
             </Border.Background>
         </Border>
 
-        <!-- WORLD LAYER: Pan + Zoom Transformed Dependency Graph -->
-        <Canvas x:Name="GraphWorld" Background="Transparent" IsHitTestVisible="True">
+        <!-- WORLD LAYER: Native Crisp DirectX Vector Pan + Zoom Dependency Graph (No scaled DropShadowEffect!) -->
+        <Canvas x:Name="GraphWorld" Background="Transparent" IsHitTestVisible="True"
+                TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Auto">
             <Canvas.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="WorldScale" ScaleX="0.88" ScaleY="0.88"/>
@@ -57,33 +53,32 @@
                 </TransformGroup>
             </Canvas.RenderTransform>
 
-            <!-- Layer 0: Base Cubic Bezier Splines & Directional Arrowheads -->
+            <!-- Layer 0: Cluster Band Backdrop Frames & Zone Headers -->
+            <Canvas x:Name="BandBackdropLayer" IsHitTestVisible="False"/>
+            <!-- Layer 1: Base Cubic Bezier Splines & Directional Arrowheads -->
             <Canvas x:Name="EdgeBaseLayer" IsHitTestVisible="False"/>
-            <!-- Layer 1: Animated Flowing "Depends On" Energy Pulse Overlays -->
+            <!-- Layer 2: Focused/Hovered Flowing "Depends On" Energy Pulse Overlays -->
             <Canvas x:Name="EdgePulseLayer" IsHitTestVisible="False"/>
-            <!-- Layer 2: Interactive Draggable Node Cards -->
+            <!-- Layer 3: Interactive Draggable Node Cards -->
             <Canvas x:Name="NodeLayer"/>
         </Canvas>
 
-        <!-- SCREEN-SPACE FLOATING PROBE WIDGET OVERLAY (Floats crisply beside the selected node!) -->
+        <!-- SCREEN-SPACE FLOATING PROBE WIDGET OVERLAY (100% native DPI crispness beside selected node) -->
         <Canvas x:Name="ProbeOverlayLayer" IsHitTestVisible="True" Panel.ZIndex="20">
-            <!-- Optical Leader Line from Selected Node Pin -> Probe Widget -->
             <Path x:Name="ProbeLeaderLine" Stroke="{StaticResource Accent.Meridian}" StrokeThickness="1.5"
                   StrokeDashArray="3 2" Visibility="Collapsed" IsHitTestVisible="False"/>
             <Ellipse x:Name="ProbeAnchorDot" Width="8" Height="8" Fill="{StaticResource Accent.Meridian}"
                      Stroke="#0E0D11" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
 
             <!-- Floating Machined Probe Widget Card -->
-            <Border x:Name="ProbeCard" Width="340" MaxHeight="510" Visibility="Collapsed"
-                    Background="#F016141A" BorderBrush="{StaticResource Accent.MeridianBorder}"
+            <Border x:Name="ProbeCard" Width="354" MaxHeight="540" Visibility="Collapsed"
+                    Background="#F416141A" BorderBrush="{StaticResource Accent.MeridianBorder}"
                     BorderThickness="1.2" CornerRadius="7" ClipToBounds="True">
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.62" Color="#000000"/>
+                    <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.58" Color="#000000"/>
                 </Border.Effect>
                 <Grid>
-                    <!-- Top Brushed Accent Specular Stripe -->
                     <Border x:Name="ProbeTopStripe" VerticalAlignment="Top" Height="2.5" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
-                    <!-- Machined Corner Reticles -->
                     <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,6,0,0" IsHitTestVisible="False"/>
                     <Path Data="M10,0 L10,10 L0,10" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
 
@@ -112,14 +107,55 @@
                         <WrapPanel x:Name="ProbeActionsPanel" DockPanel.Dock="Bottom" Margin="0,10,0,0"/>
 
                         <!-- Scrollable Probe Body -->
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="340">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="360">
                             <StackPanel>
                                 <TextBlock x:Name="TxtProbeSummary" Text="" Style="{StaticResource Text.Meta}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                 <TextBlock x:Name="TxtProbeMeta" Text="" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
 
+                                <!-- Outdated Package Alert Banner (Visible when newer PyPI version detected) -->
+                                <Border x:Name="BoxProbeOutdated" Visibility="Collapsed" Background="{StaticResource Semantic.WarningSoft}"
+                                        BorderBrush="{StaticResource Semantic.Warning}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <TextBlock Text="↑" FontFamily="{StaticResource Font.Mono}" FontSize="13" FontWeight="Bold"
+                                                   Foreground="{StaticResource Semantic.Warning}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="OUTDATED PACKAGE" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{StaticResource Semantic.Warning}"/>
+                                            <TextBlock x:Name="TxtProbeOutdatedDetail" Text="v1.0 → v2.0 available" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Primary}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <!-- Inline Primary & Secondary Cluster Editor (Visible for Repository nodes) -->
+                                <Border x:Name="BoxProbeClusters" Visibility="Collapsed" Background="{StaticResource Surface.Sunken}"
+                                        BorderBrush="{StaticResource Border.Strong}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="CLUSTER TAGS (INTELLIGENCE FILTERS BY PRIMARY)" FontFamily="{StaticResource Font.Mono}"
+                                                   FontSize="8.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,6"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Primary" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,2"/>
+                                                <ComboBox x:Name="CmbProbePrimaryCluster" DisplayMemberPath="Name" SelectedValuePath="Id" FontSize="10.5" Padding="6,3"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Secondary" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,0,0,2"/>
+                                                <ComboBox x:Name="CmbProbeSecondaryCluster" DisplayMemberPath="Name" SelectedValuePath="Id" FontSize="10.5" Padding="6,3"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="4" Content="Save" Style="{StaticResource BtnMeridian}" Padding="8,4" FontSize="10"
+                                                    VerticalAlignment="Bottom" Click="BtnProbeSaveClusters_Click"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- OSV Security Advisories Alert Box (Visible only when CVEs found) -->
                                 <Border x:Name="BoxProbeOsv" Visibility="Collapsed" Background="{StaticResource Semantic.DangerSoft}"
-                                        BorderBrush="{StaticResource Semantic.Danger}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,9">
+                                        BorderBrush="{StaticResource Semantic.Danger}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
                                     <StackPanel>
                                         <TextBlock x:Name="TxtProbeOsvHeader" Text="OSV SECURITY ADVISORIES" FontFamily="{StaticResource Font.Mono}"
                                                    FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Semantic.Danger}" Margin="0,0,0,4"/>
@@ -157,44 +193,68 @@
 
         <!-- FLOATING TOP MACHINED TOOLBAR HUD (Translucent Glass over Canvas) -->
         <Border HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="14,12,14,0" Panel.ZIndex="30"
-                Background="#E6151318" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="7" Padding="11,7">
+                Background="#EA151318" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="7" Padding="11,7">
             <DockPanel LastChildFill="True">
-                <!-- Right: Search + Manual OSV Advisory Scan -->
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                    <TextBox x:Name="TxtGraphSearch" Width="210" Tag="Find repo or any of 219 pkgs…" FontSize="11.5" Padding="8,4"
-                             Margin="0,0,7,0" TextChanged="TxtGraphSearch_TextChanged" KeyDown="TxtGraphSearch_KeyDown"/>
-                    <Button x:Name="BtnScanOsv" Content="Scan Advisories (OSV)" Style="{StaticResource BtnMeridian}"
-                            Padding="10,4" FontSize="11" Click="BtnScanOsv_Click"
+                <!-- Right: Search + Outdated Check + OSV Widget/Scan -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <TextBox x:Name="TxtGraphSearch" Width="158" Tag="Find repo or 219+ pkgs…" FontSize="11" Padding="7,4"
+                             Margin="0,0,5,0" TextChanged="TxtGraphSearch_TextChanged" KeyDown="TxtGraphSearch_KeyDown"/>
+                    <Button x:Name="BtnCheckOutdated" Content="↑ Outdated" Style="{StaticResource BtnGhost}"
+                            Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnCheckOutdated_Click"
+                            ToolTip="Check dev\.venv for outdated packages via uv pip list --outdated (cached 6h)"/>
+                    <Button x:Name="BtnToggleOsvWidget" Content="OSV · 0 Alerts" Style="{StaticResource BtnGhost}"
+                            Padding="8,4" FontSize="10" Margin="0,0,5,0" Click="BtnToggleOsvWidget_Click"
+                            ToolTip="Toggle OSV Security Advisories floating widget"/>
+                    <Button x:Name="BtnScanOsv" Content="Scan OSV" Style="{StaticResource BtnMeridian}"
+                            Padding="8,4" FontSize="10" Click="BtnScanOsv_Click"
                             ToolTip="Explicitly query api.osv.dev with (package, ecosystem, version) only · Cached 24h in SQLite"/>
                 </StackPanel>
 
-                <!-- Left: Title + Tiered Scope Filter Chips -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
-                            BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <TextBlock Text="INTELLIGENCE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
-                    </Border>
-                    <TextBlock x:Name="TxtGraphStats" Text="Building dependency graph…" Style="{StaticResource Text.Mono}"
-                               FontSize="10.5" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-
-                    <StackPanel x:Name="PanelScopeChips" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Ecosystem" Tag="ALL" Style="{StaticResource ChipButtonActive}" Padding="8,2.5" FontSize="10.5" Click="ScopeChip_Click" Margin="0,0,4,0"/>
-                        <Button Content="Shared Impact" Tag="SHARED" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10.5" Click="ScopeChip_Click" Margin="0,0,4,0" ToolTip="Highlight packages depended on by 2+ repositories"/>
-                        <Button Content="Python / ML" Tag="PYTHON" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10.5" Click="ScopeChip_Click" Margin="0,0,4,0"/>
-                        <Button Content=".NET 8" Tag="DOTNET" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10.5" Click="ScopeChip_Click" Margin="0,0,4,0"/>
-                        <Button Content="Web / Node" Tag="WEBNODE" Style="{StaticResource ChipButton}" Padding="8,2.5" FontSize="10.5" Click="ScopeChip_Click"/>
+                <!-- Left: Title + Dynamic Primary-Cluster Filter Chips -->
+                <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                                BorderThickness="1" CornerRadius="3" Padding="7,2.5" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <TextBlock Text="INTELLIGENCE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold"
+                                       Foreground="{StaticResource Accent.Meridian}" VerticalAlignment="Center" LineHeight="11" LineStackingStrategy="BlockLineHeight"/>
+                        </Border>
+                        <TextBlock x:Name="TxtGraphStats" Text="Building dependency graph…" Style="{StaticResource Text.Mono}"
+                                   FontSize="10" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     </StackPanel>
-                </StackPanel>
+
+                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="PanelScopeChips" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- TOGGLEABLE OSV SECURITY ADVISORIES FLOATING WIDGET (Top-Right) -->
+        <Border x:Name="OsvWidgetCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="0,62,14,0" Width="356" MaxHeight="390" Panel.ZIndex="28"
+                Background="#F416141A" BorderBrush="{StaticResource Semantic.Danger}" BorderThickness="1" CornerRadius="7" ClipToBounds="True">
+            <DockPanel Margin="12,10,12,10">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="↻ Scan" Style="{StaticResource BtnGhost}" Padding="7,2" FontSize="10" Click="BtnScanOsv_Click" Margin="0,0,4,0"/>
+                        <Button Content="✕" Style="{StaticResource BtnGhost}" BorderThickness="0" Padding="5,2" FontSize="11" Click="BtnToggleOsvWidget_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{StaticResource Semantic.Danger}" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtOsvWidgetTitle" Text="OSV SECURITY ADVISORIES" FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="10" FontWeight="Bold" Foreground="{StaticResource Semantic.Danger}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="PanelOsvWidgetList"/>
+                </ScrollViewer>
             </DockPanel>
         </Border>
 
         <!-- FLOATING SEARCH RESULTS DROPDOWN (Surfaces Tier 3 packages on search!) -->
         <Border x:Name="SearchResultsPopup" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
-                Margin="0,56,176,0" Width="260" MaxHeight="260" Panel.ZIndex="35"
-                Background="#F518161D" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="6" Padding="4">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
-            </Border.Effect>
+                Margin="0,58,284,0" Width="264" MaxHeight="260" Panel.ZIndex="35"
+                Background="#F618161D" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="6" Padding="4">
             <ListBox x:Name="LstSearchMatches" SelectionChanged="LstSearchMatches_SelectionChanged">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -210,30 +270,51 @@
             </ListBox>
         </Border>
 
+        <!-- TOGGLEABLE CLUSTER COUNT WIDGET (Bottom-Right above camera controls) -->
+        <Border x:Name="ClusterCountWidget" Visibility="Visible" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,14,56" Width="232" MaxHeight="250" Panel.ZIndex="26"
+                Background="#EC151318" BorderBrush="{StaticResource Border.Strong}" BorderThickness="1" CornerRadius="7" Padding="11,8">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource BtnGhost}" BorderThickness="0" Padding="5,0" FontSize="10"
+                            Click="BtnToggleClustersWidget_Click" ToolTip="Hide Cluster Count widget"/>
+                    <TextBlock x:Name="TxtClusterWidgetHdr" Text="CLUSTER COUNTS" FontFamily="{StaticResource Font.Mono}"
+                               FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="PanelClusterCountRows"/>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
         <!-- FLOATING BOTTOM-LEFT LEGEND & HINT HUD -->
         <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,14" Panel.ZIndex="25"
-                Background="#DC141217" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                Background="#E2141217" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="10,6">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Meridian}" Margin="0,0,5,0"/>
-                <TextBlock Text="Depends On" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
+                <TextBlock Text="Depends On" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
                 <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Forge}" Margin="0,0,5,0"/>
-                <TextBlock Text="Reverse Impact" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
+                <TextBlock Text="Impact" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
+                <TextBlock Text="↑" FontFamily="{StaticResource Font.Mono}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Semantic.Warning}" Margin="0,0,4,0"/>
+                <TextBlock Text="Outdated" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
                 <Ellipse Width="7" Height="7" Fill="{StaticResource Semantic.Danger}" Margin="0,0,5,0"/>
-                <TextBlock Text="OSV CVE" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
-                <TextBlock x:Name="TxtCanvasHint" Text="Drag nodes to arrange (auto-saved) · Double-click to expand transitive deps"
+                <TextBlock Text="OSV" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,12,0"/>
+                <TextBlock x:Name="TxtCanvasHint" Text="Drag nodes (auto-saved) · Hover/click for live pulse · Double-click to expand"
                            Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}"/>
             </StackPanel>
         </Border>
 
-        <!-- FLOATING BOTTOM-RIGHT CAMERA & LAYOUT CONTROLS -->
+        <!-- FLOATING BOTTOM-RIGHT CAMERA & WIDGET CONTROLS -->
         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Panel.ZIndex="25"
-                Background="#E6151318" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="5,4">
+                Background="#EA151318" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="5,4">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="−" Style="{StaticResource BtnGhost}" Width="26" Height="24" Padding="0" FontSize="13" Click="BtnZoomOut_Click" ToolTip="Zoom out"/>
-                <TextBlock x:Name="TxtZoomPct" Text="88%" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Secondary}" Width="40" TextAlignment="Center" VerticalAlignment="Center"/>
-                <Button Content="+" Style="{StaticResource BtnGhost}" Width="26" Height="24" Padding="0" FontSize="13" Click="BtnZoomIn_Click" ToolTip="Zoom in" Margin="0,0,6,0"/>
-                <Button Content="Fit View" Style="{StaticResource BtnGhost}" Padding="8,3" FontSize="10.5" Click="BtnFitView_Click" Margin="0,0,4,0" ToolTip="Smoothly frame all visible nodes"/>
-                <Button Content="Reset Layout" Style="{StaticResource BtnGhost}" Padding="8,3" FontSize="10.5" Click="BtnResetLayout_Click" Margin="0,0,4,0" ToolTip="Clear saved manual coordinates and restore layered auto-layout"/>
+                <Button x:Name="BtnToggleClustersWidget" Content="Clusters" Style="{StaticResource ChipButtonActive}"
+                        Padding="8,3" FontSize="10" Click="BtnToggleClustersWidget_Click" Margin="0,0,6,0" ToolTip="Toggle Primary Cluster repo count widget"/>
+                <Button Content="−" Style="{StaticResource BtnGhost}" Width="25" Height="24" Padding="0" FontSize="13" Click="BtnZoomOut_Click" ToolTip="Zoom out"/>
+                <TextBlock x:Name="TxtZoomPct" Text="88%" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Secondary}" Width="38" TextAlignment="Center" VerticalAlignment="Center"/>
+                <Button Content="+" Style="{StaticResource BtnGhost}" Width="25" Height="24" Padding="0" FontSize="13" Click="BtnZoomIn_Click" ToolTip="Zoom in" Margin="0,0,6,0"/>
+                <Button Content="Fit View" Style="{StaticResource BtnGhost}" Padding="8,3" FontSize="10" Click="BtnFitView_Click" Margin="0,0,4,0" ToolTip="Smoothly frame all visible nodes"/>
+                <Button Content="Reset Layout" Style="{StaticResource BtnGhost}" Padding="8,3" FontSize="10" Click="BtnResetLayout_Click" Margin="0,0,4,0" ToolTip="Clear saved manual coordinates and restore layered auto-layout"/>
                 <Button Content="↻" Style="{StaticResource BtnGhost}" Padding="7,3" FontSize="11" Click="BtnRebuildGraph_Click" ToolTip="Rescan local manifests &amp; .dist-info/METADATA"/>
             </StackPanel>
         </Border>

@@ -3,200 +3,371 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="22,18">
         <StackPanel MaxWidth="1040">
-            <TextBlock Text="Workstation Security &amp; Preferences" Style="{StaticResource Text.PageTitle}" Margin="0,0,0,4"/>
-            <TextBlock Text="Unified Forge / Vector / Meridian design language · Least-privilege (asInvoker) execution model."
-                       Style="{StaticResource Text.Meta}" Margin="0,0,0,18"/>
+            <DockPanel Margin="0,0,0,14">
+                <!-- Clean 2-tab segmented header -->
+                <Border DockPanel.Dock="Right" Background="{StaticResource Surface.Sunken}"
+                        BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1"
+                        CornerRadius="7" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="BtnTabGeneral" Content="General &amp; Security" Style="{StaticResource ChipButtonActive}"
+                                Padding="13,6" Click="BtnTabGeneral_Click" Margin="0,0,3,0"/>
+                        <Button x:Name="BtnTabClusters" Content="Clusters &amp; Accounts" Style="{StaticResource ChipButton}"
+                                Padding="13,6" Click="BtnTabClusters_Click"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel>
+                    <TextBlock Text="Workstation Security &amp; Preferences" Style="{StaticResource Text.PageTitle}" Margin="0,0,0,4"/>
+                    <TextBlock Text="Unified Forge / Vector / Meridian design language · Least-privilege (asInvoker) execution model."
+                               Style="{StaticResource Text.Meta}"/>
+                </StackPanel>
+            </DockPanel>
 
-            <!-- Identity Summary Banner -->
-            <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
+            <!-- TAB 1: GENERAL & SECURITY -->
+            <StackPanel x:Name="PanelGeneral" Visibility="Visible">
+                <!-- Identity Summary Banner -->
+                <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="FORGE · GLOBAL FOUNDATION" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Forge}"/>
+                                <TextBlock Text="Deep warm charcoal &amp; muted copper for workstation chrome and triage." Style="{StaticResource Text.Meta}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.VectorBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="VECTOR · PROJECT WORKSPACES" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Vector}"/>
+                                <TextBlock Text="Restrained steel-blue accents for repositories, Git, and execution." Style="{StaticResource Text.Meta}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="4" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="MERIDIAN · OBSERVATORY" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Meridian}"/>
+                                <TextBlock Text="Desaturated teal telemetry accents for diagnostics and dependency health." Style="{StaticResource Text.Meta}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="16"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
-                        <StackPanel>
-                            <TextBlock Text="FORGE · GLOBAL FOUNDATION" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Forge}"/>
-                            <TextBlock Text="Deep warm charcoal &amp; muted copper for workstation chrome and triage." Style="{StaticResource Text.Meta}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Grid.Column="2" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.VectorBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
-                        <StackPanel>
-                            <TextBlock Text="VECTOR · PROJECT WORKSPACES" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Vector}"/>
-                            <TextBlock Text="Restrained steel-blue accents for repositories, Git, and execution." Style="{StaticResource Text.Meta}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Grid.Column="4" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
-                        <StackPanel>
-                            <TextBlock Text="MERIDIAN · OBSERVATORY" Style="{StaticResource Text.Section}" Foreground="{StaticResource Accent.Meridian}"/>
-                            <TextBlock Text="Desaturated teal telemetry accents for diagnostics and dependency health." Style="{StaticResource Text.Meta}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
 
-            <Grid>
+                    <!-- Left: Repository Trust Boundary (Searchable + Scrollable) + Archived -->
+                    <StackPanel Grid.Column="0">
+                        <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <TextBlock x:Name="TxtTrustCount" DockPanel.Dock="Right" Text="" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="REPOSITORY TRUST BOUNDARY" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Text="Untrusted repos require explicit confirmation before executing tests, builds, or prek hooks:"
+                                           Style="{StaticResource Text.Meta}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <TextBox x:Name="TxtTrustSearch" Tag="Filter repositories…" FontSize="11.5" Padding="9,6"
+                                         Margin="0,0,0,10" TextChanged="TxtTrustSearch_TextChanged"/>
+                                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="LstTrust">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,6,6">
+                                                    <Button DockPanel.Dock="Right" Content="{Binding ToggleLabel}" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5"
+                                                            Click="BtnToggleTrust_Click" Tag="{Binding}"/>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Background="{Binding TrustBg}" CornerRadius="3" Padding="5,1" Margin="0,0,8,0">
+                                                            <TextBlock Text="{Binding TrustLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding TrustFg}"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Name}" FontSize="12.5"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Panel}">
+                            <StackPanel>
+                                <TextBlock Text="ARCHIVED / MUTED PROJECTS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
+                                <ItemsControl x:Name="LstArchived">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button DockPanel.Dock="Right" Content="Restore" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5"
+                                                        Click="BtnRestore_Click" Tag="{Binding}"/>
+                                                <TextBlock Text="{Binding}" Style="{StaticResource Text.Mono}" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="TxtNoArchived" Text="No archived projects." Style="{StaticResource Text.Meta}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Right: Motion, Shortcuts, Paths -->
+                    <StackPanel Grid.Column="2">
+                        <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="PERFORMANCE &amp; MOTION" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
+                                <CheckBox x:Name="ChkMotion" Content="Enable smooth workspace transitions, color morphs &amp; popups" Click="ChkMotion_Click"/>
+                                <CheckBox x:Name="ChkAutoUpdater" Content="Enable lightweight Dynamic Auto-Updater (Watchers + Focus Sync)" Click="ChkAutoUpdater_Click" Margin="0,9,0,0"/>
+                                <TextBlock Text="FileSystemWatchers + 15s focus cooldown + visibility-gated telemetry (0% idle CPU when minimized)."
+                                           Style="{StaticResource Text.Meta}" Margin="27,5,0,12" TextWrapping="Wrap"/>
+
+                                <DockPanel Margin="0,2,0,6">
+                                    <TextBlock x:Name="TxtTransitionMs" DockPanel.Dock="Right" Text="380 ms" Style="{StaticResource Text.Mono}"
+                                               FontWeight="SemiBold" Foreground="{StaticResource Accent.Forge}"/>
+                                    <TextBlock Text="Page &amp; Accent Transition Speed" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
+                                </DockPanel>
+                                <Slider x:Name="SldTransitionMs" Minimum="120" Maximum="900" TickFrequency="20" IsSnapToTickEnabled="True"
+                                        Value="380" ValueChanged="SldTransitionMs_ValueChanged" Margin="0,0,0,6"/>
+                                <DockPanel>
+                                    <TextBlock Text="Snappy (120 ms)" Style="{StaticResource Text.Meta}" FontSize="10.5"/>
+                                    <TextBlock Text="Cinematic (900 ms)" Style="{StaticResource Text.Meta}" FontSize="10.5" HorizontalAlignment="Right"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Panel}">
+                            <StackPanel>
+                                <TextBlock Text="KEYBOARD SHORTCUTS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
+                                <TextBlock Style="{StaticResource Text.Mono}" Foreground="{StaticResource Text.Primary}" LineHeight="21">
+                                    <Run Text="Ctrl+K   Universal Command Palette"/><LineBreak/>
+                                    <Run Text="Ctrl+J   Toggle Operations Drawer"/><LineBreak/>
+                                    <Run Text="1 – 9    Switch Primary Views"/><LineBreak/>
+                                    <Run Text="Alt+←    Back from Vector Workspace"/><LineBreak/>
+                                    <Run Text="N        New Project Wizard"/><LineBreak/>
+                                    <Run Text="F or /   Focus Search"/><LineBreak/>
+                                    <Run Text="R        Refresh All Telemetry"/>
+                                </TextBlock>
+                                <TextBlock Text="PERSISTENCE &amp; ECOSYSTEM PATHS" Style="{StaticResource Text.Section}" Margin="0,14,0,6"/>
+                                <TextBlock x:Name="TxtPaths" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+
+            <!-- TAB 2: CLUSTERS & ACCOUNTS -->
+            <Grid x:Name="PanelClusters" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1.12*"/>
                     <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Left: Repository Trust Registry + Archived Projects -->
-                <StackPanel Grid.Column="0">
-                    <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
-                        <StackPanel>
-                            <TextBlock Text="REPOSITORY TRUST BOUNDARY" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
-                            <TextBlock Text="Untrusted repos require explicit confirmation before executing tests, builds, or prek hooks:"
-                                       Style="{StaticResource Text.Meta}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-                            <ItemsControl x:Name="LstTrust">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <DockPanel Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Content="{Binding ToggleLabel}" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5"
-                                                    Click="BtnToggleTrust_Click" Tag="{Binding}"/>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Border Background="{Binding TrustBg}" CornerRadius="3" Padding="5,1" Margin="0,0,8,0">
-                                                    <TextBlock Text="{Binding TrustLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding TrustFg}"/>
-                                                </Border>
-                                                <TextBlock Text="{Binding Name}" FontSize="12.5"/>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                <!-- Left: Project Clusters Manager -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button x:Name="BtnToggleAddCluster" DockPanel.Dock="Right" Content="+ Add Cluster"
+                                    Style="{StaticResource BtnSecondary}" Padding="9,3" FontSize="10.5"
+                                    Click="BtnToggleAddCluster_Click"/>
+                            <StackPanel>
+                                <TextBlock Text="PROJECT CLUSTERS MANAGER" Style="{StaticResource Text.Section}"/>
+                                <TextBlock Text="Click any cluster's color swatch to customize it. Built-in clusters cannot be deleted."
+                                           Style="{StaticResource Text.Meta}" FontSize="10.5" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
 
-                    <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
-                                <Button x:Name="BtnToggleAddGsw" DockPanel.Dock="Right" Content="+ Add Account" Style="{StaticResource BtnSecondary}" Padding="9,3" FontSize="10.5" VerticalAlignment="Top" Margin="10,0,0,0" Click="BtnToggleAddGsw_Click"/>
-                                <StackPanel>
-                                    <TextBlock Text="CUSTOMIZABLE GIT ACCOUNTS (GSW)" Style="{StaticResource Text.Section}"/>
-                                    <TextBlock Text="Shared non-secret registry (~/.config/gsw/accounts.json) used by gsw CLI &amp; DevCtl."
-                                               Style="{StaticResource Text.Meta}" FontSize="10.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </DockPanel>
-
-                            <ItemsControl x:Name="LstGswProfiles">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
-                                                BorderThickness="1" CornerRadius="4" Padding="9,6" Margin="0,0,0,6">
+                        <ItemsControl x:Name="LstClusters">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                            BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,0,6">
+                                        <StackPanel>
                                             <DockPanel>
-                                                <Button DockPanel.Dock="Right" Content="Remove" Visibility="{Binding RemoveVis}"
-                                                        Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10" Click="BtnRemoveGsw_Click" Tag="{Binding}" VerticalAlignment="Center"/>
-                                                <StackPanel>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="5,1" Margin="0,0,7,0">
-                                                            <TextBlock Text="{Binding Id}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
-                                                        </Border>
-                                                        <TextBlock Text="{Binding HeaderLine}" FontSize="12" FontWeight="SemiBold"/>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Background="{StaticResource Surface.Base}" CornerRadius="3" Padding="6,1.5" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding RepoCountLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}"/>
+                                                    </Border>
+                                                    <Button Content="Delete" Visibility="{Binding DeleteVis}" Style="{StaticResource BtnGhost}"
+                                                            Padding="7,2" FontSize="10" Foreground="{StaticResource Semantic.Danger}"
+                                                            Click="BtnDeleteCluster_Click" Tag="{Binding}"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Click="BtnEditClusterColor_Click" Tag="{Binding}" Cursor="Hand"
+                                                            ToolTip="Click to customize cluster color" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,10,0">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border Background="Transparent" Padding="2">
+                                                                    <Ellipse Width="15" Height="15" Fill="{Binding ColorBrush}" Stroke="{StaticResource Border.Strong}" StrokeThickness="1"/>
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding SubLine}" FontFamily="{StaticResource Font.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="{Binding SubLine}" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                             </DockPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
 
-                            <!-- Inline Add Account Form -->
-                            <Border x:Name="PanelAddGsw" Visibility="Collapsed" Background="{StaticResource Surface.Sunken}"
-                                    BorderBrush="{StaticResource Accent.VectorBorder}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,4,0,0">
-                                <StackPanel>
-                                    <TextBlock Text="NEW GIT ACCOUNT PROFILE (NO TOKENS STORED)" Style="{StaticResource Text.Section}" FontSize="9" Margin="0,0,0,7"/>
-                                    <Grid Margin="0,0,0,6">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="0.8*"/>
-                                            <ColumnDefinition Width="6"/>
-                                            <ColumnDefinition Width="1.2*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtGswId" Grid.Column="0" Tag="id (e.g. work)" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
-                                        <TextBox x:Name="TxtGswName" Grid.Column="2" Tag="Git author name" FontSize="11" Padding="7,4"/>
-                                    </Grid>
-                                    <Grid Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1.2*"/>
-                                            <ColumnDefinition Width="6"/>
-                                            <ColumnDefinition Width="0.9*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TxtGswEmail" Grid.Column="0" Tag="author@company.com" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
-                                        <TextBox x:Name="TxtGswGh" Grid.Column="2" Tag="GitHub username" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
-                                    </Grid>
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="Save Account" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="11" Click="BtnSaveGsw_Click"/>
-                                        <TextBlock x:Name="TxtGswErr" Text="" Foreground="{StaticResource Semantic.Danger}" FontSize="10.5" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </Border>
+                                            <!-- Compact Color Picker Drawer (visible for the cluster currently being edited) -->
+                                            <Border Visibility="{Binding ColorEditorVis}" Background="{StaticResource Surface.Base}"
+                                                    BorderBrush="{StaticResource Border.Strong}" BorderThickness="1"
+                                                    CornerRadius="4" Padding="9,8" Margin="0,8,0,0">
+                                                <StackPanel>
+                                                    <WrapPanel x:Name="SwatchesHost" Margin="0,0,0,6">
+                                                        <ItemsControl ItemsSource="{Binding PaletteSwatches}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel/>
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Button Width="18" Height="18" Margin="0,0,4,4" Padding="0"
+                                                                            Background="{Binding ColorBrush}" BorderBrush="{StaticResource Border.Subtle}"
+                                                                            BorderThickness="1" Cursor="Hand" ToolTip="{Binding Hex}"
+                                                                            Click="BtnPickExistingColor_Click" Tag="{Binding}"/>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </WrapPanel>
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Content="Save Color" Style="{StaticResource BtnPrimary}"
+                                                                Padding="9,3" FontSize="10.5" Click="BtnSaveClusterColor_Click" Tag="{Binding}"/>
+                                                        <TextBox Text="{Binding PendingHex, UpdateSourceTrigger=PropertyChanged}" Width="88"
+                                                                 HorizontalAlignment="Left" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="6,3"/>
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-                    <Border Style="{StaticResource Panel}">
-                        <StackPanel>
-                            <TextBlock Text="ARCHIVED / MUTED PROJECTS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
-                            <ItemsControl x:Name="LstArchived">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <DockPanel Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Content="Restore" Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10.5"
-                                                    Click="BtnRestore_Click" Tag="{Binding}"/>
-                                            <TextBlock Text="{Binding}" Style="{StaticResource Text.Mono}" VerticalAlignment="Center"/>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock x:Name="TxtNoArchived" Text="No archived projects." Style="{StaticResource Text.Meta}" Visibility="Collapsed"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                        <!-- Inline + Add Cluster Form -->
+                        <Border x:Name="PanelAddCluster" Visibility="Collapsed" Background="{StaticResource Surface.Sunken}"
+                                BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="5" Padding="11,10" Margin="0,6,0,0">
+                            <StackPanel>
+                                <TextBlock Text="NEW PROJECT CLUSTER" Style="{StaticResource Text.Section}" FontSize="9" Foreground="{StaticResource Accent.Forge}" Margin="0,0,0,7"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="0.9*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtNewClusterName" Grid.Column="0" Tag="Name (e.g. Rust CLI)" FontSize="11.5" Padding="7,4"/>
+                                    <TextBox x:Name="TxtNewClusterSubdir" Grid.Column="2" Tag="subdir (optional)" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="DotNewClusterColor" Width="16" Height="16" Margin="0,0,5,0" Stroke="{StaticResource Border.Strong}" StrokeThickness="1"/>
+                                        <TextBox x:Name="TxtNewClusterHex" Width="76" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Padding="5,4"
+                                                 TextChanged="TxtNewClusterHex_TextChanged"/>
+                                    </StackPanel>
+                                </Grid>
 
-                <!-- Right: Motion, Shortcuts, Paths -->
-                <StackPanel Grid.Column="2">
-                    <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
-                        <StackPanel>
-                            <TextBlock Text="PERFORMANCE &amp; MOTION" Style="{StaticResource Text.Section}" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="ChkMotion" Content="Enable smooth workspace transitions, color morphs &amp; popups" Click="ChkMotion_Click"/>
-                            <CheckBox x:Name="ChkAutoUpdater" Content="Enable lightweight Dynamic Auto-Updater (Watchers + Focus Sync)" Click="ChkAutoUpdater_Click" Margin="0,9,0,0"/>
-                            <TextBlock Text="FileSystemWatchers + 15s focus cooldown + visibility-gated telemetry (0% idle CPU when minimized)."
-                                       Style="{StaticResource Text.Meta}" Margin="27,5,0,12" TextWrapping="Wrap"/>
+                                <WrapPanel x:Name="PanelNewClusterSwatches" Margin="0,0,0,8"/>
 
-                            <DockPanel Margin="0,2,0,6">
-                                <TextBlock x:Name="TxtTransitionMs" DockPanel.Dock="Right" Text="380 ms" Style="{StaticResource Text.Mono}"
-                                           FontWeight="SemiBold" Foreground="{StaticResource Accent.Forge}"/>
-                                <TextBlock Text="Page &amp; Accent Transition Speed" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
-                            </DockPanel>
-                            <Slider x:Name="SldTransitionMs" Minimum="120" Maximum="900" TickFrequency="20" IsSnapToTickEnabled="True"
-                                    Value="380" ValueChanged="SldTransitionMs_ValueChanged" Margin="0,0,0,6"/>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Add Cluster" Style="{StaticResource BtnPrimary}"
+                                            Padding="10,4" FontSize="11" Click="BtnAddCluster_Click"/>
+                                    <TextBlock x:Name="TxtNewClusterErr" Text="" Foreground="{StaticResource Semantic.Danger}" FontSize="10.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Right: Git Identity Accounts (gsw) + Pin All Unpinned Repos -->
+                <Border Grid.Column="2" Style="{StaticResource Panel}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button x:Name="BtnToggleAddGsw" DockPanel.Dock="Right" Content="+ Add Account" Style="{StaticResource BtnSecondary}" Padding="9,3" FontSize="10.5" VerticalAlignment="Top" Margin="10,0,0,0" Click="BtnToggleAddGsw_Click"/>
+                            <StackPanel>
+                                <TextBlock Text="GIT IDENTITY ACCOUNTS (GSW)" Style="{StaticResource Text.Section}"/>
+                                <TextBlock Text="Shared non-secret registry (~/.config/gsw/accounts.json) used by gsw CLI &amp; DevCtl."
+                                           Style="{StaticResource Text.Meta}" FontSize="10.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Pin All Unpinned Repos Action Bar -->
+                        <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.VectorBorder}"
+                                BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,0,10">
                             <DockPanel>
-                                <TextBlock Text="Snappy (120 ms)" Style="{StaticResource Text.Meta}" FontSize="10.5"/>
-                                <TextBlock Text="Cinematic (900 ms)" Style="{StaticResource Text.Meta}" FontSize="10.5" HorizontalAlignment="Right"/>
+                                <Button x:Name="BtnPinAllGsw" DockPanel.Dock="Right" Content="Pin All Unpinned Repos"
+                                        Style="{StaticResource BtnSecondary}" Padding="10,4" FontSize="10.5"
+                                        VerticalAlignment="Center" Margin="10,0,0,0" Click="BtnPinAllGsw_Click"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="AUTO-PIN GCM USERNAMES" Style="{StaticResource Text.Section}" FontSize="8.5" Foreground="{StaticResource Accent.Vector}"/>
+                                    <TextBlock Text="\academic\ → academic, all other folders → personal" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0"/>
+                                </StackPanel>
                             </DockPanel>
-                        </StackPanel>
-                    </Border>
+                        </Border>
 
-                    <Border Style="{StaticResource Panel}">
-                        <StackPanel>
-                            <TextBlock Text="KEYBOARD SHORTCUTS" Style="{StaticResource Text.Section}" Margin="0,0,0,8"/>
-                            <TextBlock Style="{StaticResource Text.Mono}" Foreground="{StaticResource Text.Primary}" LineHeight="21">
-                                <Run Text="Ctrl+K   Universal Command Palette"/><LineBreak/>
-                                <Run Text="Ctrl+J   Toggle Operations Drawer"/><LineBreak/>
-                                <Run Text="1 – 9    Switch Primary Views"/><LineBreak/>
-                                <Run Text="Alt+←    Back from Vector Workspace"/><LineBreak/>
-                                <Run Text="N        New Project Wizard"/><LineBreak/>
-                                <Run Text="F or /   Focus Search"/><LineBreak/>
-                                <Run Text="R        Refresh All Telemetry"/>
-                            </TextBlock>
-                            <TextBlock Text="PERSISTENCE &amp; ECOSYSTEM PATHS" Style="{StaticResource Text.Section}" Margin="0,14,0,6"/>
-                            <TextBlock x:Name="TxtPaths" Style="{StaticResource Text.Mono}" FontSize="10.5" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                        <Border x:Name="BoxPinSummary" Visibility="Collapsed" Background="{StaticResource Semantic.SuccessSoft}"
+                                BorderBrush="{StaticResource Semantic.Success}" BorderThickness="1" CornerRadius="4" Padding="9,6" Margin="0,0,0,10">
+                            <TextBlock x:Name="TxtPinSummary" FontFamily="{StaticResource Font.Mono}" FontSize="10.5" Foreground="{StaticResource Semantic.Success}" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <ItemsControl x:Name="LstGswProfiles">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                            BorderThickness="1" CornerRadius="4" Padding="9,6" Margin="0,0,0,6">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Remove" Visibility="{Binding RemoveVis}"
+                                                    Style="{StaticResource BtnGhost}" Padding="8,2" FontSize="10" Click="BtnRemoveGsw_Click" Tag="{Binding}" VerticalAlignment="Center"/>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Border Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="5,1" Margin="0,0,7,0">
+                                                        <TextBlock Text="{Binding Id}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                                                    </Border>
+                                                    <TextBlock Text="{Binding HeaderLine}" FontSize="12" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding SubLine}" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Inline Add Account Form -->
+                        <Border x:Name="PanelAddGsw" Visibility="Collapsed" Background="{StaticResource Surface.Sunken}"
+                                BorderBrush="{StaticResource Accent.VectorBorder}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,4,0,0">
+                            <StackPanel>
+                                <TextBlock Text="NEW GIT ACCOUNT PROFILE (NO TOKENS STORED)" Style="{StaticResource Text.Section}" FontSize="9" Margin="0,0,0,7"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="0.8*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="1.2*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtGswId" Grid.Column="0" Tag="id (e.g. work)" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
+                                    <TextBox x:Name="TxtGswName" Grid.Column="2" Tag="Git author name" FontSize="11" Padding="7,4"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="0.9*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtGswEmail" Grid.Column="0" Tag="author@company.com" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
+                                    <TextBox x:Name="TxtGswGh" Grid.Column="2" Tag="GitHub username" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4"/>
+                                </Grid>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Save Account" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="11" Click="BtnSaveGsw_Click"/>
+                                    <TextBlock x:Name="TxtGswErr" Text="" Foreground="{StaticResource Semantic.Danger}" FontSize="10.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
             </Grid>
         </StackPanel>
     </ScrollViewer>

@@ -7,11 +7,13 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using DevCtl.Core.Models;
 using DevCtl.Infrastructure.Integrations;
+using DevCtl.Infrastructure.Intelligence;
 using DevCtl.Infrastructure.Meridian;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
+using DevCtl.UI.Windows;
 using ScottPlot;
 using SpColor = ScottPlot.Color;
 using WpfBrush = System.Windows.Media.Brush;
@@ -23,6 +25,9 @@ public partial class MeridianDoctorView : UserControl
     private readonly WorkstationState _state;
     private readonly DispatcherTimer _autoCycleTimer;
     private readonly DispatcherTimer _kaggleWatchTimer;
+    private readonly DispatcherTimer _kaggleRadarTimer;
+    private readonly Dictionary<string, string> _lastKnownKernelStatuses = new(StringComparer.OrdinalIgnoreCase);
+    private bool _kaggleRadarBusy;
 
     private int _activeDeckIndex;
     private int _windowSamples = 40; // Default 2m @ 3s
@@ -49,6 +54,7 @@ public partial class MeridianDoctorView : UserControl
     private bool _toolchainLoaded;
 
     private ScottPlot.Plottables.Crosshair? _memCrosshair;
+    private long _lastCrosshairTickMs;
 
     private static readonly (string Title, string Short)[] DeckMeta =
     {
@@ -109,6 +115,10 @@ public partial class MeridianDoctorView : UserControl
         _kaggleWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _kaggleWatchTimer.Tick += async (_, _) => await PollWatchedKaggleKernelAsync();
 
+        // Smart change-triggered Kaggle Radar (45s idle / 25s active; runs ONLY while Deck 03 visible & app active)
+        _kaggleRadarTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        _kaggleRadarTimer.Tick += async (_, _) => await SmartPollKaggleRadarAsync();
+
         _state.StateChanged += OnStateChanged;
         _state.AutoUpdater.TelemetrySampled += OnTelemetrySampled;
         _state.AutoUpdater.StatusChanged += OnUpdaterStatusChanged;
@@ -127,8 +137,11 @@ public partial class MeridianDoctorView : UserControl
             // Hydrate active secondary deck instantly from L1/L2 cache
             if (_activeDeckIndex == 1 && !_envsLoaded)
                 await LoadPythonEnvsAsync(forceRescan: false);
-            else if (_activeDeckIndex == 2 && !_kaggleLoaded)
-                await LoadKaggleRadarAsync(forceRefresh: false);
+            else if (_activeDeckIndex == 2)
+            {
+                if (!_kaggleLoaded) await LoadKaggleRadarAsync(forceRefresh: false);
+                _kaggleRadarTimer.Start();
+            }
             else if (_activeDeckIndex == 3 && !_toolchainLoaded)
                 await LoadToolchainAndVaultAsync(forceRefresh: false);
         };
@@ -141,6 +154,7 @@ public partial class MeridianDoctorView : UserControl
             _state.AutoUpdater.StatusChanged -= OnUpdaterStatusChanged;
             _autoCycleTimer.Stop();
             _kaggleWatchTimer.Stop();
+            _kaggleRadarTimer.Stop();
             _kaggleStreamCts?.Cancel();
         };
     }
@@ -191,7 +205,12 @@ public partial class MeridianDoctorView : UserControl
         await MotionService.CarouselSlideAsync(outgoing, incoming, direction);
 
         // Lazy-load secondary decks cleanly via 2-tier cache (0ms hit when warm!)
-        if (targetIndex == 1 && !_envsLoaded)
+        if (targetIndex == 2) _kaggleRadarTimer.Start();
+        else _kaggleRadarTimer.Stop();
+
+        if (targetIndex == 0)
+            HydrateTelemetryFromViewState();
+        else if (targetIndex == 1 && !_envsLoaded)
             await LoadPythonEnvsAsync(forceRescan: false);
         else if (targetIndex == 2 && !_kaggleLoaded)
             await LoadKaggleRadarAsync(forceRefresh: false);
@@ -279,8 +298,11 @@ public partial class MeridianDoctorView : UserControl
             TxtHudCpu.Text = $"CPU {sample.CpuPercent:F1}%";
             TxtSampleCount.Text = $"{snap.Count} sample(s) · {sample.RamUsedGb:F1}/{sample.RamTotalGb:F1} GB RAM · {sample.TimestampLocal:HH:mm:ss}";
 
-            UpdateMemoryPlot();
-            UpdateGpuPlot(sample);
+            if (_activeDeckIndex == 0)
+            {
+                UpdateMemoryPlot();
+                UpdateGpuPlot(sample);
+            }
         });
     }
 
@@ -381,6 +403,10 @@ public partial class MeridianDoctorView : UserControl
 
     private void PlotMemCpu_MouseMove(object sender, MouseEventArgs e)
     {
+        long now = Environment.TickCount64;
+        if (now - _lastCrosshairTickMs < 30) return;
+        _lastCrosshairTickMs = now;
+
         var slice = _state.ViewState.GetTelemetrySnapshot().TakeLast(_windowSamples).ToList();
         if (slice.Count < 2 || _memCrosshair is null) return;
 
@@ -460,18 +486,22 @@ public partial class MeridianDoctorView : UserControl
                 ? (UiRes.Brush("Semantic.WarningSoft"), UiRes.Brush("Semantic.Warning"))
                 : (UiRes.Brush("Semantic.SuccessSoft"), UiRes.Brush("Semantic.Success"));
 
-        // Storage bars
+        // Storage bars (proportional star columns)
         var c = h.Drives.FirstOrDefault(d => d.DriveLetter.StartsWith("C", StringComparison.OrdinalIgnoreCase));
         if (c is not null)
         {
             TxtDriveCVal.Text = $"{c.FreeGb:F1} GB free / {c.TotalGb:F0} GB ({c.UsedPercent:F0}%)";
-            BarDriveC.Width = Math.Clamp(c.UsedPercent / 100.0 * 320.0, 6, 320);
+            var cUsed = Math.Clamp(c.UsedPercent, 0.5, 100.0);
+            ColDriveCUsed.Width = new GridLength(cUsed, GridUnitType.Star);
+            ColDriveCFree.Width = new GridLength(Math.Max(0.01, 100.0 - cUsed), GridUnitType.Star);
         }
         var d = h.Drives.FirstOrDefault(x => x.DriveLetter.StartsWith("D", StringComparison.OrdinalIgnoreCase));
         if (d is not null)
         {
             TxtDriveDVal.Text = $"{d.FreeGb:F1} GB free / {d.TotalGb:F0} GB ({d.UsedPercent:F0}%)";
-            BarDriveD.Width = Math.Clamp(d.UsedPercent / 100.0 * 320.0, 6, 320);
+            var dUsed = Math.Clamp(d.UsedPercent, 0.5, 100.0);
+            ColDriveDUsed.Width = new GridLength(dUsed, GridUnitType.Star);
+            ColDriveDFree.Width = new GridLength(Math.Max(0.01, 100.0 - dUsed), GridUnitType.Star);
         }
 
         IEnumerable<DoctorCheckResult> filtered = h.Checks;
@@ -610,10 +640,21 @@ public partial class MeridianDoctorView : UserControl
         if (!string.IsNullOrEmpty(q))
             list = list.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || p.Summary.Contains(q, StringComparison.OrdinalIgnoreCase));
 
-        var rows = list.ToList();
+        bool isGlobal = _selectedEnv.Kind == "Universal";
+        var rows = list.Select(p =>
+        {
+            OutdatedPackageInfo? od = null;
+            if (isGlobal)
+                _state.OutdatedPythonPackages.TryGetValue(DependencyGraphService.NormalizePkgName(p.Name), out od);
+            return new PackageRowVm(p, od);
+        }).ToList();
+
         GridPackages.ItemsSource = rows;
         if (rows.Count > 0 && GridPackages.SelectedItem is null)
             GridPackages.SelectedIndex = 0;
+
+        int outdatedCount = _state.OutdatedPythonPackages.Count;
+        BtnCheckOutdatedPkgs.Content = outdatedCount > 0 ? $"↑ {outdatedCount} Outdated" : "↑ Outdated";
     }
 
     private void TxtPkgSearch_TextChanged(object sender, TextChangedEventArgs e) => RenderPackageGrid();
@@ -630,24 +671,51 @@ public partial class MeridianDoctorView : UserControl
 
     private void GridPackages_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (GridPackages.SelectedItem is not PythonPackageInfo pkg || _selectedEnv is null)
+        if (GridPackages.SelectedItem is not PackageRowVm row || _selectedEnv is null)
         {
             _selectedPkg = null;
             BtnUvUpgrade.IsEnabled = false;
             BtnUvUninstall.IsEnabled = false;
             return;
         }
+        var pkg = row.Model;
         _selectedPkg = pkg;
         TxtPkgName.Text = pkg.Name;
-        TxtPkgVer.Text = pkg.Version;
+        TxtPkgVer.Text = row.Outdated is not null ? $"{pkg.Version} → {row.Outdated.LatestVersion}" : pkg.Version;
         TxtPkgSummary.Text = string.IsNullOrWhiteSpace(pkg.Summary) ? "(no summary metadata)" : pkg.Summary;
         var boundTxt = _selectedEnv.BoundProjects.Count > 0
             ? $"Shared by {_selectedEnv.BoundProjects.Count} project(s): {string.Join(", ", _selectedEnv.BoundProjects)}"
             : $"Scope: {_selectedEnv.Kind} ({_selectedEnv.RootPath})";
         TxtPkgImpact.Text = boundTxt + (string.IsNullOrWhiteSpace(pkg.License) ? "" : $"\nLicense: {pkg.License}");
         TxtPkgDeps.Text = pkg.RequiresDist.Count > 0 ? string.Join("  ·  ", pkg.RequiresDist) : "(zero direct runtime dependencies)";
+        BtnUvUpgrade.Content = row.Outdated is not null ? $"↑ Update to {row.Outdated.LatestVersion}" : "Upgrade (uv)";
         BtnUvUpgrade.IsEnabled = true;
         BtnUvUninstall.IsEnabled = true;
+    }
+
+    private async void BtnCreateScopedVenv_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new CreateScopedVenvWindow(_state, null) { Owner = Window.GetWindow(this) };
+        if (dlg.ShowDialog() == true)
+            await LoadPythonEnvsAsync(forceRescan: true);
+    }
+
+    private async void BtnCheckOutdatedPkgs_Click(object sender, RoutedEventArgs e)
+    {
+        BtnCheckOutdatedPkgs.IsEnabled = false;
+        BtnCheckOutdatedPkgs.Content = "Checking…";
+        try
+        {
+            var (ok, summary) = await _state.CheckOutdatedPythonPackagesAsync(force: true);
+            RenderPackageGrid();
+            _state.NotifyToast(summary, ok ? ToastKind.Success : ToastKind.Warning, 2800);
+        }
+        finally
+        {
+            BtnCheckOutdatedPkgs.IsEnabled = true;
+            int n = _state.OutdatedPythonPackages.Count;
+            BtnCheckOutdatedPkgs.Content = n > 0 ? $"↑ {n} Outdated" : "↑ Outdated";
+        }
     }
 
     private async void BtnRescanEnvs_Click(object sender, RoutedEventArgs e) => await LoadPythonEnvsAsync(forceRescan: true);
@@ -713,7 +781,7 @@ public partial class MeridianDoctorView : UserControl
         });
     }
 
-    // ==================== DECK 03: KAGGLE LIVE BRIDGE ====================
+    // ==================== DECK 03: KAGGLE LIVE BRIDGE (BATCHED + CHANGE-TRIGGERED RADAR) ====================
 
     private async Task LoadKaggleRadarAsync(bool forceRefresh = false)
     {
@@ -724,41 +792,126 @@ public partial class MeridianDoctorView : UserControl
             cached is not null)
         {
             _kernels = cached;
+            SeedKnownKernelStatuses(_kernels);
             _kaggleLoaded = true;
             BindKaggleRadarUi(fromCache: true);
             RestorePersistedKaggleLogs();
+            UpdateKaggleRadarCadence();
             if (!stale) return;
         }
 
-        TxtKaggleRadarMeta.Text = "Querying `kaggle kernels list --mine --format json`…";
-        // Phase 1: fast list (~1.5s) so notebooks render immediately
-        _kernels = await Task.Run(() => _state.Kaggle.ListMyKernelsAsync(limit: 15, probeTopStatuses: false));
-        _kaggleLoaded = true;
-        _state.Cache.Set("meridian.kaggle.kernels", _kernels.ToList(), TimeSpan.FromMinutes(3));
-        BindKaggleRadarUi(fromCache: false);
-
-        if (_kernels.Count > 0 && string.IsNullOrEmpty(_activeKaggleSlug))
+        if (_kaggleRadarBusy) return;
+        _kaggleRadarBusy = true;
+        try
         {
-            LstKaggleKernels.SelectedIndex = 0;
-        }
-
-        // Phase 2: enrich top 4 statuses in background without blocking initial UI render
-        if (_kernels.Count > 0)
-        {
-            var probeCount = Math.Min(4, _kernels.Count);
-            var mutable = _kernels.ToList();
-            var tasks = Enumerable.Range(0, probeCount).Select(async idx =>
+            // Phase 1: fast list (~2s) so notebooks render immediately without a blank panel!
+            if (_kernels.Count == 0)
             {
-                var (st, detail) = await Task.Run(() => _state.Kaggle.GetKernelStatusAsync(mutable[idx].Ref));
-                return (idx, st, detail);
-            });
-            foreach (var (idx, st, detail) in await Task.WhenAll(tasks))
-                mutable[idx] = mutable[idx] with { Status = st, StatusDetail = detail };
+                TxtKaggleRadarMeta.Text = "Listing Kaggle notebooks…";
+                _kernels = await Task.Run(() => _state.Kaggle.ListMyKernelsAsync(limit: 15, probeTopStatuses: false));
+                _kaggleLoaded = true;
+                BindKaggleRadarUi(fromCache: false);
+                if (string.IsNullOrEmpty(_activeKaggleSlug))
+                {
+                    TxtKagStatus.Text = "IDLE";
+                    TxtKagActiveSlug.Text = "Select a Kaggle notebook";
+                    KagStatusBadge.Background = UiRes.Brush("Surface.Sunken");
+                    TxtKagStatus.Foreground = UiRes.Brush("Text.Muted");
+                }
+            }
 
-            _kernels = mutable;
+            // Phase 2: batched parallel status probe for top 5 notebooks (single mlbridge invocation!)
+            TxtKaggleRadarMeta.Text = "Probing live statuses for top 5 notebooks…";
+            var enriched = await Task.Run(() => _state.Kaggle.ListMyKernelsAsync(limit: 15, probeTopStatuses: true, statusCount: 5));
+            if (enriched.Count > 0)
+                _kernels = enriched;
+            SeedKnownKernelStatuses(_kernels);
+            _kaggleLoaded = true;
             _state.Cache.Set("meridian.kaggle.kernels", _kernels.ToList(), TimeSpan.FromMinutes(3));
             BindKaggleRadarUi(fromCache: false);
-            TxtKaggleRadarMeta.Text = $"{_kernels.Count} Kaggle notebook(s) discovered · click any row to inspect or stream live (-f)";
+            UpdateKaggleRadarCadence();
+
+            if (!string.IsNullOrEmpty(_activeKaggleSlug))
+                RestorePersistedKaggleLogs();
+
+            TxtKaggleRadarMeta.Text = _kernels.Count > 0
+                ? $"{_kernels.Count} notebook(s) · smart radar ({(int)_kaggleRadarTimer.Interval.TotalSeconds}s, logs on status change)"
+                : "No Kaggle notebooks returned (verify `kaggle` CLI authentication).";
+        }
+        finally
+        {
+            _kaggleRadarBusy = false;
+        }
+    }
+
+    private void SeedKnownKernelStatuses(IReadOnlyList<KaggleKernelSummary> list)
+    {
+        foreach (var k in list)
+        {
+            if (!string.IsNullOrWhiteSpace(k.Ref) && !string.IsNullOrWhiteSpace(k.Status))
+                _lastKnownKernelStatuses[k.Ref] = k.Status.ToUpperInvariant();
+        }
+    }
+
+    private void UpdateKaggleRadarCadence()
+    {
+        bool anyActive = _kernels.Any(k => k.Status is "RUNNING" or "QUEUED");
+        _kaggleRadarTimer.Interval = TimeSpan.FromSeconds(anyActive ? 25 : 45);
+    }
+
+    private async Task SmartPollKaggleRadarAsync()
+    {
+        // Polite guard: only poll while Deck 03 is visible, window is focused, and no poll is already in flight!
+        if (_activeDeckIndex != 2 || !IsLoaded || _kaggleRadarBusy) return;
+        var win = Application.Current?.MainWindow;
+        if (win is null || !win.IsActive || win.WindowState == WindowState.Minimized) return;
+
+        _kaggleRadarBusy = true;
+        try
+        {
+            var fresh = await Task.Run(() => _state.Kaggle.ListMyKernelsAsync(limit: 12, probeTopStatuses: true, statusCount: 6));
+            if (fresh.Count == 0) return;
+
+            var transitions = new List<(KaggleKernelSummary Kernel, string OldStatus, string NewStatus)>();
+            foreach (var k in fresh)
+            {
+                var nextSt = (k.Status ?? "UNKNOWN").ToUpperInvariant();
+                if (_lastKnownKernelStatuses.TryGetValue(k.Ref, out var prevSt) &&
+                    !string.Equals(prevSt, nextSt, StringComparison.OrdinalIgnoreCase) &&
+                    nextSt != "UNKNOWN")
+                {
+                    transitions.Add((k, prevSt, nextSt));
+                }
+                if (nextSt != "UNKNOWN")
+                    _lastKnownKernelStatuses[k.Ref] = nextSt;
+            }
+
+            _kernels = fresh;
+            _state.Cache.Set("meridian.kaggle.kernels", _kernels.ToList(), TimeSpan.FromMinutes(3));
+            UpdateKaggleRadarCadence();
+            BindKaggleRadarUi(fromCache: false);
+            TxtKaggleRadarMeta.Text = $"{_kernels.Count} notebook(s) · smart radar ({(int)_kaggleRadarTimer.Interval.TotalSeconds}s · {DateTime.Now:HH:mm:ss})";
+
+            // ONLY hit the full logs API when a status transition actually occurred!
+            foreach (var (k, oldSt, newSt) in transitions)
+            {
+                if (newSt == "COMPLETE")
+                    NotifyKernelComplete(k.Ref);
+                else if (newSt == "ERROR")
+                    _state.NotifyToast($"Kaggle {k.Title}: {oldSt} → ERROR", ToastKind.Danger, 4200);
+                else
+                    _state.NotifyToast($"Kaggle {k.Title}: {oldSt} → {newSt}", ToastKind.Info, 2800);
+
+                if (!string.IsNullOrEmpty(_activeKaggleSlug) &&
+                    k.Ref.Equals(_activeKaggleSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    await SelectAndFetchKaggleKernelAsync(k.Ref, newSt);
+                }
+            }
+        }
+        finally
+        {
+            _kaggleRadarBusy = false;
         }
     }
 
@@ -776,6 +929,10 @@ public partial class MeridianDoctorView : UserControl
                 if (idx >= 0) LstKaggleKernels.SelectedIndex = idx;
                 var match = vms.FirstOrDefault(v => v.Model.Ref.Equals(prevSlug, StringComparison.OrdinalIgnoreCase));
                 if (match is not null) UpdateKaggleStatusPill(match.Model.Status);
+            }
+            else
+            {
+                LstKaggleKernels.SelectedIndex = -1;
             }
         }
         finally
@@ -987,6 +1144,24 @@ public partial class MeridianDoctorView : UserControl
         TxtKaggleLogs.Text = visible.Count > 0
             ? string.Join("\n", visible)
             : "(No execution logs returned for this kernel version yet.)";
+
+        var errorLine = visible.FirstOrDefault(l =>
+            l.Contains("OutOfMemoryError", StringComparison.OrdinalIgnoreCase) ||
+            l.Contains("CUDA out of memory", StringComparison.OrdinalIgnoreCase) ||
+            l.Contains("Traceback", StringComparison.OrdinalIgnoreCase) ||
+            l.Contains("RuntimeError", StringComparison.OrdinalIgnoreCase));
+        if (errorLine is not null)
+        {
+            TxtKagCmdPreview.Foreground = UiRes.Brush("Semantic.Danger");
+            TxtKagCmdPreview.Text = $"⚠ Error detected: {errorLine.Trim()}";
+        }
+        else
+        {
+            TxtKagCmdPreview.Foreground = UiRes.Brush("Text.Muted");
+            if (!string.IsNullOrWhiteSpace(_activeKaggleSlug))
+                TxtKagCmdPreview.Text = $"$ kaggle kernels logs {_activeKaggleSlug}";
+        }
+
         KaggleLogScroll.ScrollToEnd();
     }
 
@@ -1175,6 +1350,22 @@ public partial class MeridianDoctorView : UserControl
     }
 
     // ==================== VIEW MODELS ====================
+
+    public sealed class PackageRowVm
+    {
+        public PythonPackageInfo Model { get; }
+        public OutdatedPackageInfo? Outdated { get; }
+        public string Name => Model.Name;
+        public string Version => Model.Version;
+        public string Category => Model.Category;
+        public string Summary => Model.Summary;
+        public string UpdateBadge => Outdated is not null ? $"↑ {Outdated.LatestVersion}" : "";
+        public PackageRowVm(PythonPackageInfo model, OutdatedPackageInfo? outdated)
+        {
+            Model = model;
+            Outdated = outdated;
+        }
+    }
 
     public sealed class EnvItemVm
     {

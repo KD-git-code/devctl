@@ -25,18 +25,8 @@
             </StackPanel>
         </DockPanel>
 
-        <WrapPanel x:Name="PanelChips" Grid.Row="1" Margin="0,0,0,12">
-            <Button Content="All Active" Style="{StaticResource ChipButtonActive}" Tag="ALL" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="★ Pinned" Style="{StaticResource ChipButton}" Tag="PINNED" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Systems" Style="{StaticResource ChipButton}" Tag="SYSTEMS_CAT" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Academic" Style="{StaticResource ChipButton}" Tag="ACADEMIC_CAT" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Python / ML" Style="{StaticResource ChipButton}" Tag="PythonMl" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content=".NET 8" Style="{StaticResource ChipButton}" Tag="DotNet" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Web / Node" Style="{StaticResource ChipButton}" Tag="WebNode" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Dirty" Style="{StaticResource ChipButton}" Tag="DIRTY" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Trusted" Style="{StaticResource ChipButton}" Tag="TRUSTED" Click="Chip_Click" Margin="0,0,6,6"/>
-            <Button Content="Archived" Style="{StaticResource ChipButton}" Tag="ARCHIVED" Click="Chip_Click" Margin="0,0,6,6"/>
-        </WrapPanel>
+        <!-- Dynamic filter chips built from _state.Clusters in code-behind -->
+        <WrapPanel x:Name="PanelChips" Grid.Row="1" Margin="0,0,0,12"/>
 
         <DataGrid x:Name="GridRepos" Grid.Row="2" MouseDoubleClick="GridRepos_MouseDoubleClick">
             <DataGrid.Columns>
@@ -66,7 +56,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="REPOSITORY" Width="1.4*">
+                <DataGridTemplateColumn Header="REPOSITORY" Width="1.35*">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel>
@@ -76,30 +66,38 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="STACK" Width="0.9*">
+                <DataGridTemplateColumn Header="CLUSTER" Width="1.25*">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <Border Background="{Binding StackBg}" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
-                                <TextBlock Text="{Binding StackLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding StackFg}"/>
-                            </Border>
+                            <WrapPanel VerticalAlignment="Center">
+                                <Border Background="{Binding PrimaryClusterSoftBrush}" BorderBrush="{Binding PrimaryClusterBorderBrush}"
+                                        BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,1,4,1" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding PrimaryClusterName}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding PrimaryClusterBrush}"/>
+                                </Border>
+                                <Border Visibility="{Binding SecondaryClusterVis}"
+                                        Background="{Binding SecondaryClusterSoftBrush}" BorderBrush="{Binding SecondaryClusterBorderBrush}"
+                                        BorderThickness="1" CornerRadius="3" Padding="5,2" Margin="0,1,0,1" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding SecondaryClusterName}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding SecondaryClusterBrush}"/>
+                                </Border>
+                            </WrapPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="GIT" Width="1.25*">
+                <DataGridTemplateColumn Header="GIT" Width="1.15*">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding GitSummary}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" Foreground="{Binding GitFg}"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="IDENTITY" Width="0.75*">
+                <DataGridTemplateColumn Header="IDENTITY" Width="0.72*">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding IdentityLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="11" Foreground="{Binding IdentityFg}"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="TRUST" Width="0.8*">
+                <DataGridTemplateColumn Header="TRUST" Width="0.78*">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Border Background="{Binding TrustBg}" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
@@ -108,8 +106,8 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="GOV" Binding="{Binding GovernanceFlags}" Width="58" FontFamily="{StaticResource Font.Mono}"/>
-                <DataGridTextColumn Header="AG" Binding="{Binding ConvBadge}" Width="58" FontFamily="{StaticResource Font.Mono}"/>
+                <DataGridTextColumn Header="GOV" Binding="{Binding GovernanceFlags}" Width="56" FontFamily="{StaticResource Font.Mono}"/>
+                <DataGridTextColumn Header="AG" Binding="{Binding ConvBadge}" Width="56" FontFamily="{StaticResource Font.Mono}"/>
                 <DataGridTemplateColumn Header="WORKSPACE" Width="96">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>

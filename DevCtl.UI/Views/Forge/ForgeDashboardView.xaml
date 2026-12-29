@@ -108,7 +108,7 @@
             </Button>
         </UniformGrid>
 
-        <!-- Row 3 (*): Full-Viewport Split — Stretchable Repo Triage DataGrid | Scrollable Operational Rail -->
+        <!-- Row 3 (*): Full-Viewport Split — 2x3 Recent Repo Cards | Scrollable Operational Rail -->
         <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.55*"/>
@@ -116,71 +116,125 @@
                 <ColumnDefinition Width="1*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Left: Full-Height Actionable Project Triage DataGrid -->
+            <!-- Left: Top 6 Recently-Committed Repo Cards (2 cols x 3 rows) -->
             <Grid Grid.Column="0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <DockPanel Grid.Row="0" Margin="0,0,0,7">
-                    <Button x:Name="BtnAllRepos" DockPanel.Dock="Right" Content="All repositories →" Style="{StaticResource BtnGhost}"
+                <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                    <Button x:Name="BtnAllRepos" DockPanel.Dock="Right" Content="View all 0 →" Style="{StaticResource BtnGhost}"
                             BorderThickness="0" Padding="6,2" FontSize="11.5" Click="BtnAllRepos_Click"/>
-                    <TextBlock Text="ACTIVE REPOSITORIES · DOUBLE-CLICK OR OPEN VECTOR WORKSPACE" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="RECENT REPOSITORIES" Style="{StaticResource Text.Section}" VerticalAlignment="Center"/>
+                        <TextBlock Text="  ·  Top 6 by latest commit" FontSize="10.5" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </DockPanel>
 
-                <DataGrid x:Name="GridProjects" Grid.Row="1" MouseDoubleClick="GridProjects_OpenRow" SelectionChanged="GridProjects_SelectionChanged">
-                    <DataGrid.Columns>
-                        <DataGridTemplateColumn Header="REPOSITORY" Width="1.5*">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Viewbox Visibility="{Binding PinnedVis}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center">
-                                            <Canvas Width="24" Height="24">
-                                                <Path Data="{StaticResource Icon.Star}" Fill="{StaticResource Semantic.Gold}"
-                                                      Stroke="{StaticResource Semantic.Gold}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
-                                            </Canvas>
-                                        </Viewbox>
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="STACK" Width="0.92*">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <Border Background="{Binding StackBg}" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
-                                        <TextBlock Text="{Binding StackLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding StackFg}"/>
-                                    </Border>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="GIT STATE" Width="1.25*">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding GitSummary}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" Foreground="{Binding GitFg}"/>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="TRUST" Width="0.85*">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <Border Background="{Binding TrustBg}" CornerRadius="3" Padding="5,1" HorizontalAlignment="Left">
-                                        <TextBlock Text="{Binding TrustLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding TrustFg}"/>
-                                    </Border>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="OPEN" Width="84">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <Button Content="Vector →" Style="{StaticResource BtnSecondary}" Padding="7,3" FontSize="10.5"
-                                            Click="BtnOpenVectorRow_Click" Tag="{Binding}"/>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                    </DataGrid.Columns>
-                </DataGrid>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="LstRecentCards">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="2" Margin="-5,-5,-5,-5"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="5" CornerRadius="8" BorderThickness="1"
+                                        BorderBrush="{Binding CardBorderBrush}"
+                                        Background="{Binding CardBackground}"
+                                        Padding="14,12,13,11" Cursor="Hand"
+                                        MouseLeftButtonDown="RepoCard_MouseLeftButtonDown"
+                                        Tag="{Binding}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource Accent.ForgeBorder}"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- Row 1: Pin Star + Repo Name + Cluster Pills -->
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                            <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                <Border Background="{Binding PrimaryClusterSoftBrush}" BorderBrush="{Binding PrimaryClusterBorderBrush}"
+                                                        BorderThickness="1" CornerRadius="3" Padding="6,1.5" Margin="0,0,4,0">
+                                                    <TextBlock Text="{Binding PrimaryClusterName}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding PrimaryClusterBrush}"/>
+                                                </Border>
+                                                <Border Visibility="{Binding SecondaryClusterVis}"
+                                                        Background="{Binding SecondaryClusterSoftBrush}" BorderBrush="{Binding SecondaryClusterBorderBrush}"
+                                                        BorderThickness="1" CornerRadius="3" Padding="5,1.5">
+                                                    <TextBlock Text="{Binding SecondaryClusterName}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding SecondaryClusterBrush}"/>
+                                                </Border>
+                                            </WrapPanel>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Click="BtnTogglePinCard_Click" Tag="{Binding}" Cursor="Hand"
+                                                        ToolTip="Pin / Unpin repository" Margin="0,0,6,0" Padding="4,1"
+                                                        Background="Transparent" BorderThickness="0" VerticalAlignment="Center">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border Background="Transparent" Padding="3,1,3,1">
+                                                                <TextBlock Text="{Binding PinGlyph}" FontSize="13.5" Foreground="{Binding PinGlyphBrush}" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource Text.Primary}" TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+
+                                        <!-- Row 2: Git Branch Pill + Dirty/Clean + Trust Pill -->
+                                        <WrapPanel Grid.Row="1" Margin="2,0,0,8" VerticalAlignment="Center">
+                                            <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
+                                                    BorderThickness="1" CornerRadius="3" Padding="6,1.5" Margin="0,0,6,2">
+                                                <TextBlock Text="{Binding BranchPill}" FontFamily="{StaticResource Font.Mono}" FontSize="10" Foreground="{StaticResource Text.Secondary}"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding StatusDotLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="10"
+                                                       Foreground="{Binding GitFg}" VerticalAlignment="Center" Margin="0,0,8,2"/>
+                                            <Border Background="{Binding TrustBg}" CornerRadius="3" Padding="5,1" Margin="0,0,0,2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding TrustShortLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="SemiBold" Foreground="{Binding TrustFg}"/>
+                                            </Border>
+                                        </WrapPanel>
+
+                                        <!-- Row 3: Last Commit Subject + Relative Timestamp -->
+                                        <DockPanel Grid.Row="2" Margin="2,0,0,10">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding LastCommitRelative}" FontFamily="{StaticResource Font.Mono}"
+                                                       FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding LastCommitSubject}" FontSize="11" Foreground="{StaticResource Text.Secondary}"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </DockPanel>
+
+                                        <!-- Row 4: Action Strip -->
+                                        <Border Grid.Row="3" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Content="Vector →" Style="{StaticResource BtnSecondary}" Padding="9,3" FontSize="10.5"
+                                                        Click="BtnOpenVectorRow_Click" Tag="{Binding}" Margin="0,0,6,0"/>
+                                                <Button Content="AG" Style="{StaticResource BtnGhost}" Padding="8,3" FontSize="10.5"
+                                                        Click="BtnOpenAgCard_Click" Tag="{Binding}" Margin="0,0,6,0"
+                                                        ToolTip="Open latest Antigravity conversation for this repo"/>
+                                                <Button Content="PW7" Style="{StaticResource BtnGhost}" Padding="8,3" FontSize="10.5"
+                                                        Click="BtnOpenPw7Card_Click" Tag="{Binding}"
+                                                        ToolTip="Open PowerShell 7 in this repository"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
             </Grid>
 
             <!-- Right Operational Rail: Clickable Diagnostic Signals + Clickable Audit Activity + Recent AG Chats -->

@@ -265,18 +265,13 @@ public partial class MainWindow : Window
             AccentStripe.Opacity = 0.0;
             AccentStripe.Background = newStripe;
             _ = MotionService.FadeAsync(AccentStripe, 0.0, 1.0, Math.Max(MotionService.TransitionDurationMs, 360));
-
-            AmbientWashPrev.Background = AmbientWashLayer.Background;
-            AmbientWashLayer.Opacity = 0.0;
             AmbientWashLayer.Background = newWash;
-            _ = MotionService.FadeAsync(AmbientWashLayer, 0.0, 1.0, Math.Max(MotionService.TransitionDurationMs + 100, 440));
         }
         else
         {
             AccentStripePrev.Background = newStripe;
             AccentStripe.Background = newStripe;
             AccentStripe.Opacity = 1.0;
-            AmbientWashPrev.Background = newWash;
             AmbientWashLayer.Background = newWash;
             AmbientWashLayer.Opacity = 1.0;
         }
@@ -511,11 +506,12 @@ public partial class MainWindow : Window
 
     private async void OpenNewProjectWizard()
     {
-        var dlg = new NewProjectWindow(_state.Config.DevRoot, _state.Db) { Owner = this };
+        var dlg = new NewProjectWindow(_state.Config.DevRoot, _state.Db, _state) { Owner = this };
         if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.CreatedPath))
         {
             var createdPath = dlg.CreatedPath;
             var createdName = dlg.CreatedName ?? Path.GetFileName(createdPath);
+            _state.ReloadClusters();
             await _state.RefreshAllAsync(silent: true);
             _state.NotifyToast($"Scaffolded & trusted {createdName}", ToastKind.Success, 4500,
                 "Open Vector", () => { if (_state.FindProject(createdPath) is { } p) OpenVectorWorkspace(p); });

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
@@ -13,6 +14,7 @@ namespace DevCtl.UI.Views.Forge;
 public partial class ForgeDashboardView : UserControl
 {
     private readonly WorkstationState _state;
+    private string? _selectedCardPath;
 
     public ForgeDashboardView(WorkstationState state)
     {
@@ -33,7 +35,7 @@ public partial class ForgeDashboardView : UserControl
         var archived = _state.Projects.Count - active.Count;
 
         TxtSummary.Text = $"{active.Count} active repositories ({trusted} trusted, {dirty} dirty) · {_state.Conversations.Count} Antigravity chats · {archived} archived";
-        BtnAllRepos.Content = $"All {active.Count} repositories →";
+        BtnAllRepos.Content = $"View all {active.Count} →";
 
         // 4 Circular Hardware RingGauges (RAM, Drive C:, Drive D:, RTX 4050)
         if (_state.Health is { } h)
@@ -93,7 +95,16 @@ public partial class ForgeDashboardView : UserControl
             TxtKpiCacheSub.Text = "Scanning caches";
         }
 
-        GridProjects.ItemsSource = active.Select(p => new ProjectRowVm(p, _state.Config.DevRoot)).ToList();
+        // Top 6 recently-committed repo cards (2x3 UniformGrid)
+        var top6 = active
+            .OrderByDescending(p => p.Git.LastCommitUtc ?? p.LastOpenedUtc ?? DateTime.MinValue)
+            .Take(6)
+            .Select(p => new RecentRepoCardVm(
+                p,
+                _state,
+                isSelected: _selectedCardPath is not null && p.FullPath.Equals(_selectedCardPath, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        LstRecentCards.ItemsSource = top6;
 
         // Clickable Diagnostic Signals
         var signals = new List<SignalVm>();
@@ -182,18 +193,52 @@ public partial class ForgeDashboardView : UserControl
         _state.RequestNavigate("Audit");
     }
 
-    private void GridProjects_SelectionChanged(object sender, SelectionChangedEventArgs e) { }
+    // ==================== RECENT REPO CARD HANDLERS ====================
 
-    private void GridProjects_OpenRow(object sender, MouseButtonEventArgs e)
+    private void RepoCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (GridProjects.SelectedItem is ProjectRowVm vm)
+        if (sender is not FrameworkElement { Tag: RecentRepoCardVm vm }) return;
+        if (e.ClickCount == 2)
+        {
             _state.RequestOpenProject(vm.Model);
+            return;
+        }
+        // Toggle selection state cleanly
+        _selectedCardPath = string.Equals(_selectedCardPath, vm.Model.FullPath, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : vm.Model.FullPath;
+        Render();
+    }
+
+    private void BtnTogglePinCard_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { Tag: RecentRepoCardVm vm })
+            _state.TogglePin(vm.Model);
     }
 
     private void BtnOpenVectorRow_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: ProjectRowVm vm })
+        e.Handled = true;
+        if (sender is Button { Tag: RecentRepoCardVm vm })
             _state.RequestOpenProject(vm.Model);
+    }
+
+    private void BtnOpenAgCard_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { Tag: RecentRepoCardVm vm })
+        {
+            var latestId = vm.Model.Conversations.FirstOrDefault()?.ConversationId;
+            LaunchToast(AppLauncher.OpenInAntigravity(vm.Model.FullPath, latestId, vm.Model.Name));
+        }
+    }
+
+    private void BtnOpenPw7Card_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { Tag: RecentRepoCardVm vm })
+            LaunchToast(AppLauncher.OpenInTerminal(vm.Model.FullPath, false));
     }
 
     private void BtnAllRepos_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Repositories");
@@ -223,4 +268,82 @@ public partial class ForgeDashboardView : UserControl
 
     private void LaunchToast((bool Ok, string Message) res)
         => _state.NotifyToast(res.Message, res.Ok ? ToastKind.Success : ToastKind.Danger, 2400);
+
+    public sealed class RecentRepoCardVm
+    {
+        public ProjectInfo Model { get; }
+        public string Name => Model.Name;
+        public string PinGlyph => Model.IsPinned ? "★" : "☆";
+        public Brush PinGlyphBrush => Model.IsPinned ? UiRes.Brush("Semantic.Gold") : UiRes.Brush("Text.Muted");
+
+        public string PrimaryClusterName { get; }
+        public Brush PrimaryClusterBrush { get; }
+        public Brush PrimaryClusterSoftBrush { get; }
+        public Brush PrimaryClusterBorderBrush { get; }
+
+        public string SecondaryClusterName { get; }
+        public Brush SecondaryClusterBrush { get; }
+        public Brush SecondaryClusterSoftBrush { get; }
+        public Brush SecondaryClusterBorderBrush { get; }
+        public Visibility SecondaryClusterVis { get; }
+
+        public string BranchPill => Model.Git.IsGitRepo
+            ? $"⎇ {(string.IsNullOrWhiteSpace(Model.Git.Branch) ? "HEAD" : Model.Git.Branch)}"
+            : "no git";
+
+        public string StatusDotLabel => !Model.Git.IsGitRepo ? "—"
+            : Model.Git.DirtyCount > 0 ? $"● {Model.Git.DirtyCount} dirty"
+            : "● Clean";
+
+        public Brush GitFg => !Model.Git.IsGitRepo ? UiRes.Brush("Text.Muted")
+            : Model.Git.DirtyCount > 0 ? UiRes.Brush("Semantic.Warning")
+            : UiRes.Brush("Semantic.Success");
+
+        public string TrustShortLabel => Model.TrustState == ProjectTrustState.Trusted ? "Trusted" : "Review";
+        public Brush TrustBg => Model.TrustState == ProjectTrustState.Trusted ? UiRes.Brush("Semantic.SuccessSoft") : UiRes.Brush("Semantic.WarningSoft");
+        public Brush TrustFg => Model.TrustState == ProjectTrustState.Trusted ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Semantic.Warning");
+
+        public string LastCommitSubject => !string.IsNullOrWhiteSpace(Model.Git.LastCommitMessage)
+            ? Model.Git.LastCommitMessage
+            : (Model.Git.IsGitRepo ? "No commit message" : "Not a Git repository");
+
+        public string LastCommitRelative => Model.Git.LastCommitUtc is { } lcu && lcu != default
+            ? WorkstationState.RelativeTime(lcu)
+            : (Model.LastOpenedUtc is { } lo && lo != default ? WorkstationState.RelativeTime(lo) : "No commits");
+
+        public Brush CardBackground { get; }
+        public Brush CardBorderBrush { get; }
+
+        public RecentRepoCardVm(ProjectInfo model, WorkstationState state, bool isSelected)
+        {
+            Model = model;
+            var primary = state.ResolveCluster(model.EffectivePrimaryClusterId);
+            PrimaryClusterName = primary.Name;
+            PrimaryClusterBrush = ClusterBrushHelper.Solid(primary.ColorHex);
+            PrimaryClusterSoftBrush = ClusterBrushHelper.Soft(primary.ColorHex, 0x26);
+            PrimaryClusterBorderBrush = ClusterBrushHelper.Border(primary.ColorHex, 0x60);
+
+            if (!string.IsNullOrWhiteSpace(model.SecondaryClusterId) &&
+                !model.SecondaryClusterId.Equals(primary.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                var sec = state.ResolveCluster(model.SecondaryClusterId);
+                SecondaryClusterName = sec.Name;
+                SecondaryClusterBrush = ClusterBrushHelper.Solid(sec.ColorHex);
+                SecondaryClusterSoftBrush = ClusterBrushHelper.Soft(sec.ColorHex, 0x22);
+                SecondaryClusterBorderBrush = ClusterBrushHelper.Border(sec.ColorHex, 0x56);
+                SecondaryClusterVis = Visibility.Visible;
+            }
+            else
+            {
+                SecondaryClusterName = "";
+                SecondaryClusterBrush = Brushes.Transparent;
+                SecondaryClusterSoftBrush = Brushes.Transparent;
+                SecondaryClusterBorderBrush = Brushes.Transparent;
+                SecondaryClusterVis = Visibility.Collapsed;
+            }
+
+            CardBackground = isSelected ? UiRes.Brush("Accent.ForgeSoft") : UiRes.Brush("Surface.Base");
+            CardBorderBrush = isSelected ? UiRes.Brush("Accent.ForgeBorder") : UiRes.Brush("Border.Subtle");
+        }
+    }
 }

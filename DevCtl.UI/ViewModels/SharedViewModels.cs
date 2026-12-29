@@ -13,6 +13,41 @@ public static class UiRes
     public static Brush Brush(string key) => Application.Current?.Resources[key] as Brush ?? Brushes.White;
 }
 
+public static class ClusterBrushHelper
+{
+    public static Color ParseColor(string? hex, Color fallback)
+    {
+        if (ClusterCatalog.IsValidHexColor(hex))
+        {
+            try
+            {
+                return (Color)ColorConverter.ConvertFromString(hex!.Trim());
+            }
+            catch { }
+        }
+        return fallback;
+    }
+
+    public static SolidColorBrush Solid(string? hex, Color? fallback = null)
+    {
+        var c = ParseColor(hex, fallback ?? Color.FromRgb(0x8E, 0x9B, 0xB8));
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    public static SolidColorBrush Soft(string? hex, byte alpha = 0x28, Color? fallback = null)
+    {
+        var c = ParseColor(hex, fallback ?? Color.FromRgb(0x8E, 0x9B, 0xB8));
+        var b = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+        b.Freeze();
+        return b;
+    }
+
+    public static SolidColorBrush Border(string? hex, byte alpha = 0x6E, Color? fallback = null)
+        => Soft(hex, alpha, fallback);
+}
+
 public sealed class SignalVm
 {
     public string Title { get; }
@@ -102,10 +137,74 @@ public sealed class ProjectRowVm
         (Model.Governance.HasMlBridgeToml ? "M" : "·") +
         (Model.Governance.HasTests ? "T" : "·");
 
-    public ProjectRowVm(ProjectInfo model, string devRoot)
+    // Cluster badges (Primary + optional Secondary)
+    public string PrimaryClusterId { get; }
+    public string PrimaryClusterName { get; }
+    public Brush PrimaryClusterBrush { get; }
+    public Brush PrimaryClusterSoftBrush { get; }
+    public Brush PrimaryClusterBorderBrush { get; }
+
+    public string SecondaryClusterId { get; }
+    public string SecondaryClusterName { get; }
+    public Brush SecondaryClusterBrush { get; }
+    public Brush SecondaryClusterSoftBrush { get; }
+    public Brush SecondaryClusterBorderBrush { get; }
+    public bool HasSecondaryCluster { get; }
+    public Visibility SecondaryClusterVis => HasSecondaryCluster ? Visibility.Visible : Visibility.Collapsed;
+
+    public string LastCommitRelative { get; }
+
+    public ProjectRowVm(ProjectInfo model, string devRoot, IReadOnlyList<ProjectClusterDefinition>? clusters = null)
     {
         Model = model;
         RelativePath = Path.GetRelativePath(devRoot, model.FullPath);
+
+        var catalog = clusters is { Count: > 0 } ? clusters : ClusterCatalog.BuiltInDefaults();
+        var effPrimaryId = model.EffectivePrimaryClusterId;
+        var primary = catalog.FirstOrDefault(c => c.Id.Equals(effPrimaryId, StringComparison.OrdinalIgnoreCase))
+                      ?? catalog.FirstOrDefault()
+                      ?? ClusterCatalog.BuiltInDefaults()[0];
+
+        PrimaryClusterId = primary.Id;
+        PrimaryClusterName = primary.Name;
+        PrimaryClusterBrush = ClusterBrushHelper.Solid(primary.ColorHex);
+        PrimaryClusterSoftBrush = ClusterBrushHelper.Soft(primary.ColorHex, 0x26);
+        PrimaryClusterBorderBrush = ClusterBrushHelper.Border(primary.ColorHex, 0x62);
+
+        if (!string.IsNullOrWhiteSpace(model.SecondaryClusterId) &&
+            !model.SecondaryClusterId.Equals(primary.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            var sec = catalog.FirstOrDefault(c => c.Id.Equals(model.SecondaryClusterId, StringComparison.OrdinalIgnoreCase));
+            if (sec is not null)
+            {
+                HasSecondaryCluster = true;
+                SecondaryClusterId = sec.Id;
+                SecondaryClusterName = sec.Name;
+                SecondaryClusterBrush = ClusterBrushHelper.Solid(sec.ColorHex);
+                SecondaryClusterSoftBrush = ClusterBrushHelper.Soft(sec.ColorHex, 0x22);
+                SecondaryClusterBorderBrush = ClusterBrushHelper.Border(sec.ColorHex, 0x58);
+            }
+            else
+            {
+                SecondaryClusterId = "";
+                SecondaryClusterName = "";
+                SecondaryClusterBrush = Brushes.Transparent;
+                SecondaryClusterSoftBrush = Brushes.Transparent;
+                SecondaryClusterBorderBrush = Brushes.Transparent;
+            }
+        }
+        else
+        {
+            SecondaryClusterId = "";
+            SecondaryClusterName = "";
+            SecondaryClusterBrush = Brushes.Transparent;
+            SecondaryClusterSoftBrush = Brushes.Transparent;
+            SecondaryClusterBorderBrush = Brushes.Transparent;
+        }
+
+        LastCommitRelative = model.Git.LastCommitUtc is { } lcu && lcu != default
+            ? WorkstationState.RelativeTime(lcu)
+            : (model.LastOpenedUtc is { } lo && lo != default ? WorkstationState.RelativeTime(lo) : "No commits");
     }
 }
 

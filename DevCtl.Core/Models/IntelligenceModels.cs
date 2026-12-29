@@ -36,12 +36,25 @@ public sealed record GraphNodeModel(
     double DefaultX = 0,
     double DefaultY = 0,
     int DependentRepoCount = 0,
-    int ChildDependencyCount = 0
+    int ChildDependencyCount = 0,
+    string PrimaryClusterId = "",
+    string SecondaryClusterId = "",
+    string ClusterName = "",
+    string ClusterColorHex = ""
 )
 {
     public bool IsSharedImpact => Kind == GraphNodeKind.Package && DependentRepoCount >= 2;
     public bool IsDefaultVisible => Tier <= 2;
 }
+
+public sealed record GraphClusterBand(
+    string ClusterId,
+    string ClusterName,
+    string ColorHex,
+    double MinY,
+    double MaxY,
+    int RepoCount
+);
 
 public sealed record GraphEdgeModel(
     string Id,
@@ -75,5 +88,6 @@ public sealed record DependencyGraphSnapshot(
     IReadOnlyList<GraphEdgeModel> Edges,
     int TotalDiscoveredPythonPackages,
     int RepoCount,
-    int SharedPackageCount
+    int SharedPackageCount,
+    IReadOnlyList<GraphClusterBand>? ClusterBands = null
 );

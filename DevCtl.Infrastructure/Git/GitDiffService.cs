@@ -32,7 +32,7 @@ public sealed partial class GitDiffService
             ? new[] { "diff", "--cached", "--no-ext-diff", "--no-color", "--", relativePath }
             : new[] { "diff", "--no-ext-diff", "--no-color", "--", relativePath };
 
-        var diffRes = await ProcessRunner.RunAsync("git", args, repoPath, timeoutMs: 8000, redactOutput: true, ct: ct)
+        var diffRes = await ProcessRunner.RunGitReadOnlyAsync(args, repoPath, timeoutMs: 8000, redactOutput: true, ct: ct)
             .ConfigureAwait(false);
 
         if (!diffRes.Ok && string.IsNullOrWhiteSpace(diffRes.StdOut))
@@ -63,7 +63,7 @@ public sealed partial class GitDiffService
             args.Add(relativePath);
         }
 
-        var res = await ProcessRunner.RunAsync("git", args, repoPath, timeoutMs: 10_000, redactOutput: true, ct: ct)
+        var res = await ProcessRunner.RunGitReadOnlyAsync(args, repoPath, timeoutMs: 10_000, redactOutput: true, ct: ct)
             .ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(res.StdOut))

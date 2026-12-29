@@ -80,13 +80,12 @@
                     </StackPanel>
                 </DockPanel>
                 <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="4" Padding="10,8">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <TextBox x:Name="TxtDetailOutput" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
-                                 Background="Transparent" BorderThickness="0" Padding="0"
-                                 FontFamily="{StaticResource Font.Mono}" FontSize="11.5"
-                                 Foreground="{StaticResource Text.Primary}" VerticalContentAlignment="Top"
-                                 Text="Full redacted output for tracked operations is persisted in %LOCALAPPDATA%\DevCtl\devctl.db and linked automatically here."/>
-                    </ScrollViewer>
+                    <TextBox x:Name="TxtDetailOutput" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto"
+                             Background="Transparent" BorderThickness="0" Padding="0"
+                             FontFamily="{StaticResource Font.Mono}" FontSize="11.5"
+                             Foreground="{StaticResource Text.Primary}" VerticalContentAlignment="Top"
+                             Text="Full redacted output for tracked operations is persisted in %LOCALAPPDATA%\DevCtl\devctl.db and linked automatically here."/>
                 </Border>
             </DockPanel>
         </Border>

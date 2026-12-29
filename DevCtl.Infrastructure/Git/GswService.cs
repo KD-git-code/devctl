@@ -30,30 +30,75 @@ public sealed partial class GswService
         Profiles = profileStore ?? new GswProfileStore();
     }
 
+    public static bool IsAcademicRepoPath(string? repoPath)
+        => !string.IsNullOrWhiteSpace(repoPath) &&
+           (repoPath.Contains("\\academic\\", StringComparison.OrdinalIgnoreCase) ||
+            repoPath.Contains("/academic/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Resolves the canonical GitHub GCM username for a repo cleanly:
+    /// 1) Explicit local `.git/config` pin if set,
+    /// 2) Folder-based rule: anything under `\academic\` -> academic (24f2009374),
+    /// 3) Matched gsw profile by remote owner,
+    /// 4) Fallback -> personal (KD-git-code).
+    /// </summary>
+    public string ResolveEffectiveGcmUsername(string repoPath, string? originRemoteUrl, string? localPinnedUser = null)
+    {
+        if (!string.IsNullOrWhiteSpace(localPinnedUser))
+            return localPinnedUser.Trim();
+        if (IsAcademicRepoPath(repoPath))
+            return Profiles.FindByIdOrAlias("academic")?.GhAccount ?? AcademicGhAccount;
+
+        var owner = ParseGitHubOwner(originRemoteUrl);
+        if (!string.IsNullOrWhiteSpace(owner))
+        {
+            var matched = Profiles.FindByRemoteOwner(owner);
+            if (matched is not null && !string.IsNullOrWhiteSpace(matched.GhAccount))
+                return matched.GhAccount;
+        }
+        return Profiles.FindByIdOrAlias("personal")?.GhAccount ?? PersonalGhAccount;
+    }
+
+    public GswProfile ResolveExpectedProfileForRepo(string repoPath, string? originRemoteUrl)
+    {
+        if (IsAcademicRepoPath(repoPath))
+            return Profiles.FindByIdOrAlias("academic") ?? GswProfileStore.CreateDefaultProfiles()[1];
+
+        var owner = ParseGitHubOwner(originRemoteUrl);
+        if (!string.IsNullOrWhiteSpace(owner))
+        {
+            var byOwner = Profiles.FindByRemoteOwner(owner);
+            if (byOwner is not null) return byOwner;
+        }
+        return Profiles.FindByIdOrAlias("personal") ?? GswProfileStore.CreateDefaultProfiles()[0];
+    }
+
     public async Task<GswIdentityReport> InspectAsync(string repoPath, CancellationToken ct = default)
     {
-        var localNameTask = ProcessRunner.RunAsync("git", new[] { "config", "--local", "--get", "user.name" }, repoPath, 4000, ct: ct);
-        var localEmailTask = ProcessRunner.RunAsync("git", new[] { "config", "--local", "--get", "user.email" }, repoPath, 4000, ct: ct);
-        var effNameTask = ProcessRunner.RunAsync("git", new[] { "config", "--get", "user.name" }, repoPath, 4000, ct: ct);
-        var effEmailTask = ProcessRunner.RunAsync("git", new[] { "config", "--get", "user.email" }, repoPath, 4000, ct: ct);
-        var remoteTask = ProcessRunner.RunAsync("git", new[] { "config", "--get", "remote.origin.url" }, repoPath, 4000, ct: ct);
-        var credHelperTask = ProcessRunner.RunAsync("git", new[] { "config", "--get", "credential.helper" }, repoPath, 4000, ct: ct);
-        var localCredUserTask = ProcessRunner.RunAsync("git", new[] { "config", "--local", "--get", "credential.https://github.com.username" }, repoPath, 4000, ct: ct);
+        // Use read-only `--no-optional-locks` calls so inspection NEVER creates .git/index.lock
+        var localNameTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--local", "--get", "user.name" }, repoPath, 4000, ct: ct);
+        var localEmailTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--local", "--get", "user.email" }, repoPath, 4000, ct: ct);
+        var effNameTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--get", "user.name" }, repoPath, 4000, ct: ct);
+        var effEmailTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--get", "user.email" }, repoPath, 4000, ct: ct);
+        var remoteTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--get", "remote.origin.url" }, repoPath, 4000, ct: ct);
+        var credHelperTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--get", "credential.helper" }, repoPath, 4000, ct: ct);
+        var localCredUserTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--local", "--get", "credential.https://github.com.username" }, repoPath, 4000, ct: ct);
         var ghStatusTask = GetActiveGhAccountAsync(ct);
 
         await Task.WhenAll(localNameTask, localEmailTask, effNameTask, effEmailTask, remoteTask, credHelperTask, localCredUserTask, ghStatusTask)
             .ConfigureAwait(false);
 
-        var localName = localNameTask.Result.Ok ? localNameTask.Result.StdOut : "";
-        var localEmail = localEmailTask.Result.Ok ? localEmailTask.Result.StdOut : "";
-        var effName = effNameTask.Result.Ok ? effNameTask.Result.StdOut : "";
-        var effEmail = effEmailTask.Result.Ok ? effEmailTask.Result.StdOut : "";
-        var origin = remoteTask.Result.Ok ? remoteTask.Result.StdOut : "";
-        var credHelper = credHelperTask.Result.Ok ? credHelperTask.Result.StdOut : null;
-        var localCredUser = localCredUserTask.Result.Ok ? localCredUserTask.Result.StdOut : null;
+        var localName = localNameTask.Result.Ok ? localNameTask.Result.StdOut.Trim() : "";
+        var localEmail = localEmailTask.Result.Ok ? localEmailTask.Result.StdOut.Trim() : "";
+        var effName = effNameTask.Result.Ok ? effNameTask.Result.StdOut.Trim() : "";
+        var effEmail = effEmailTask.Result.Ok ? effEmailTask.Result.StdOut.Trim() : "";
+        var origin = remoteTask.Result.Ok ? remoteTask.Result.StdOut.Trim() : "";
+        var credHelper = credHelperTask.Result.Ok ? credHelperTask.Result.StdOut.Trim() : null;
+        var localCredUser = localCredUserTask.Result.Ok ? localCredUserTask.Result.StdOut.Trim() : null;
         var activeGh = ghStatusTask.Result;
 
         var remoteOwner = ParseGitHubOwner(origin);
+        var expectedProfile = ResolveExpectedProfileForRepo(repoPath, origin);
         var warnings = new List<string>();
 
         bool authorMatches = true;
@@ -62,35 +107,32 @@ public sealed partial class GswService
 
         if (!string.IsNullOrWhiteSpace(remoteOwner))
         {
-            var expectedEmail = ExpectedEmailForOwner(remoteOwner);
-            var expectedGh = ExpectedGhForOwner(remoteOwner);
-
-            if (expectedEmail is not null && !string.Equals(effEmail, expectedEmail, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(effEmail, expectedProfile.UserEmail, StringComparison.OrdinalIgnoreCase))
             {
                 authorMatches = false;
-                warnings.Add($"Commit author ({effEmail}) disagrees with origin owner '{remoteOwner}' (expected {expectedEmail}).");
+                warnings.Add($"Commit author ({effEmail}) disagrees with expected '{expectedProfile.Id}' account ({expectedProfile.UserEmail}).");
             }
 
-            if (expectedGh is not null && !string.IsNullOrWhiteSpace(activeGh) &&
-                !string.Equals(activeGh, expectedGh, StringComparison.OrdinalIgnoreCase))
+            // Note: global `gh auth` switching between repos shouldn't falsely mark a pinned repo's GCM as broken!
+            if (!string.IsNullOrWhiteSpace(activeGh) &&
+                !string.Equals(activeGh, expectedProfile.GhAccount, StringComparison.OrdinalIgnoreCase))
             {
                 ghMatches = false;
-                warnings.Add($"Active gh CLI account ({activeGh}) differs from origin owner '{remoteOwner}'.");
+                warnings.Add($"Global gh CLI is on '{activeGh}' (expected '{expectedProfile.GhAccount}' for gh commands; Git HTTPS uses pinned GCM '{localCredUser ?? expectedProfile.GhAccount}').");
             }
 
-            // Explicit GCM awareness: gsw switches git author + gh, NOT Windows Git Credential Manager unless username is pinned
             if (string.Equals(credHelper, "manager", StringComparison.OrdinalIgnoreCase) &&
                 origin.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) &&
                 string.IsNullOrWhiteSpace(localCredUser))
             {
                 credWarning = true;
-                warnings.Add($"HTTPS push uses Git Credential Manager without repo-pinned username; verify push auth matches '{remoteOwner}'.");
+                warnings.Add($"GCM username unpinned in .git/config (DevCtl auto-routes as '{expectedProfile.GhAccount}', click Pin GCM to lock for external shells).");
             }
             else if (!string.IsNullOrWhiteSpace(localCredUser) &&
-                     !string.Equals(localCredUser, remoteOwner, StringComparison.OrdinalIgnoreCase))
+                     !string.Equals(localCredUser, expectedProfile.GhAccount, StringComparison.OrdinalIgnoreCase))
             {
                 credWarning = true;
-                warnings.Add($"Pinned GCM credential username ('{localCredUser}') differs from origin owner '{remoteOwner}'.");
+                warnings.Add($"Pinned GCM username ('{localCredUser}') differs from expected '{expectedProfile.Id}' account ('{expectedProfile.GhAccount}').");
             }
         }
 
@@ -135,42 +177,38 @@ public sealed partial class GswService
             normalized = matchedProfile.Id;
         }
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var gswScript = Path.Combine(home, ".local", "bin", "gsw.ps1");
-        var pwsh = ProcessRunner.FindOnPath("pwsh");
-
+        // Serialize per-repo git config writes with transient config.lock retry so pins ALWAYS stick!
         ProcessExecutionResult res;
-        if (File.Exists(gswScript) && pwsh is not null)
+        if (normalized == "reset")
         {
-            res = await ProcessRunner.RunAsync(
-                pwsh,
-                new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", gswScript, normalized },
-                repoPath,
-                timeoutMs: 12_000,
-                ct: ct).ConfigureAwait(false);
-        }
-        else if (normalized == "reset")
-        {
-            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "--unset-all", "user.name" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
-            res = await ProcessRunner.RunAsync("git", new[] { "config", "--local", "--unset-all", "user.email" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            await GitActionService.RunSerializedGitWriteAsync(repoPath, new[] { "config", "--local", "--unset-all", "user.name" }, 4000, ct: ct).ConfigureAwait(false);
+            res = await GitActionService.RunSerializedGitWriteAsync(repoPath, new[] { "config", "--local", "--unset-all", "user.email" }, 4000, ct: ct).ConfigureAwait(false);
+            if (alignGcmUsername)
+                await GitActionService.RunSerializedGitWriteAsync(repoPath, new[] { "config", "--local", "--unset-all", "credential.https://github.com.username" }, 4000, ct: ct).ConfigureAwait(false);
+            _db?.SetProjectGswProfile(Path.GetFileName(repoPath), repoPath, "");
+            res = new ProcessExecutionResult(0, $"Cleared local Git identity & GCM pin in '{Path.GetFileName(repoPath)}'", "", res.DurationSec);
         }
         else
         {
-            await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.name", matchedProfile!.UserName }, repoPath, 4000, ct: ct).ConfigureAwait(false);
-            res = await ProcessRunner.RunAsync("git", new[] { "config", "--local", "user.email", matchedProfile.UserEmail }, repoPath, 4000, ct: ct).ConfigureAwait(false);
-        }
+            var r1 = await GitActionService.RunSerializedGitWriteAsync(repoPath, new[] { "config", "--local", "user.name", matchedProfile!.UserName }, 4000, ct: ct).ConfigureAwait(false);
+            var r2 = await GitActionService.RunSerializedGitWriteAsync(repoPath, new[] { "config", "--local", "user.email", matchedProfile.UserEmail }, 4000, ct: ct).ConfigureAwait(false);
+            ProcessExecutionResult r3 = new(0, "", "", 0);
+            if (alignGcmUsername && !string.IsNullOrWhiteSpace(matchedProfile.GhAccount))
+                r3 = await GitActionService.RunSerializedGitWriteAsync(repoPath, new[] { "config", "--local", "credential.https://github.com.username", matchedProfile.GhAccount }, 4000, ct: ct).ConfigureAwait(false);
 
-        // Also pin/clear local GCM username so HTTPS push authentication matches author + gh account
-        if (alignGcmUsername && res.Ok)
-        {
-            if (normalized == "reset")
+            bool ok = r1.Ok && r2.Ok && r3.Ok;
+            if (ok)
             {
-                await ProcessRunner.RunAsync("git", new[] { "config", "--local", "--unset-all", "credential.https://github.com.username" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+                _db?.SetProjectGswProfile(Path.GetFileName(repoPath), repoPath, matchedProfile.Id);
+                // Also align gh CLI when installed (non-fatal if gh switch unavailable)
+                if (ProcessRunner.FindOnPath("gh") is not null && !string.IsNullOrWhiteSpace(matchedProfile.GhAccount))
+                    await ProcessRunner.RunAsync("gh", new[] { "auth", "switch", "--hostname", "github.com", "--user", matchedProfile.GhAccount }, repoPath, 5000, ct: ct).ConfigureAwait(false);
             }
-            else if (matchedProfile is not null)
-            {
-                await ProcessRunner.RunAsync("git", new[] { "config", "--local", "credential.https://github.com.username", matchedProfile.GhAccount }, repoPath, 4000, ct: ct).ConfigureAwait(false);
-            }
+
+            var msg = ok
+                ? $"[OK] Pinned '{Path.GetFileName(repoPath)}' -> {matchedProfile.Id} ({matchedProfile.UserName} · GCM:{matchedProfile.GhAccount})"
+                : $"Failed to update .git/config: {r1.StdErr} {r2.StdErr} {r3.StdErr}".Trim();
+            res = new ProcessExecutionResult(ok ? 0 : 1, ok ? msg : "", ok ? "" : msg, r1.DurationSec + r2.DurationSec + r3.DurationSec);
         }
 
         var summary = string.IsNullOrWhiteSpace(res.StdOut) ? (string.IsNullOrWhiteSpace(res.StdErr) ? $"Switched Git profile to {normalized}" : res.StdErr) : res.StdOut;
@@ -189,6 +227,37 @@ public sealed partial class GswService
         }
 
         return (res.Ok, summary);
+    }
+
+    /// <summary>Pins local `.git/config` GCM username on all unpinned active Git repos using the canonical academic-folder / personal rule.</summary>
+    public async Task<(int PinnedCount, int AlreadyPinned, IReadOnlyList<string> Details)> PinAllUnpinnedReposAsync(
+        IReadOnlyList<ProjectInfo> projects,
+        CancellationToken ct = default)
+    {
+        int pinned = 0, already = 0;
+        var details = new List<string>();
+        foreach (var proj in projects.Where(p => !p.IsArchived && p.Git.IsGitRepo && !string.IsNullOrWhiteSpace(p.Git.RemoteUrl)))
+        {
+            if (!proj.Git.RemoteUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) continue;
+            var cur = await ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--local", "--get", "credential.https://github.com.username" }, proj.FullPath, 3000, ct: ct).ConfigureAwait(false);
+            if (cur.Ok && !string.IsNullOrWhiteSpace(cur.StdOut))
+            {
+                already++;
+                continue;
+            }
+            var expected = ResolveExpectedProfileForRepo(proj.FullPath, proj.Git.RemoteUrl);
+            var r = await GitActionService.RunSerializedGitWriteAsync(
+                proj.FullPath,
+                new[] { "config", "--local", "credential.https://github.com.username", expected.GhAccount },
+                4000, ct: ct).ConfigureAwait(false);
+            if (r.Ok)
+            {
+                pinned++;
+                _db?.SetProjectGswProfile(proj.Name, proj.FullPath, expected.Id);
+                details.Add($"✓ {proj.Name} -> {expected.Id} ({expected.GhAccount})");
+            }
+        }
+        return (pinned, already, details);
     }
 
     public static async Task<string?> GetActiveGhAccountAsync(CancellationToken ct = default)

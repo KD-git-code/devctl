@@ -5,6 +5,7 @@ namespace DevCtl.Infrastructure;
 
 public sealed class DevCtlStateStore
 {
+    private static readonly object FileLock = new();
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -57,19 +58,33 @@ public sealed class DevCtlStateStore
 
     public void Save(DevCtlUserState state)
     {
-        try
+        lock (FileLock)
         {
             var dir = Path.GetDirectoryName(StateFilePath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            var tmp = StateFilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(state, JsonOpts));
-            File.Move(tmp, StateFilePath, overwrite: true);
-        }
-        catch
-        {
-            // Never crash UI on transient filesystem lock
+            var payload = JsonSerializer.Serialize(state, JsonOpts);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                var tmp = $"{StateFilePath}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    File.WriteAllText(tmp, payload);
+                    File.Move(tmp, StateFilePath, overwrite: true);
+                    return;
+                }
+                catch (IOException) when (attempt < 2)
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                    Thread.Sleep(50 * (attempt + 1));
+                }
+                catch
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                    return;
+                }
+            }
         }
     }
 

@@ -167,8 +167,28 @@ public static class BuiltInCommands
                     try
                     {
                         ct.ThrowIfCancellationRequested();
-                        var res = await ProcessRunner.RunAsync(
-                            "git", new[] { "fetch", "--all", "--prune" }, repo.FullPath, timeoutMs: 20_000, ct: ct).ConfigureAwait(false);
+                        var fetchArgs = new List<string>();
+                        // Resolve account via local pin -> academic folder -> personal fallback (zero GCM popup!)
+                        if (!string.IsNullOrWhiteSpace(repo.Git.RemoteUrl) &&
+                            repo.Git.RemoteUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var pinRes = await ProcessRunner.RunGitReadOnlyAsync(
+                                new[] { "config", "--local", "--get", "credential.https://github.com.username" },
+                                repo.FullPath, 3000, ct: ct).ConfigureAwait(false);
+                            var localPin = pinRes.Ok ? pinRes.StdOut.Trim() : null;
+                            var gcmUser = gsw.ResolveEffectiveGcmUsername(repo.FullPath, repo.Git.RemoteUrl, localPin);
+                            if (!string.IsNullOrWhiteSpace(gcmUser))
+                            {
+                                fetchArgs.Add("-c");
+                                fetchArgs.Add($"credential.https://github.com.username={gcmUser}");
+                            }
+                        }
+                        fetchArgs.Add("fetch");
+                        fetchArgs.Add("--all");
+                        fetchArgs.Add("--prune");
+
+                        var res = await GitActionService.RunSerializedGitWriteAsync(
+                            repo.FullPath, fetchArgs, timeoutMs: 25_000, ct: ct).ConfigureAwait(false);
                         var current = Interlocked.Increment(ref done);
                         if (res.Ok)
                         {
@@ -179,6 +199,8 @@ public static class BuiltInCommands
                         {
                             Interlocked.Increment(ref failCount);
                             var detail = string.IsNullOrWhiteSpace(res.StdErr) ? $"exit {res.ExitCode}" : res.StdErr.Split('\n')[0];
+                            if (detail.Contains("interactivity has been disabled", StringComparison.OrdinalIgnoreCase))
+                                detail = $"Auth required (unpinned/missing GCM token) — run `gsw {(GswService.IsAcademicRepoPath(repo.FullPath) ? "academic" : "personal")}`";
                             ctx.EmitLine?.Invoke($"  ✕ {repo.Name}: {detail}");
                         }
                         ctx.ReportProgress?.Invoke((int)Math.Round(100.0 * current / repos.Count), $"Fetched {current}/{repos.Count} ({repo.Name})");
@@ -483,7 +505,7 @@ public static class BuiltInCommands
             Handler: async (ctx, ct) =>
             {
                 var (ok, msg, output) = await gitActions.PullAsync(
-                    ctx.ActiveProject!.FullPath, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
+                    ctx.ActiveProject!.FullPath, gsw, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1, RequestGitRefresh: true);
             }));
 

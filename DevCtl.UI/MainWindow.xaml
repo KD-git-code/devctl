@@ -200,11 +200,14 @@
                 </DockPanel>
             </Border>
 
-            <!-- Active Workspace Host with Static GPU-Cached Machined Micro-Texture & Cross-Fading Ambient Tint -->
+            <!-- Active Workspace Host with Static GPU-Cached Machined Micro-Texture & Ambient Tint -->
             <Grid Grid.Column="1" Background="{StaticResource Surface.Canvas}">
-                <Border Background="{StaticResource Surface.CanvasTexture}" IsHitTestVisible="False"/>
-                <Border x:Name="AmbientWashPrev" Background="{StaticResource Surface.ForgeAmbientWash}" IsHitTestVisible="False"/>
-                <Border x:Name="AmbientWashLayer" Background="{StaticResource Surface.ForgeAmbientWash}" IsHitTestVisible="False"/>
+                <Border Background="{StaticResource Surface.CanvasTexture}" IsHitTestVisible="False">
+                    <Border.CacheMode><BitmapCache/></Border.CacheMode>
+                </Border>
+                <Border x:Name="AmbientWashLayer" Background="{StaticResource Surface.ForgeAmbientWash}" IsHitTestVisible="False">
+                    <Border.CacheMode><BitmapCache/></Border.CacheMode>
+                </Border>
                 <ContentControl x:Name="ViewHost"/>
                 <ctrl:ToastHost x:Name="Toasts" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,16"/>
             </Grid>

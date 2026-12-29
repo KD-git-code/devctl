@@ -137,6 +137,7 @@ public sealed class CommandAndOpsTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             var dir = Path.GetDirectoryName(dbFile);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
@@ -178,6 +179,7 @@ public sealed class CommandAndOpsTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             var dir = Path.GetDirectoryName(dbFile);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
@@ -210,6 +212,7 @@ public sealed class CommandAndOpsTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             var dir = Path.GetDirectoryName(dbFile);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
@@ -259,6 +262,7 @@ public sealed class CommandAndOpsTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             var dir = Path.GetDirectoryName(dbFile);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);

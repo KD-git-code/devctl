@@ -42,6 +42,14 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] Direct `.dist-info/METADATA` + `pyproject.toml`/static Python imports/`.csproj`/`package.json` dependency graph with dynamic `uv` tooling
 - [x] Cross-project reverse impact blast-radius preview before modifying shared `dev\.venv` packages & manual-trigger 24h-cached OSV.dev advisory badges
 
+## Stage 6C: Stabilization, 60 FPS Performance, Custom Clusters & Scoped `.venv` [done]
+- [x] Eliminate all transient `.git/index.lock`, SQLite `SQLITE_BUSY`, JSON `.tmp`, and overlapping refresh collisions (`--no-optional-locks`, per-repo `SemaphoreSlim` + backoff, pooled WAL + `busy_timeout=5000`)
+- [x] Force UTF-8 Python stdio (`PYTHONUTF8=1`) and non-interactive Git/GCM (`GCM_INTERACTIVE=never`) with deterministic `\academic\` / personal fallback + 1-click Pin All Unpinned Repos
+- [x] 60 FPS razor-sharp Intelligence Canvas (zero scaled `DropShadowEffect`, frozen brushes, hover/focus-only pulses, inter-cluster gaps, toggleable OSV & Cluster Count widgets, outdated `↑` + selective `uv` update)
+- [x] Customizable Project Clusters (Primary + optional Secondary tags, random unique colors, Settings manager, New Project inline creator)
+- [x] ABI-aware Scoped `.venv` Creator (`[Package Name] [Version]` appendable rows + `Import requirements.txt` syntax validator + `.pth` global pool inheritance)
+- [x] Smart change-triggered batched Kaggle Live Bridge (`mlbridge kernels --statuses N --json`), Forge Dashboard Top 6 Recent Repo Cards, global smooth scrolling & `devctl-ag` skill
+
 ## Stage 7: Optional Ecosystem Bridges [optional]
 - [ ] `TaskDash.Plugin.DevCtlBridge` bi-directional task sync
 - [ ] Optional shadow system tray & OS toast notifications (deferred until needed)

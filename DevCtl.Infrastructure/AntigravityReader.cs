@@ -62,91 +62,102 @@ public sealed class AntigravityReader
     }
 
     public IReadOnlyList<AntigravityConversation> ReadAllConversations(bool topLevelOnly = true)
+        => TryReadAllConversations(topLevelOnly) ?? Array.Empty<AntigravityConversation>();
+
+    public IReadOnlyList<AntigravityConversation>? TryReadAllConversations(bool topLevelOnly = true)
     {
         var dbPath = Path.Combine(_antigravityDataDir, "conversation_summaries.db");
         if (!File.Exists(dbPath))
             return Array.Empty<AntigravityConversation>();
 
         var projectMap = ReadProjectPathMap();
-        var list = new List<AntigravityConversation>();
 
-        try
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            var connStr = new SqliteConnectionStringBuilder
+            var list = new List<AntigravityConversation>();
+            try
             {
-                DataSource = dbPath,
-                Mode = SqliteOpenMode.ReadOnly,
-                Pooling = false
-            }.ToString();
-
-            using var con = new SqliteConnection(connStr);
-            con.Open();
-
-            using var cmd = con.CreateCommand();
-            cmd.CommandText = topLevelOnly
-                ? """
-                  SELECT conversation_id, title, preview, step_count, last_modified_time,
-                         workspace_uris, status, project_id, not_fully_idle
-                  FROM conversation_summaries
-                  WHERE COALESCE(parent_conversation_id, '') = ''
-                  ORDER BY last_modified_time DESC
-                  """
-                : """
-                  SELECT conversation_id, title, preview, step_count, last_modified_time,
-                         workspace_uris, status, project_id, not_fully_idle
-                  FROM conversation_summaries
-                  ORDER BY last_modified_time DESC
-                  """;
-
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-            {
-                var id = reader.IsDBNull(0) ? "" : reader.GetString(0);
-                var title = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
-                var preview = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
-                var stepCount = reader.IsDBNull(3) ? 0 : reader.GetInt32(3);
-                var modRaw = reader.IsDBNull(4) ? "" : reader.GetString(4);
-                var wsRaw = reader.IsDBNull(5) ? "" : reader.GetString(5);
-                var status = reader.IsDBNull(6) ? "" : reader.GetString(6);
-                var projId = reader.IsDBNull(7) ? "" : reader.GetString(7);
-                var notIdle = !reader.IsDBNull(8) && reader.GetInt32(8) != 0;
-
-                if (string.IsNullOrWhiteSpace(title))
+                var connStr = new SqliteConnectionStringBuilder
                 {
-                    title = string.IsNullOrWhiteSpace(preview)
-                        ? $"Conversation {id[..Math.Min(8, id.Length)]}"
-                        : (preview.Length > 72 ? preview[..72] + "..." : preview);
+                    DataSource = dbPath,
+                    Mode = SqliteOpenMode.ReadOnly,
+                    Pooling = false,
+                    DefaultTimeout = 3
+                }.ToString();
+
+                using var con = new SqliteConnection(connStr);
+                con.Open();
+
+                using var cmd = con.CreateCommand();
+                cmd.CommandText = topLevelOnly
+                    ? """
+                      SELECT conversation_id, title, preview, step_count, last_modified_time,
+                             workspace_uris, status, project_id, not_fully_idle
+                      FROM conversation_summaries
+                      WHERE COALESCE(parent_conversation_id, '') = ''
+                      ORDER BY last_modified_time DESC
+                      """
+                    : """
+                      SELECT conversation_id, title, preview, step_count, last_modified_time,
+                             workspace_uris, status, project_id, not_fully_idle
+                      FROM conversation_summaries
+                      ORDER BY last_modified_time DESC
+                      """;
+
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    var id = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                    var title = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
+                    var preview = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
+                    var stepCount = reader.IsDBNull(3) ? 0 : reader.GetInt32(3);
+                    var modRaw = reader.IsDBNull(4) ? "" : reader.GetString(4);
+                    var wsRaw = reader.IsDBNull(5) ? "" : reader.GetString(5);
+                    var status = reader.IsDBNull(6) ? "" : reader.GetString(6);
+                    var projId = reader.IsDBNull(7) ? "" : reader.GetString(7);
+                    var notIdle = !reader.IsDBNull(8) && reader.GetInt32(8) != 0;
+
+                    if (string.IsNullOrWhiteSpace(title))
+                    {
+                        title = string.IsNullOrWhiteSpace(preview)
+                            ? $"Conversation {id[..Math.Min(8, id.Length)]}"
+                            : (preview.Length > 72 ? preview[..72] + "..." : preview);
+                    }
+
+                    DateTime.TryParse(modRaw, out var modUtc);
+                    var firstWsUri = ExtractFirstUri(wsRaw);
+                    var normPath = NormalizeFileUri(firstWsUri);
+                    if (string.IsNullOrEmpty(normPath) && projectMap.TryGetValue(projId, out var mappedPath))
+                        normPath = mappedPath;
+
+                    var brainDir = Path.Combine(_antigravityDataDir, "brain", id);
+
+                    list.Add(new AntigravityConversation(
+                        ConversationId: id,
+                        Title: title,
+                        Preview: preview,
+                        StepCount: stepCount,
+                        LastModifiedUtc: modUtc,
+                        Status: status,
+                        ProjectId: projId,
+                        WorkspaceUri: firstWsUri,
+                        NormalizedWorkspacePath: normPath,
+                        IsActive: notIdle,
+                        BrainDirPath: brainDir
+                    ));
                 }
-
-                DateTime.TryParse(modRaw, out var modUtc);
-                var firstWsUri = ExtractFirstUri(wsRaw);
-                var normPath = NormalizeFileUri(firstWsUri);
-                if (string.IsNullOrEmpty(normPath) && projectMap.TryGetValue(projId, out var mappedPath))
-                    normPath = mappedPath;
-
-                var brainDir = Path.Combine(_antigravityDataDir, "brain", id);
-
-                list.Add(new AntigravityConversation(
-                    ConversationId: id,
-                    Title: title,
-                    Preview: preview,
-                    StepCount: stepCount,
-                    LastModifiedUtc: modUtc,
-                    Status: status,
-                    ProjectId: projId,
-                    WorkspaceUri: firstWsUri,
-                    NormalizedWorkspacePath: normPath,
-                    IsActive: notIdle,
-                    BrainDirPath: brainDir
-                ));
+                return list;
+            }
+            catch (SqliteException) when (attempt == 0)
+            {
+                Thread.Sleep(200);
+            }
+            catch
+            {
+                return null;
             }
         }
-        catch
-        {
-            // Never crash UI if DB is momentarily locked
-        }
-
-        return list;
+        return null;
     }
 
     public static string ExtractFirstUri(string rawWorkspaceUris)

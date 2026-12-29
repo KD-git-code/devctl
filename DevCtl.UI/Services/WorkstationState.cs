@@ -1,3 +1,4 @@
+using System.IO;
 using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
@@ -36,12 +37,18 @@ public sealed class WorkstationState
     public ICommandRegistry Commands { get; }
     public OperationExecutor Operations { get; }
     public PythonEnvService PythonEnvs { get; } = new();
+    public ScopedVenvService ScopedVenvs { get; } = new();
     public KaggleConnectorService Kaggle { get; } = new();
     public ToolchainInspectorService Toolchain { get; } = new();
     public DependencyGraphService GraphBuilder { get; } = new();
     public OsvAdvisoryService Osv { get; } = new();
     public WorkstationAutoUpdater AutoUpdater { get; }
 
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly SemaphoreSlim _gitSummaryGate = new(1, 1);
+
+    public IReadOnlyList<ProjectClusterDefinition> Clusters { get; private set; } = ClusterCatalog.BuiltInDefaults();
+    public Dictionary<string, OutdatedPackageInfo> OutdatedPythonPackages { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<ProjectInfo> Projects { get; private set; } = Array.Empty<ProjectInfo>();
     public IReadOnlyList<AntigravityConversation> Conversations { get; private set; } = Array.Empty<AntigravityConversation>();
     public IReadOnlyList<MlBridgeRunInfo> MlRuns { get; private set; } = Array.Empty<MlBridgeRunInfo>();
@@ -90,10 +97,13 @@ public sealed class WorkstationState
         AutoUpdater.TelemetrySampled += sample => ViewState.AddTelemetrySample(sample);
 
         // Warm L1 state immediately from L2 SQLite cache if present (instant 0ms cold-start values)
+        Clusters = Db.GetClusters();
         if (Cache.TryGet<WorkspaceCacheReport>("workspace.buildcache", out var cachedReport, out _))
             CacheReport = cachedReport;
         if (Cache.TryGet<int>("workspace.venv.pkgcount", out var cachedPkgs, out _))
             CachedPrimaryVenvPackageCount = cachedPkgs;
+        if (Cache.TryGet<Dictionary<string, OutdatedPackageInfo>>("meridian.pyenvs.outdated", out var cachedOutdated, out _) && cachedOutdated is not null)
+            OutdatedPythonPackages = new Dictionary<string, OutdatedPackageInfo>(cachedOutdated, StringComparer.OrdinalIgnoreCase);
 
         Operations.OnTrustUpdated = (proj, trust) =>
         {
@@ -217,30 +227,117 @@ public sealed class WorkstationState
 
     public async Task RefreshAllAsync(bool silent = false)
     {
-        var scanner = new WorkspaceScanner(Config, StateStore, Db);
-        var healthSvc = new SystemHealthService(Config);
+        if (!await _refreshGate.WaitAsync(0))
+            return; // Coalesce overlapping refreshes cleanly (zero duplicate git storms!)
+        try
+        {
+            var scanner = new WorkspaceScanner(Config, StateStore, Db);
+            var healthSvc = new SystemHealthService(Config);
 
-        Health = await Task.Run(() => healthSvc.CaptureAsync(null));
-        AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
+            Clusters = await Task.Run(() => Db.GetClusters());
+            Health = await Task.Run(() => healthSvc.CaptureAsync(null));
+            AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
+            StateChanged?.Invoke();
+
+            var (projects, convs, mlRuns) = await Task.Run(() => scanner.ScanFullAsync());
+            var fullHealth = await Task.Run(() => healthSvc.CaptureAsync(projects));
+
+            Projects = projects;
+            if (ActiveProject is not null)
+                ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
+            Conversations = convs;
+            MlRuns = mlRuns;
+            Health = fullHealth;
+            AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
+            StateChanged?.Invoke();
+
+            if (!silent)
+                NotifyToast($"Synced {projects.Count(p => !p.IsArchived)} active repositories · {convs.Count} AG chats", ToastKind.Success, 2200);
+
+            _ = RefreshBackgroundKpisAsync();
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    public void ReloadClusters()
+    {
+        Clusters = Db.GetClusters();
+        Cache.InvalidatePrefix("intelligence.graph");
         StateChanged?.Invoke();
+    }
 
-        var (projects, convs, mlRuns) = await Task.Run(() => scanner.ScanFullAsync());
-        var fullHealth = await Task.Run(() => healthSvc.CaptureAsync(projects));
+    public ProjectClusterDefinition ResolveCluster(string? clusterId)
+    {
+        if (!string.IsNullOrWhiteSpace(clusterId))
+        {
+            var match = Clusters.FirstOrDefault(c => c.Id.Equals(clusterId, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+        }
+        return Clusters.FirstOrDefault() ?? ClusterCatalog.BuiltInDefaults()[0];
+    }
 
-        Projects = projects;
-        if (ActiveProject is not null)
-            ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
-        Conversations = convs;
-        MlRuns = mlRuns;
-        Health = fullHealth;
-        AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
-        StateChanged?.Invoke();
+    public void SetProjectClusters(ProjectInfo proj, string primaryClusterId, string? secondaryClusterId)
+    {
+        var sec = string.IsNullOrWhiteSpace(secondaryClusterId) || secondaryClusterId.Equals(primaryClusterId, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : secondaryClusterId.Trim().ToLowerInvariant();
+        Db.SetProjectClusters(proj.Name, proj.FullPath, primaryClusterId, sec);
+        Cache.InvalidatePrefix("intelligence.graph");
+        ReplaceProject(proj with { PrimaryClusterId = primaryClusterId, SecondaryClusterId = sec });
+        NotifyToast($"Updated cluster tags for {proj.Name}", ToastKind.Success, 2000);
+    }
 
-        if (!silent)
-            NotifyToast($"Synced {projects.Count(p => !p.IsArchived)} active repositories · {convs.Count} AG chats", ToastKind.Success, 2200);
+    public async Task<(bool Ok, string Summary)> CheckOutdatedPythonPackagesAsync(bool force = false)
+    {
+        if (!force && Cache.TryGet<Dictionary<string, OutdatedPackageInfo>>("meridian.pyenvs.outdated", out var cached, out var stale) &&
+            !stale && cached is not null)
+        {
+            OutdatedPythonPackages = new Dictionary<string, OutdatedPackageInfo>(cached, StringComparer.OrdinalIgnoreCase);
+            return (true, $"Loaded {cached.Count} cached outdated package(s).");
+        }
+        var pyExe = Path.Combine(Config.DevRoot, ".venv", "Scripts", "python.exe");
+        var (ok, map, summary) = await Task.Run(() => PythonEnvs.CheckOutdatedPackagesAsync(pyExe));
+        if (ok)
+        {
+            OutdatedPythonPackages = map;
+            Cache.Set("meridian.pyenvs.outdated", map, TimeSpan.FromHours(6), persistToDisk: true);
+            StateChanged?.Invoke();
+        }
+        return (ok, summary);
+    }
 
-        // Background stale-while-revalidate refresh for build-cache footprint & primary venv package count
-        _ = RefreshBackgroundKpisAsync();
+    public async Task<(bool Ok, string Message)> CreateScopedVenvGuardedAsync(ScopedVenvRequest req)
+    {
+        var perm = AskPermission(new PermissionPromptRequest(
+            Title: $"Create Scoped .venv ({req.ProjectName})",
+            ActionSummary: $"Create Python {req.PythonVersion} scoped venv at {req.ProjectPath}\\.venv with {req.Packages.Count} locked package(s)" +
+                           (req.InheritGlobalPool ? " + global dev\\.venv inheritance (.pth)" : " (isolated)"),
+            Executable: $"uv venv \"{req.ProjectPath}\\.venv\" --python {req.PythonVersion}",
+            Arguments: req.Packages.Select(p => p.ToPep508Spec()).ToArray(),
+            WorkingDirectory: req.ProjectPath,
+            RiskLevel: CommandRiskLevel.Mutating,
+            RequiresTrustApproval: false,
+            ProjectName: req.ProjectName));
+        if (perm == PermissionPromptOutcome.Cancelled)
+            return (false, "Cancelled at security guardrail.");
+
+        var globalEnv = PythonEnvs.DiscoverEnvironments(Config.DevRoot, Projects).FirstOrDefault(e => e.Kind == "Universal");
+        var (ok, msg, _) = await Task.Run(() => ScopedVenvs.CreateScopedVenvAsync(Config.DevRoot, req, globalEnv?.PythonVersion));
+        Db.LogAudit("uv.scoped-venv", "Environment", req.ProjectName, CommandRiskLevel.Mutating,
+            $"py={req.PythonVersion} inherit={req.InheritGlobalPool} pkgs={req.Packages.Count}",
+            ok ? "Succeeded" : "Failed", ok ? 0 : 1, 0, msg);
+        if (ok)
+        {
+            PythonEnvs.InvalidateCache();
+            Cache.InvalidatePrefix("meridian.pyenvs");
+            Cache.InvalidatePrefix("intelligence.graph");
+            await RefreshAllAsync(silent: true);
+        }
+        NotifyToast(msg, ok ? ToastKind.Success : ToastKind.Danger, 3600);
+        return (ok, msg);
     }
 
     private async Task RefreshBackgroundKpisAsync()
@@ -286,56 +383,68 @@ public sealed class WorkstationState
     public async Task RefreshMlRunsOnlyAsync()
     {
         var reader = new MlBridgeReader(Config.MlBridgeDbPath);
-        MlRuns = await Task.Run(() => reader.ReadRecentRuns(200));
+        var loaded = await Task.Run(() => reader.TryReadRecentRuns(200));
+        if (loaded is null) return; // Retain previous snapshot if mlbridge is mid-write
+        MlRuns = loaded;
         StateChanged?.Invoke();
     }
 
     public async Task RefreshConversationsOnlyAsync()
     {
         var ag = new AntigravityReader(Config.AntigravityDataDir, Config.AntigravityConfigDir);
-        Conversations = await Task.Run(() => ag.ReadAllConversations(topLevelOnly: true));
+        var loaded = await Task.Run(() => ag.TryReadAllConversations(topLevelOnly: true));
+        if (loaded is null) return; // Retain previous snapshot if Antigravity DB is briefly locked
+        Conversations = loaded;
         StateChanged?.Invoke();
     }
 
     public async Task RefreshActiveGitSummaryAsync()
     {
-        var active = Projects.Where(p => !p.IsArchived && p.Git.IsGitRepo).ToList();
-        if (active.Count == 0) return;
-
-        var inspector = new GitInspector();
-        using var sem = new SemaphoreSlim(4);
-        var updatedMap = new Dictionary<string, GitRepoStatus>(StringComparer.OrdinalIgnoreCase);
-        var tasks = active.Select(async p =>
+        if (!await _gitSummaryGate.WaitAsync(0)) return;
+        try
         {
-            await sem.WaitAsync().ConfigureAwait(false);
-            try
+            var active = Projects.Where(p => !p.IsArchived && p.Git.IsGitRepo).ToList();
+            if (active.Count == 0) return;
+
+            var inspector = new GitInspector();
+            using var sem = new SemaphoreSlim(4);
+            var updatedMap = new Dictionary<string, GitRepoStatus>(StringComparer.OrdinalIgnoreCase);
+            var tasks = active.Select(async p =>
             {
-                var g = await inspector.InspectAsync(p.FullPath).ConfigureAwait(false);
-                lock (updatedMap) updatedMap[p.FullPath] = g;
-            }
-            finally { sem.Release(); }
-        });
+                await sem.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var g = await inspector.InspectAsync(p.FullPath).ConfigureAwait(false);
+                    lock (updatedMap) updatedMap[p.FullPath] = g;
+                }
+                finally { sem.Release(); }
+            });
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+            await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        bool changed = false;
-        var next = Projects.Select(p =>
-        {
-            if (updatedMap.TryGetValue(p.FullPath, out var g) &&
-                (g.DirtyCount != p.Git.DirtyCount || g.Branch != p.Git.Branch || g.ShortSha != p.Git.ShortSha || g.Ahead != p.Git.Ahead || g.Behind != p.Git.Behind))
+            bool changed = false;
+            var next = Projects.Select(p =>
             {
-                changed = true;
-                return p with { Git = g };
-            }
-            return p;
-        }).ToList();
+                if (updatedMap.TryGetValue(p.FullPath, out var g) &&
+                    (g.DirtyCount != p.Git.DirtyCount || g.Branch != p.Git.Branch || g.ShortSha != p.Git.ShortSha || g.Ahead != p.Git.Ahead || g.Behind != p.Git.Behind))
+                {
+                    changed = true;
+                    return p with { Git = g };
+                }
+                return p;
+            }).ToList();
 
-        if (changed)
+            if (changed)
+            {
+                Projects = next;
+                if (ActiveProject is not null)
+                    ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
+                StateChanged?.Invoke();
+            }
+        }
+        finally
         {
-            Projects = next;
-            if (ActiveProject is not null)
-                ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
-            StateChanged?.Invoke();
+            _gitSummaryGate.Release();
         }
     }
 

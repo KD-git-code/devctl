@@ -259,6 +259,51 @@ public sealed partial class PythonEnvService
         return (res.Ok, res.Ok ? "All package dependency constraints satisfied" : FirstErr(res), combined);
     }
 
+    /// <summary>
+    /// Explicitly checks outdated packages via `uv pip list --outdated --format json` (read-only, never auto-upgrades).
+    /// </summary>
+    public async Task<(bool Ok, Dictionary<string, OutdatedPackageInfo> Outdated, string Summary)> CheckOutdatedPackagesAsync(
+        string pythonExePath,
+        CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, OutdatedPackageInfo>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(pythonExePath))
+            return (false, map, $"Target interpreter not found: {pythonExePath}");
+
+        var res = await ProcessRunner.RunAsync(
+            "uv",
+            new[] { "pip", "list", "--outdated", "--format", "json", "--python", pythonExePath },
+            Path.GetDirectoryName(pythonExePath),
+            timeoutMs: 45_000,
+            redactOutput: true,
+            ct: ct).ConfigureAwait(false);
+
+        if (!res.Ok || string.IsNullOrWhiteSpace(res.StdOut))
+            return (false, map, FirstErr(res));
+
+        try
+        {
+            var idx = res.StdOut.IndexOf('[');
+            if (idx < 0) return (true, map, "All packages are up to date.");
+            using var doc = System.Text.Json.JsonDocument.Parse(res.StdOut[idx..]);
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                var name = el.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                var cur = el.TryGetProperty("version", out var vEl) ? vEl.GetString() ?? "" : "";
+                var latest = el.TryGetProperty("latest_version", out var lEl) ? lEl.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(latest))
+                    map[name.Trim().ToLowerInvariant().Replace('_', '-')] = new OutdatedPackageInfo(name, cur, latest);
+            }
+            return (true, map, map.Count == 0
+                ? "All packages in dev\\.venv are up to date!"
+                : $"Found {map.Count} outdated package(s) — click any ↑ node to review & update individually.");
+        }
+        catch (Exception ex)
+        {
+            return (false, map, $"Failed to parse outdated package list: {ex.Message}");
+        }
+    }
+
     public void InvalidateCache() => _pkgCache.Clear();
 
     private static string ReadPythonVersionFromCfg(string envRoot)

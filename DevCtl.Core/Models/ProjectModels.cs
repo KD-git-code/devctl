@@ -35,7 +35,8 @@ public sealed record GitRepoStatus(
     string LastCommitMessage = "",
     GitIdentityStatus IdentityStatus = GitIdentityStatus.NotGit,
     string IdentityWarning = "",
-    IReadOnlyList<string>? ChangedFiles = null
+    IReadOnlyList<string>? ChangedFiles = null,
+    DateTime? LastCommitUtc = null
 )
 {
     public IReadOnlyList<string> ChangedFilesList => ChangedFiles ?? Array.Empty<string>();
@@ -126,9 +127,17 @@ public sealed record ProjectInfo(
     bool IsArchived = false,
     string Note = "",
     DateTime? LastOpenedUtc = null,
-    ProjectTrustState TrustState = ProjectTrustState.Untrusted
+    ProjectTrustState TrustState = ProjectTrustState.Untrusted,
+    string? PrimaryClusterId = null,
+    string? SecondaryClusterId = null,
+    string? PreferredGswProfile = null
 )
 {
+    public string EffectivePrimaryClusterId =>
+        !string.IsNullOrWhiteSpace(PrimaryClusterId)
+            ? PrimaryClusterId
+            : ClusterCatalog.MapLegacyStackToClusterId(Stack);
+
     public int ConversationCount => Conversations.Count;
     public string StackLabel => Stack switch
     {

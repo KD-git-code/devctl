@@ -27,7 +27,7 @@ public sealed partial class GitGraphService
             "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e"
         };
 
-        var res = await ProcessRunner.RunAsync("git", args, repoPath, timeoutMs: 8000, ct: ct).ConfigureAwait(false);
+        var res = await ProcessRunner.RunGitReadOnlyAsync(args, repoPath, timeoutMs: 8000, ct: ct).ConfigureAwait(false);
         if (!res.Ok || string.IsNullOrWhiteSpace(res.StdOut))
             return Array.Empty<GitCommitNode>();
 
@@ -55,18 +55,15 @@ public sealed partial class GitGraphService
         if (string.IsNullOrWhiteSpace(repoPath) || !ShaRegex().IsMatch(commitHash))
             return null;
 
-        var metaTask = ProcessRunner.RunAsync(
-            "git",
+        var metaTask = ProcessRunner.RunGitReadOnlyAsync(
             new[] { "show", "-s", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1f%b", commitHash },
             repoPath, timeoutMs: 6000, ct: ct);
 
-        var filesTask = ProcessRunner.RunAsync(
-            "git",
+        var filesTask = ProcessRunner.RunGitReadOnlyAsync(
             new[] { "show", "--format=", "--name-status", commitHash },
             repoPath, timeoutMs: 6000, ct: ct);
 
-        var numstatTask = ProcessRunner.RunAsync(
-            "git",
+        var numstatTask = ProcessRunner.RunGitReadOnlyAsync(
             new[] { "show", "--format=", "--numstat", commitHash },
             repoPath, timeoutMs: 6000, ct: ct);
 
@@ -131,8 +128,7 @@ public sealed partial class GitGraphService
         if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath))
             return Array.Empty<GitBranchInfo>();
 
-        var res = await ProcessRunner.RunAsync(
-            "git",
+        var res = await ProcessRunner.RunGitReadOnlyAsync(
             new[] { "branch", "-a", "--format=%(HEAD)%09%(refname:short)%09%(refname)%09%(upstream:short)%09%(objectname:short)" },
             repoPath, timeoutMs: 5000, ct: ct).ConfigureAwait(false);
 

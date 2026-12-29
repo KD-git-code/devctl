@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:motion="clr-namespace:DevCtl.UI.Motion">
 
     <!-- Focus Visual -->
     <Style x:Key="FocusVisual">
@@ -29,6 +30,9 @@
     <Style TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Font.UI}"/>
         <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
+    </Style>
+    <Style TargetType="ScrollViewer">
+        <Setter Property="motion:SmoothScrollBehavior.IsEnabled" Value="True"/>
     </Style>
 
     <!-- Themed ToolTip -->

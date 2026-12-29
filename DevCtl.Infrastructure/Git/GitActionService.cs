@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
@@ -8,22 +9,83 @@ namespace DevCtl.Infrastructure.Git;
 
 /// <summary>
 /// Isolated Git write/staging/commit/push/branch boundary.
-/// Security guarantees:
-/// - All commands use ArgumentList (zero shell parsing).
-/// - All path-scoped operations validate PathGuard.IsWithinRoot and pass `--` separator.
+/// Security & concurrency guarantees:
+/// - All commands use ArgumentList (zero shell parsing) + non-interactive GCM env.
+/// - Read-only status/diff calls pass `--no-optional-locks` + `GIT_OPTIONAL_LOCKS=0` (never acquire .git/index.lock!).
+/// - Mutating writes serialize per repository via SemaphoreSlim + retry transient index.lock/config.lock collisions.
 /// - Commit messages pass strictly via stdin (`git commit -F -`), never `-m`.
 /// - Push performs mandatory dual-context gsw identity verification before network egress.
 /// </summary>
 public sealed partial class GitActionService
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> RepoWriteLocks = new(StringComparer.OrdinalIgnoreCase);
+
+    public static SemaphoreSlim GetRepoLock(string repoPath)
+    {
+        var key = Path.GetFullPath(repoPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return RepoWriteLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+    }
+
+    public static bool IsTransientLockError(string? stderr)
+        => !string.IsNullOrWhiteSpace(stderr) &&
+           (stderr.Contains("index.lock", StringComparison.OrdinalIgnoreCase) ||
+            stderr.Contains("config.lock", StringComparison.OrdinalIgnoreCase) ||
+            stderr.Contains("HEAD.lock", StringComparison.OrdinalIgnoreCase)) &&
+           stderr.Contains("File exists", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Serializes mutating Git operations per repository and retries twice on transient .git/*.lock collisions
+    /// (e.g. momentary overlap with VS Code or external terminal Git processes).
+    /// </summary>
+    public static async Task<ProcessExecutionResult> RunSerializedGitWriteAsync(
+        string repoPath,
+        IReadOnlyList<string> args,
+        int timeoutMs = 15_000,
+        bool redactOutput = true,
+        Action<string>? onLine = null,
+        string? standardInput = null,
+        CancellationToken ct = default)
+    {
+        var gate = GetRepoLock(repoPath);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ProcessExecutionResult last = new(-1, "", "Git write did not run.", 0);
+            int[] backoffs = { 350, 700 };
+            for (int attempt = 0; attempt <= backoffs.Length; attempt++)
+            {
+                last = await ProcessRunner.RunAsync(
+                    "git",
+                    args,
+                    repoPath,
+                    timeoutMs: timeoutMs,
+                    redactOutput: redactOutput,
+                    onLine: onLine,
+                    standardInput: standardInput,
+                    ct: ct).ConfigureAwait(false);
+
+                if (last.Ok || last.Cancelled || !IsTransientLockError(last.StdErr) || attempt == backoffs.Length)
+                    break;
+
+                onLine?.Invoke($"  ↻ Transient Git lock detected — retrying in {backoffs[attempt]} ms…");
+                await Task.Delay(backoffs[attempt], ct).ConfigureAwait(false);
+            }
+            return last;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<GitWorkingTreeFile>> GetWorkingTreeAsync(string repoPath, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(repoPath) || !Directory.Exists(repoPath))
             return Array.Empty<GitWorkingTreeFile>();
 
-        var statusTask = ProcessRunner.RunAsync("git", new[] { "status", "--porcelain=v1", "-uall" }, repoPath, 6000, ct: ct);
-        var unstagedStatTask = ProcessRunner.RunAsync("git", new[] { "diff", "--numstat" }, repoPath, 6000, ct: ct);
-        var stagedStatTask = ProcessRunner.RunAsync("git", new[] { "diff", "--cached", "--numstat" }, repoPath, 6000, ct: ct);
+        var statusTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "status", "--porcelain=v1", "-uall" }, repoPath, 6000, ct: ct);
+        var unstagedStatTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "diff", "--numstat" }, repoPath, 6000, ct: ct);
+        var stagedStatTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "diff", "--cached", "--numstat" }, repoPath, 6000, ct: ct);
 
         await Task.WhenAll(statusTask, unstagedStatTask, stagedStatTask).ConfigureAwait(false);
         if (!statusTask.Result.Ok || string.IsNullOrWhiteSpace(statusTask.Result.StdOut))
@@ -80,7 +142,7 @@ public sealed partial class GitActionService
         if (!IsSafeRepoFile(repoPath, relativePath))
             return (false, "Blocked: file path escapes repository root.");
 
-        var res = await ProcessRunner.RunAsync("git", new[] { "add", "--", relativePath }, repoPath, 8000, ct: ct).ConfigureAwait(false);
+        var res = await RunSerializedGitWriteAsync(repoPath, new[] { "add", "--", relativePath }, 8000, ct: ct).ConfigureAwait(false);
         return (res.Ok, res.Ok ? $"Staged {relativePath}" : FirstErr(res));
     }
 
@@ -89,26 +151,26 @@ public sealed partial class GitActionService
         if (!IsSafeRepoFile(repoPath, relativePath))
             return (false, "Blocked: file path escapes repository root.");
 
-        var res = await ProcessRunner.RunAsync("git", new[] { "restore", "--staged", "--", relativePath }, repoPath, 8000, ct: ct).ConfigureAwait(false);
+        var res = await RunSerializedGitWriteAsync(repoPath, new[] { "restore", "--staged", "--", relativePath }, 8000, ct: ct).ConfigureAwait(false);
         if (!res.Ok)
         {
             // Fallback for unborn branch (before initial commit)
-            res = await ProcessRunner.RunAsync("git", new[] { "rm", "--cached", "--", relativePath }, repoPath, 8000, ct: ct).ConfigureAwait(false);
+            res = await RunSerializedGitWriteAsync(repoPath, new[] { "rm", "--cached", "--", relativePath }, 8000, ct: ct).ConfigureAwait(false);
         }
         return (res.Ok, res.Ok ? $"Unstaged {relativePath}" : FirstErr(res));
     }
 
     public async Task<(bool Ok, string Message)> StageAllAsync(string repoPath, CancellationToken ct = default)
     {
-        var res = await ProcessRunner.RunAsync("git", new[] { "add", "-A" }, repoPath, 10_000, ct: ct).ConfigureAwait(false);
+        var res = await RunSerializedGitWriteAsync(repoPath, new[] { "add", "-A" }, 10_000, ct: ct).ConfigureAwait(false);
         return (res.Ok, res.Ok ? "Staged all working-tree changes" : FirstErr(res));
     }
 
     public async Task<(bool Ok, string Message)> UnstageAllAsync(string repoPath, CancellationToken ct = default)
     {
-        var res = await ProcessRunner.RunAsync("git", new[] { "restore", "--staged", "." }, repoPath, 10_000, ct: ct).ConfigureAwait(false);
+        var res = await RunSerializedGitWriteAsync(repoPath, new[] { "restore", "--staged", "." }, 10_000, ct: ct).ConfigureAwait(false);
         if (!res.Ok)
-            res = await ProcessRunner.RunAsync("git", new[] { "reset", "HEAD" }, repoPath, 10_000, ct: ct).ConfigureAwait(false);
+            res = await RunSerializedGitWriteAsync(repoPath, new[] { "reset", "HEAD" }, 10_000, ct: ct).ConfigureAwait(false);
         return (res.Ok, res.Ok ? "Unstaged all staged changes" : FirstErr(res));
     }
 
@@ -127,11 +189,10 @@ public sealed partial class GitActionService
             ? cleanSubject + "\n"
             : $"{cleanSubject}\n\n{body.Trim()}\n";
 
-        // Pass commit message strictly via stdin (`git commit -F -`), never via `-m` interpolation
-        var res = await ProcessRunner.RunAsync(
-            "git",
-            new[] { "commit", "-F", "-" },
+        // Pass commit message strictly via stdin (`git commit -F -`), serialized with transient lock retry
+        var res = await RunSerializedGitWriteAsync(
             repoPath,
+            new[] { "commit", "-F", "-" },
             timeoutMs: 30_000,
             redactOutput: true,
             onLine: onLine,
@@ -148,56 +209,80 @@ public sealed partial class GitActionService
         Action<string>? onLine = null,
         CancellationToken ct = default)
     {
-        // Mandatory isolated GitHub identity pre-flight check
+        // Mandatory isolated GitHub identity pre-flight check (uses folder/pinned GCM fallback cleanly!)
         var identity = await gsw.InspectAsync(repoPath, ct).ConfigureAwait(false);
-        if (!identity.AuthorMatchesRemote || !identity.GhMatchesRemote)
+        if (!identity.AuthorMatchesRemote)
         {
             var reason = string.Join(" ", identity.Warnings);
             return (false, $"Push blocked by gsw identity guard: {reason}", reason);
         }
 
-        var res = await ProcessRunner.RunAsync(
-            "git",
-            new[] { "push" },
+        var gcmUser = gsw.ResolveEffectiveGcmUsername(repoPath, identity.OriginRemoteUrl, identity.LocalCredentialUsername);
+        var args = new List<string>();
+        if (!string.IsNullOrWhiteSpace(gcmUser) && identity.OriginRemoteUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            args.Add("-c");
+            args.Add($"credential.https://github.com.username={gcmUser}");
+        }
+        args.Add("push");
+
+        var res = await RunSerializedGitWriteAsync(
             repoPath,
+            args,
             timeoutMs: 45_000,
             redactOutput: true,
             onLine: onLine,
             ct: ct).ConfigureAwait(false);
 
         var combined = Combine(res);
-        return (res.Ok, res.Ok ? FirstLine(combined, "Pushed to remote") : FirstErr(res), combined);
+        var err = FirstErr(res);
+        if (!res.Ok && err.Contains("interactivity has been disabled", StringComparison.OrdinalIgnoreCase))
+            err = $"Unpinned GitHub credential — run `gsw {(GswService.IsAcademicRepoPath(repoPath) ? "academic" : "personal")}` to pin GCM.";
+        return (res.Ok, res.Ok ? FirstLine(combined, "Pushed to remote") : err, combined);
     }
 
     public async Task<(bool Ok, string Message, string Output)> PullAsync(
         string repoPath,
+        GswService? gsw = null,
         Action<string>? onLine = null,
         CancellationToken ct = default)
     {
-        // Check if current branch has an upstream configured; if not (e.g. right after linking origin),
-        // safely target origin/<branch> when that remote-tracking ref exists.
-        string[] pullArgs = new[] { "pull", "--ff-only" };
-        var upstreamCheck = await ProcessRunner.RunAsync("git", new[] { "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        var args = new List<string>();
+        var originRes = await ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--get", "remote.origin.url" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        var originUrl = originRes.Ok ? originRes.StdOut.Trim() : "";
+        var localPinRes = await ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--local", "--get", "credential.https://github.com.username" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        var localPin = localPinRes.Ok ? localPinRes.StdOut.Trim() : null;
+        var gcmUser = (gsw ?? new GswService()).ResolveEffectiveGcmUsername(repoPath, originUrl, localPin);
+        if (!string.IsNullOrWhiteSpace(gcmUser) && originUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            args.Add("-c");
+            args.Add($"credential.https://github.com.username={gcmUser}");
+        }
+
+        // Check if current branch has an upstream configured; if not, safely target origin/<branch>
+        var upstreamCheck = await ProcessRunner.RunGitReadOnlyAsync(new[] { "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
         string? autoBranch = null;
+        args.Add("pull");
+        args.Add("--ff-only");
         if (!upstreamCheck.Ok)
         {
-            var curBranchRes = await ProcessRunner.RunAsync("git", new[] { "symbolic-ref", "--short", "HEAD" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            var curBranchRes = await ProcessRunner.RunGitReadOnlyAsync(new[] { "symbolic-ref", "--short", "HEAD" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
             var curBranch = curBranchRes.Ok ? curBranchRes.StdOut.Trim() : "";
             if (!string.IsNullOrWhiteSpace(curBranch) && IsValidBranchName(curBranch))
             {
-                var remoteRef = await ProcessRunner.RunAsync("git", new[] { "rev-parse", "--verify", $"refs/remotes/origin/{curBranch}" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+                var remoteRef = await ProcessRunner.RunGitReadOnlyAsync(new[] { "rev-parse", "--verify", $"refs/remotes/origin/{curBranch}" }, repoPath, 4000, ct: ct).ConfigureAwait(false);
                 if (remoteRef.Ok)
                 {
                     autoBranch = curBranch;
-                    pullArgs = new[] { "pull", "--ff-only", "origin", curBranch };
+                    args.Add("origin");
+                    args.Add(curBranch);
                 }
             }
         }
 
-        var res = await ProcessRunner.RunAsync(
-            "git",
-            pullArgs,
+        var res = await RunSerializedGitWriteAsync(
             repoPath,
+            args,
             timeoutMs: 45_000,
             redactOutput: true,
             onLine: onLine,
@@ -205,11 +290,14 @@ public sealed partial class GitActionService
 
         if (res.Ok && autoBranch is not null)
         {
-            await ProcessRunner.RunAsync("git", new[] { "branch", $"--set-upstream-to=origin/{autoBranch}", autoBranch }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+            await RunSerializedGitWriteAsync(repoPath, new[] { "branch", $"--set-upstream-to=origin/{autoBranch}", autoBranch }, 4000, ct: ct).ConfigureAwait(false);
         }
 
         var combined = Combine(res);
-        return (res.Ok, res.Ok ? FirstLine(combined, "Pulled latest changes") : FirstErr(res), combined);
+        var err = FirstErr(res);
+        if (!res.Ok && err.Contains("interactivity has been disabled", StringComparison.OrdinalIgnoreCase))
+            err = $"Unpinned GitHub credential — run `gsw {(GswService.IsAcademicRepoPath(repoPath) ? "academic" : "personal")}` to pin GCM.";
+        return (res.Ok, res.Ok ? FirstLine(combined, "Pulled latest changes") : err, combined);
     }
 
     public async Task<(bool Ok, string Message)> SwitchBranchAsync(string repoPath, string branchName, CancellationToken ct = default)
@@ -217,11 +305,11 @@ public sealed partial class GitActionService
         if (!IsValidBranchName(branchName))
             return (false, $"Rejected invalid branch name '{branchName}'.");
 
-        var check = await ProcessRunner.RunAsync("git", new[] { "check-ref-format", "--branch", branchName }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        var check = await ProcessRunner.RunGitReadOnlyAsync(new[] { "check-ref-format", "--branch", branchName }, repoPath, 4000, ct: ct).ConfigureAwait(false);
         if (!check.Ok)
             return (false, $"Git rejected branch name '{branchName}'.");
 
-        var res = await ProcessRunner.RunAsync("git", new[] { "switch", branchName }, repoPath, 12_000, ct: ct).ConfigureAwait(false);
+        var res = await RunSerializedGitWriteAsync(repoPath, new[] { "switch", branchName }, 12_000, ct: ct).ConfigureAwait(false);
         return (res.Ok, res.Ok ? $"Switched to branch '{branchName}'" : FirstErr(res));
     }
 
@@ -230,11 +318,11 @@ public sealed partial class GitActionService
         if (!IsValidBranchName(newBranchName))
             return (false, $"Rejected invalid branch name '{newBranchName}'.");
 
-        var check = await ProcessRunner.RunAsync("git", new[] { "check-ref-format", "--branch", newBranchName }, repoPath, 4000, ct: ct).ConfigureAwait(false);
+        var check = await ProcessRunner.RunGitReadOnlyAsync(new[] { "check-ref-format", "--branch", newBranchName }, repoPath, 4000, ct: ct).ConfigureAwait(false);
         if (!check.Ok)
             return (false, $"Git rejected branch name '{newBranchName}'.");
 
-        var res = await ProcessRunner.RunAsync("git", new[] { "switch", "-c", newBranchName }, repoPath, 12_000, ct: ct).ConfigureAwait(false);
+        var res = await RunSerializedGitWriteAsync(repoPath, new[] { "switch", "-c", newBranchName }, 12_000, ct: ct).ConfigureAwait(false);
         return (res.Ok, res.Ok ? $"Created and switched to '{newBranchName}'" : FirstErr(res));
     }
 

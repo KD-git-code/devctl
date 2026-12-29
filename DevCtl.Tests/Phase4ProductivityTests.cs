@@ -155,6 +155,7 @@ public sealed class Phase4ProductivityTests
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             var dir = Path.GetDirectoryName(dbFile);
             if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);

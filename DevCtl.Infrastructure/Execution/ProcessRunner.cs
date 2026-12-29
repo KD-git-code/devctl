@@ -23,6 +23,28 @@ public sealed record ProcessExecutionResult(
 /// </summary>
 public static class ProcessRunner
 {
+    /// <summary>
+    /// Runs a read-only Git command with `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`
+    /// so background status/diff/log polling NEVER creates `.git/index.lock`.
+    /// </summary>
+    public static Task<ProcessExecutionResult> RunGitReadOnlyAsync(
+        IReadOnlyList<string> gitArgs,
+        string workingDirectory,
+        int timeoutMs = 6000,
+        bool redactOutput = true,
+        CancellationToken ct = default)
+    {
+        var fullArgs = new List<string>(gitArgs.Count + 1) { "--no-optional-locks" };
+        fullArgs.AddRange(gitArgs);
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["GIT_OPTIONAL_LOCKS"] = "0",
+            ["GIT_TERMINAL_PROMPT"] = "0",
+            ["GCM_INTERACTIVE"] = "never"
+        };
+        return RunAsync("git", fullArgs, workingDirectory, timeoutMs, redactOutput, envOverrides: env, ct: ct);
+    }
+
     public static async Task<ProcessExecutionResult> RunAsync(
         string executable,
         IReadOnlyList<string> args,
@@ -31,6 +53,7 @@ public static class ProcessRunner
         bool redactOutput = true,
         Action<string>? onLine = null,
         string? standardInput = null,
+        IReadOnlyDictionary<string, string>? envOverrides = null,
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
@@ -50,6 +73,24 @@ public static class ProcessRunner
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+
+            // Prevent Windows Python cp1252 ('charmap') crashes on Unicode logs (e.g. kaggle kernels logs OOM!)
+            psi.Environment["PYTHONUTF8"] = "1";
+            psi.Environment["PYTHONIOENCODING"] = "utf-8:replace";
+
+            // Prevent surprise Git Credential Manager modal popups on background/unattended Git calls
+            var exeLeaf = Path.GetFileNameWithoutExtension(resolvedExe);
+            if (exeLeaf.Equals("git", StringComparison.OrdinalIgnoreCase))
+            {
+                psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+                psi.Environment["GCM_INTERACTIVE"] = "never";
+            }
+
+            if (envOverrides is not null)
+            {
+                foreach (var kv in envOverrides)
+                    psi.Environment[kv.Key] = kv.Value;
+            }
 
             foreach (var arg in args)
                 psi.ArgumentList.Add(arg);

@@ -16,9 +16,9 @@ public sealed class GitInspector
         if (!Directory.Exists(Path.Combine(repoPath, ".git")) && !File.Exists(Path.Combine(repoPath, ".git")))
             return new GitRepoStatus(IsGitRepo: false);
 
-        var statusTask = ProcessRunner.RunAsync("git", new[] { "status", "--porcelain=v2", "--branch" }, repoPath, 4000, ct: ct);
-        var configTask = ProcessRunner.RunAsync("git", new[] { "config", "--get-regexp", @"^(user\.name|user\.email|remote\.origin\.url)$" }, repoPath, 4000, ct: ct);
-        var logTask = ProcessRunner.RunAsync("git", new[] { "log", "-1", "--format=%cs|%s" }, repoPath, 4000, ct: ct);
+        var statusTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "status", "--porcelain=v2", "--branch" }, repoPath, 4000, ct: ct);
+        var configTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "config", "--get-regexp", @"^(user\.name|user\.email|remote\.origin\.url)$" }, repoPath, 4000, ct: ct);
+        var logTask = ProcessRunner.RunGitReadOnlyAsync(new[] { "log", "-1", "--format=%cI|%cs|%s" }, repoPath, 4000, ct: ct);
 
         await Task.WhenAll(statusTask, configTask, logTask).ConfigureAwait(false);
 
@@ -85,11 +85,22 @@ public sealed class GitInspector
         }
 
         string lastDate = "", lastMsg = "";
+        DateTime? lastCommitUtc = null;
         if (logTask.Result.Ok && logTask.Result.StdOut.Contains('|'))
         {
-            var idx = logTask.Result.StdOut.IndexOf('|');
-            lastDate = logTask.Result.StdOut[..idx];
-            lastMsg = logTask.Result.StdOut[(idx + 1)..];
+            var parts = logTask.Result.StdOut.Split('|', 3);
+            if (parts.Length == 3)
+            {
+                if (DateTimeOffset.TryParse(parts[0].Trim(), out var dto))
+                    lastCommitUtc = dto.UtcDateTime;
+                lastDate = parts[1].Trim();
+                lastMsg = parts[2].Trim();
+            }
+            else if (parts.Length == 2)
+            {
+                lastDate = parts[0].Trim();
+                lastMsg = parts[1].Trim();
+            }
         }
 
         var (idStatus, warning) = EvaluateIdentity(remote, userName, userEmail);
@@ -108,7 +119,8 @@ public sealed class GitInspector
             LastCommitMessage: lastMsg,
             IdentityStatus: idStatus,
             IdentityWarning: warning,
-            ChangedFiles: changedFiles.Take(25).ToList()
+            ChangedFiles: changedFiles.Take(25).ToList(),
+            LastCommitUtc: lastCommitUtc
         );
     }
 

@@ -65,12 +65,15 @@ public sealed class ProjectScaffolder
 
         var isPython = stack.ToLowerInvariant() is "python-ml" or "ml" or "python";
         var isDotNet = stack.ToLowerInvariant() is "dotnet" or "systems";
+        var isWeb = stack.ToLowerInvariant() is "web" or "web-node" or "node" or "next";
 
         var gitignore = isPython
             ? "__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n.ruff_cache/\nmodels/\n*.pt\n*.ckpt\n*.parquet\n.env\n"
             : isDotNet
                 ? "bin/\nobj/\ndist/\npublish/\n.vs/\n*.user\nTestResults/\n"
-                : "node_modules/\n.next/\ndist/\n.vercel/\n.env*\n";
+                : isWeb
+                    ? "node_modules/\n.next/\ndist/\n.vercel/\n.env*\n"
+                    : "target/\nbuild/\ndist/\n.env*\n";
         await File.WriteAllTextAsync(Path.Combine(target, ".gitignore"), gitignore, ct).ConfigureAwait(false);
 
         var agentsMd = $"""
@@ -143,8 +146,11 @@ public sealed class ProjectScaffolder
         if (prek is not null)
             await ProcessRunner.RunAsync(prek, new[] { "install" }, target, 5000, ct: ct).ConfigureAwait(false);
 
-        // User-scaffolded projects are trusted by default
+        // User-scaffolded projects are trusted by default & tagged with their chosen cluster
         auditDb?.SetTrustState(cleanName, target, ProjectTrustState.Trusted);
+        var clusterId = Core.Models.ClusterCatalog.NormalizeId(stack);
+        if (!string.IsNullOrWhiteSpace(clusterId))
+            auditDb?.SetProjectClusters(cleanName, target, clusterId, null);
         auditDb?.LogAudit(
             commandId: "project.new",
             category: "Project",

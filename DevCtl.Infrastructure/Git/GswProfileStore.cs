@@ -10,6 +10,7 @@ namespace DevCtl.Infrastructure.Git;
 /// </summary>
 public sealed partial class GswProfileStore
 {
+    private static readonly object FileLock = new();
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -209,12 +210,28 @@ public sealed partial class GswProfileStore
 
     private void SaveAll(IReadOnlyList<GswProfile> profiles)
     {
-        var dir = Path.GetDirectoryName(ConfigPath);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
-        var tmp = ConfigPath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(profiles, JsonOpts));
-        File.Move(tmp, ConfigPath, overwrite: true);
+        lock (FileLock)
+        {
+            var dir = Path.GetDirectoryName(ConfigPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+            var payload = JsonSerializer.Serialize(profiles, JsonOpts);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                var tmp = $"{ConfigPath}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    File.WriteAllText(tmp, payload);
+                    File.Move(tmp, ConfigPath, overwrite: true);
+                    return;
+                }
+                catch (IOException) when (attempt < 2)
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                    Thread.Sleep(50 * (attempt + 1));
+                }
+            }
+        }
     }
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9\-_]{0,23}$", RegexOptions.Compiled)]

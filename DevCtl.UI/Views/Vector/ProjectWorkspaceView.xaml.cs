@@ -7,6 +7,7 @@ using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
 using DevCtl.UI.Controls;
+using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
 
@@ -66,8 +67,37 @@ public partial class ProjectWorkspaceView : UserControl
     private void RenderProject()
     {
         TxtName.Text = _project.Name;
-        TxtStack.Text = _project.StackLabel;
         TxtPath.Text = _project.FullPath;
+
+        // Apply custom cluster pill colors inside BtnEditClusters ControlTemplate
+        var primary = _state.ResolveCluster(_project.EffectivePrimaryClusterId);
+        BtnEditClusters.ApplyTemplate();
+        if (BtnEditClusters.Template.FindName("BadgePrimaryCluster", BtnEditClusters) is Border pBorder &&
+            BtnEditClusters.Template.FindName("TxtStack", BtnEditClusters) is TextBlock pText)
+        {
+            pText.Text = primary.Name;
+            pText.Foreground = ClusterBrushHelper.Solid(primary.ColorHex);
+            pBorder.Background = ClusterBrushHelper.Soft(primary.ColorHex, 0x28);
+            pBorder.BorderBrush = ClusterBrushHelper.Border(primary.ColorHex, 0x62);
+        }
+        if (BtnEditClusters.Template.FindName("BadgeSecondaryCluster", BtnEditClusters) is Border sBorder &&
+            BtnEditClusters.Template.FindName("TxtSecondaryCluster", BtnEditClusters) is TextBlock sText)
+        {
+            if (!string.IsNullOrWhiteSpace(_project.SecondaryClusterId) &&
+                !_project.SecondaryClusterId.Equals(primary.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                var sec = _state.ResolveCluster(_project.SecondaryClusterId);
+                sText.Text = sec.Name;
+                sText.Foreground = ClusterBrushHelper.Solid(sec.ColorHex);
+                sBorder.Background = ClusterBrushHelper.Soft(sec.ColorHex, 0x22);
+                sBorder.BorderBrush = ClusterBrushHelper.Border(sec.ColorHex, 0x58);
+                sBorder.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                sBorder.Visibility = Visibility.Collapsed;
+            }
+        }
 
         // Trust Shield
         bool trusted = _project.TrustState == ProjectTrustState.Trusted;
@@ -199,6 +229,7 @@ public partial class ProjectWorkspaceView : UserControl
 
     public void SwitchTab(string tab)
     {
+        var previousTab = _activeTab;
         _activeTab = tab;
         _state.ViewState.LastVectorTabByProject[_project.FullPath] = tab;
         TabOverview.Style = Application.Current.Resources[tab == "Overview" ? "VectorTabActive" : "VectorTab"] as Style;
@@ -246,11 +277,90 @@ public partial class ProjectWorkspaceView : UserControl
         PanelOverview.Visibility = tab == "Overview" ? Visibility.Visible : Visibility.Collapsed;
         PanelRun.Visibility = tab == "Run" ? Visibility.Visible : Visibility.Collapsed;
         PanelChats.Visibility = tab == "Chats" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!string.Equals(tab, previousTab, StringComparison.Ordinal) && MotionService.EffectiveEnabled)
+        {
+            UIElement activePanel = tab switch
+            {
+                "Git" => PanelGitWorkbench,
+                "Roadmap" => PanelRoadmapHost,
+                "Tasks" => PanelTasksHost,
+                "Ml" => PanelMlHost,
+                "Run" => PanelRun,
+                "Chats" => PanelChats,
+                _ => PanelOverview
+            };
+            _ = MotionService.FadeAndSlideYAsync(
+                activePanel,
+                0.0,
+                1.0,
+                6.0,
+                0.0,
+                Math.Min(MotionService.TransitionDurationMs, 220));
+        }
     }
 
     private void BtnBack_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Repositories");
     private void BtnPin_Click(object sender, RoutedEventArgs e) => _state.TogglePin(_project);
     private void BtnArchive_Click(object sender, RoutedEventArgs e) => _state.ToggleArchive(_project);
+
+    private void BtnEditClusters_Click(object sender, RoutedEventArgs e)
+    {
+        var primaryItems = _state.Clusters
+            .Select(c => new ClusterPickerItem(c.Id, c.Name, c.ColorHex, hasDot: true))
+            .ToList();
+        var secondaryItems = new List<ClusterPickerItem>
+        {
+            new("", "(None)", "#8E9BB8", hasDot: false)
+        };
+        secondaryItems.AddRange(primaryItems);
+
+        CmbPrimaryCluster.ItemsSource = primaryItems;
+        CmbSecondaryCluster.ItemsSource = secondaryItems;
+
+        var effPrimary = _project.EffectivePrimaryClusterId;
+        CmbPrimaryCluster.SelectedItem = primaryItems.FirstOrDefault(i => i.Id.Equals(effPrimary, StringComparison.OrdinalIgnoreCase))
+                                         ?? primaryItems.FirstOrDefault();
+
+        var effSec = _project.SecondaryClusterId ?? "";
+        CmbSecondaryCluster.SelectedItem = secondaryItems.FirstOrDefault(i => i.Id.Equals(effSec, StringComparison.OrdinalIgnoreCase))
+                                           ?? secondaryItems[0];
+
+        PopupEditClusters.IsOpen = true;
+    }
+
+    private void BtnApplyClusters_Click(object sender, RoutedEventArgs e)
+    {
+        if (CmbPrimaryCluster.SelectedItem is not ClusterPickerItem primary)
+        {
+            PopupEditClusters.IsOpen = false;
+            return;
+        }
+        var secondary = CmbSecondaryCluster.SelectedItem as ClusterPickerItem;
+        string? secId = string.IsNullOrWhiteSpace(secondary?.Id) ? null : secondary!.Id;
+
+        _state.SetProjectClusters(_project, primary.Id, secId);
+        PopupEditClusters.IsOpen = false;
+    }
+
+    private void BtnCancelClusters_Click(object sender, RoutedEventArgs e)
+        => PopupEditClusters.IsOpen = false;
+
+    public sealed class ClusterPickerItem
+    {
+        public string Id { get; }
+        public string Name { get; }
+        public Brush ColorBrush { get; }
+        public Visibility DotVis { get; }
+
+        public ClusterPickerItem(string id, string name, string colorHex, bool hasDot)
+        {
+            Id = id;
+            Name = name;
+            ColorBrush = ClusterBrushHelper.Solid(colorHex);
+            DotVis = hasDot ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
 
     private void BtnTrustToggle_Click(object sender, RoutedEventArgs e)
     {

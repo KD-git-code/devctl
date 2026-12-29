@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using DevCtl.Core.Models;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
@@ -10,65 +11,94 @@ public partial class AuditLogView : UserControl
 {
     private readonly WorkstationState _state;
     private string _chip = "All";
+    private CancellationTokenSource? _searchCts;
+    private long _selectionVersion;
 
     public AuditLogView(WorkstationState state)
     {
         _state = state;
         InitializeComponent();
         _state.StateChanged += OnStateChanged;
-        Unloaded += (_, _) => _state.StateChanged -= OnStateChanged;
-        Render();
-    }
-
-    private void OnStateChanged() => Dispatcher.Invoke(Render);
-
-    private void Render()
-    {
-        var q = (TxtSearch.Text ?? "").Trim();
-        IEnumerable<DevCtl.Core.Models.AuditLogEntry> entries = string.IsNullOrEmpty(q)
-            ? _state.AuditEntries
-            : _state.Db.ReadAuditLog(200, q);
-
-        entries = _chip switch
+        Unloaded += (_, _) =>
         {
-            "Mutating" => entries.Where(e => e.RiskLevel.Equals("Mutating", StringComparison.OrdinalIgnoreCase)),
-            "Destructive" => entries.Where(e => e.RiskLevel.Equals("Destructive", StringComparison.OrdinalIgnoreCase)),
-            "Failures" => entries.Where(e => !e.Outcome.Equals("Success", StringComparison.OrdinalIgnoreCase)
-                                             && !e.Outcome.Equals("Succeeded", StringComparison.OrdinalIgnoreCase)),
-            _ => entries
+            _state.StateChanged -= OnStateChanged;
+            _searchCts?.Cancel();
+            _searchCts?.Dispose();
         };
-
-        var list = entries.Select(e => new AuditRowVm(e)).ToList();
-        GridAudit.ItemsSource = list;
-        TxtSubtitle.Text = $"{list.Count} audited entry(ies) · SecretRedactor active · {_state.Db.DbPath}";
-
-        if (_state.ViewState.PendingAuditFocus is { } focus)
-        {
-            _state.ViewState.PendingAuditFocus = null;
-            var match = list.FirstOrDefault(r =>
-                r.CommandId.Equals(focus.CommandId, StringComparison.OrdinalIgnoreCase) &&
-                r.Target.Equals(focus.Target, StringComparison.OrdinalIgnoreCase) &&
-                Math.Abs((r.Model.TimestampUtc - focus.TimestampUtc).TotalSeconds) <= 2);
-            if (match is not null)
-            {
-                GridAudit.SelectedItem = match;
-                GridAudit.ScrollIntoView(match);
-                return;
-            }
-        }
-
-        if (list.Count > 0 && GridAudit.SelectedItem is null)
-            GridAudit.SelectedIndex = 0;
+        _ = RenderAsync(debounceMs: 0);
     }
 
-    private void GridAudit_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void OnStateChanged() => Dispatcher.Invoke(() => _ = RenderAsync(debounceMs: 0));
+
+    private async Task RenderAsync(int debounceMs)
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+
+        try
+        {
+            if (debounceMs > 0)
+                await Task.Delay(debounceMs, cts.Token);
+
+            var q = (TxtSearch.Text ?? "").Trim();
+            IReadOnlyList<AuditLogEntry> entries = string.IsNullOrEmpty(q)
+                ? _state.AuditEntries
+                : await Task.Run(() => _state.Db.ReadAuditLog(200, q), cts.Token);
+
+            if (cts.IsCancellationRequested) return;
+
+            IEnumerable<AuditLogEntry> filtered = _chip switch
+            {
+                "Mutating" => entries.Where(e => e.RiskLevel.Equals("Mutating", StringComparison.OrdinalIgnoreCase)),
+                "Destructive" => entries.Where(e => e.RiskLevel.Equals("Destructive", StringComparison.OrdinalIgnoreCase)),
+                "Failures" => entries.Where(e => !e.Outcome.Equals("Success", StringComparison.OrdinalIgnoreCase)
+                                                 && !e.Outcome.Equals("Succeeded", StringComparison.OrdinalIgnoreCase)),
+                _ => entries
+            };
+
+            var list = filtered.Select(e => new AuditRowVm(e)).ToList();
+            GridAudit.ItemsSource = list;
+            TxtSubtitle.Text = $"{list.Count} audited entry(ies) · SecretRedactor active · {_state.Db.DbPath}";
+
+            if (_state.ViewState.PendingAuditFocus is { } focus)
+            {
+                _state.ViewState.PendingAuditFocus = null;
+                var match = list.FirstOrDefault(r =>
+                    r.CommandId.Equals(focus.CommandId, StringComparison.OrdinalIgnoreCase) &&
+                    r.Target.Equals(focus.Target, StringComparison.OrdinalIgnoreCase) &&
+                    Math.Abs((r.Model.TimestampUtc - focus.TimestampUtc).TotalSeconds) <= 2);
+                if (match is not null)
+                {
+                    GridAudit.SelectedItem = match;
+                    GridAudit.ScrollIntoView(match);
+                    return;
+                }
+            }
+
+            if (list.Count > 0 && GridAudit.SelectedItem is null)
+                GridAudit.SelectedIndex = 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer search/filter request.
+        }
+    }
+
+    private async void GridAudit_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (GridAudit.SelectedItem is not AuditRowVm vm) return;
         var m = vm.Model;
+        long version = Interlocked.Increment(ref _selectionVersion);
+
         TxtDetailTitle.Text = $"{m.CommandId} on {m.Target}  [{m.Outcome}]  ·  {vm.ExactTime}  ·  {vm.Duration}  ·  exit {m.ExitCode}";
         TxtDetailCmd.Text = $"$ {(string.IsNullOrWhiteSpace(m.ArgsRedacted) ? m.CommandId : m.ArgsRedacted)}";
+        TxtDetailOutput.Text = "Loading output…";
 
-        var fullOutput = _state.Db.FindOperationOutputForAudit(m.CommandId, m.Target, m.TimestampUtc);
+        var fullOutput = await Task.Run(() => _state.Db.FindOperationOutputForAudit(m.CommandId, m.Target, m.TimestampUtc));
+        if (version != Volatile.Read(ref _selectionVersion)) return;
+
         TxtDetailOutput.Text = !string.IsNullOrWhiteSpace(fullOutput)
             ? fullOutput
             : (string.IsNullOrWhiteSpace(m.SummaryRedacted)
@@ -91,9 +121,9 @@ public partial class AuditLogView : UserControl
         _chip = tag;
         foreach (var b in new[] { ChipAll, ChipMutating, ChipDestructive, ChipFailures })
             b.Style = Application.Current.Resources[(string)b.Tag == tag ? "ChipButtonActive" : "ChipButton"] as Style;
-        Render();
+        _ = RenderAsync(debounceMs: 0);
     }
 
-    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => Render();
+    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => _ = RenderAsync(debounceMs: 180);
     private void BtnReload_Click(object sender, RoutedEventArgs e) => _state.ReloadAuditOnly();
 }

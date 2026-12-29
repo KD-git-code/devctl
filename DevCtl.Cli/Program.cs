@@ -560,7 +560,8 @@ static int RunAudit(DevCtlDb db, string[] rest)
 
     var rows = entries.Select(e =>
     {
-        var outStyled = e.Outcome.Equals("Success", StringComparison.OrdinalIgnoreCase)
+        var outStyled = (e.Outcome.Equals("Success", StringComparison.OrdinalIgnoreCase) ||
+                         e.Outcome.Equals("Succeeded", StringComparison.OrdinalIgnoreCase))
             ? ConsoleUi.Green("✓ " + e.Outcome)
             : ConsoleUi.Red("✕ " + e.Outcome);
         var riskStyled = e.RiskLevel switch

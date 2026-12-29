@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -5,37 +6,48 @@ using System.Windows.Media;
 
 namespace DevCtl.UI.Motion;
 
+/// <summary>
+/// Attached smooth vertical mouse-wheel scrolling behavior for WPF <see cref="ScrollViewer"/>.
+/// Uses exponential frame-delta easing on <see cref="CompositionTarget.Rendering"/> and
+/// immediately unhooks when settled or unloaded (0% idle CPU).
+/// </summary>
 public static class SmoothScrollBehavior
 {
     public static readonly DependencyProperty IsEnabledProperty =
         DependencyProperty.RegisterAttached(
-            "IsEnabled", typeof(bool), typeof(SmoothScrollBehavior),
+            "IsEnabled",
+            typeof(bool),
+            typeof(SmoothScrollBehavior),
             new PropertyMetadata(false, OnIsEnabledChanged));
+
+    private static readonly DependencyProperty StateProperty =
+        DependencyProperty.RegisterAttached(
+            "State",
+            typeof(ScrollState),
+            typeof(SmoothScrollBehavior),
+            new PropertyMetadata(null));
+
+    private const double WheelStepFactor = 0.72;
+    private const double SmoothingRate = 14.0;
+    private const double SettleThresholdPx = 0.4;
 
     public static bool GetIsEnabled(DependencyObject obj) => (bool)obj.GetValue(IsEnabledProperty);
     public static void SetIsEnabled(DependencyObject obj, bool value) => obj.SetValue(IsEnabledProperty, value);
 
-    private static readonly DependencyProperty StateProperty =
-        DependencyProperty.RegisterAttached("State", typeof(ScrollState), typeof(SmoothScrollBehavior));
-
-    private sealed class ScrollState
-    {
-        public double TargetOffset;
-        public bool IsAnimating;
-        public EventHandler? RenderHandler;
-    }
-
     private static void OnIsEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not ScrollViewer sv) return;
+
         if ((bool)e.NewValue)
         {
             sv.PreviewMouseWheel += OnPreviewMouseWheel;
+            sv.ScrollChanged += OnScrollChanged;
             sv.Unloaded += OnUnloaded;
         }
         else
         {
             sv.PreviewMouseWheel -= OnPreviewMouseWheel;
+            sv.ScrollChanged -= OnScrollChanged;
             sv.Unloaded -= OnUnloaded;
             StopAnimation(sv);
         }
@@ -43,66 +55,146 @@ public static class SmoothScrollBehavior
 
     private static void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (sender is ScrollViewer sv) StopAnimation(sv);
+        if (sender is ScrollViewer sv)
+            StopAnimation(sv);
     }
 
     private static void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (sender is not ScrollViewer sv || sv.ScrollableHeight <= 0) return;
-        // Never apply pixel-based smooth scroll to item-based virtualized ScrollViewers (causes rounding lock!)
-        if (sv.CanContentScroll) return;
-        if (!MotionService.EffectiveEnabled) return;
+        if (sender is not ScrollViewer sv) return;
+        if (!MotionService.EffectiveEnabled || Keyboard.Modifiers == ModifierKeys.Control)
+            return;
 
-        if (e.OriginalSource is DependencyObject src)
+        double maxOffset = sv.ScrollableHeight;
+        if (maxOffset <= 0.1)
+            return;
+
+        var state = GetOrCreateState(sv);
+
+        double baseOffset = state.IsAnimating ? state.TargetOffset : sv.VerticalOffset;
+        double delta = -e.Delta * WheelStepFactor;
+
+        // Nested ScrollViewer handoff: when already at the top/bottom edge and scrolling further out,
+        // let the wheel event bubble to an enclosing ScrollViewer.
+        bool scrollingUp = delta < 0;
+        bool scrollingDown = delta > 0;
+        if (!state.IsAnimating &&
+            ((scrollingUp && sv.VerticalOffset <= 0.1) ||
+             (scrollingDown && sv.VerticalOffset >= maxOffset - 0.1)))
         {
-            var cur = src;
-            while (cur is not null && cur != sv)
-            {
-                if (cur is ScrollViewer inner && inner.ScrollableHeight > 0) return;
-                cur = VisualTreeHelper.GetParent(cur);
-            }
+            return;
+        }
+
+        double nextTarget = Math.Clamp(baseOffset + delta, 0.0, maxOffset);
+        if (Math.Abs(nextTarget - sv.VerticalOffset) < SettleThresholdPx && !state.IsAnimating)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        state.TargetOffset = nextTarget;
+        if (!state.IsAnimating)
+        {
+            state.CurrentOffset = sv.VerticalOffset;
+            state.LastTimestamp = Stopwatch.GetTimestamp();
+            state.IsAnimating = true;
+            CompositionTarget.Rendering += state.RenderingHandler;
         }
 
         e.Handled = true;
-        var state = sv.GetValue(StateProperty) as ScrollState;
-        if (state is null)
+    }
+
+    private static void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not ScrollViewer sv) return;
+        if (sv.GetValue(StateProperty) is not ScrollState state) return;
+        if (!state.IsAnimating || state.ApplyingTick) return;
+
+        // User dragged the scrollbar thumb, clicked the track, or scrolled programmatically.
+        if (Math.Abs(e.VerticalChange) > 0.1)
+            StopAnimation(sv);
+    }
+
+    private static void OnRenderingTick(ScrollViewer sv, ScrollState state)
+    {
+        if (!state.IsAnimating)
+            return;
+
+        if (!MotionService.EffectiveEnabled || !sv.IsLoaded)
         {
-            state = new ScrollState { TargetOffset = sv.VerticalOffset };
-            sv.SetValue(StateProperty, state);
+            double finalTarget = Math.Clamp(state.TargetOffset, 0.0, sv.ScrollableHeight);
+            StopAnimation(sv);
+            sv.ScrollToVerticalOffset(finalTarget);
+            return;
         }
 
-        if (!state.IsAnimating) state.TargetOffset = sv.VerticalOffset;
-        state.TargetOffset = Math.Clamp(state.TargetOffset - e.Delta * 0.68, 0, sv.ScrollableHeight);
+        long now = Stopwatch.GetTimestamp();
+        double dt = (now - state.LastTimestamp) / (double)Stopwatch.Frequency;
+        state.LastTimestamp = now;
+        dt = Math.Clamp(dt, 0.001, 0.05);
 
-        if (!state.IsAnimating)
+        double maxOffset = sv.ScrollableHeight;
+        double target = Math.Clamp(state.TargetOffset, 0.0, maxOffset);
+        state.TargetOffset = target;
+
+        double diff = target - state.CurrentOffset;
+        if (Math.Abs(diff) < SettleThresholdPx)
         {
-            state.IsAnimating = true;
-            state.RenderHandler = (_, _) =>
+            state.ApplyingTick = true;
+            try
             {
-                var cur = sv.VerticalOffset;
-                var diff = state.TargetOffset - cur;
-                if (Math.Abs(diff) < 0.6)
-                {
-                    sv.ScrollToVerticalOffset(state.TargetOffset);
-                    StopAnimation(sv);
-                    return;
-                }
-                sv.ScrollToVerticalOffset(cur + diff * 0.22);
-            };
-            CompositionTarget.Rendering += state.RenderHandler;
+                sv.ScrollToVerticalOffset(target);
+            }
+            finally
+            {
+                state.ApplyingTick = false;
+                StopAnimation(sv);
+            }
+            return;
+        }
+
+        double alpha = 1.0 - Math.Exp(-SmoothingRate * dt);
+        state.CurrentOffset += diff * alpha;
+
+        state.ApplyingTick = true;
+        try
+        {
+            sv.ScrollToVerticalOffset(state.CurrentOffset);
+        }
+        finally
+        {
+            state.ApplyingTick = false;
         }
     }
 
     private static void StopAnimation(ScrollViewer sv)
     {
-        if (sv.GetValue(StateProperty) is ScrollState { IsAnimating: true } st)
-        {
-            st.IsAnimating = false;
-            if (st.RenderHandler is not null)
-            {
-                CompositionTarget.Rendering -= st.RenderHandler;
-                st.RenderHandler = null;
-            }
-        }
+        if (sv.GetValue(StateProperty) is not ScrollState state) return;
+        if (!state.IsAnimating) return;
+
+        state.IsAnimating = false;
+        state.ApplyingTick = false;
+        CompositionTarget.Rendering -= state.RenderingHandler;
+    }
+
+    private static ScrollState GetOrCreateState(ScrollViewer sv)
+    {
+        if (sv.GetValue(StateProperty) is ScrollState existing)
+            return existing;
+
+        var state = new ScrollState();
+        state.RenderingHandler = (_, _) => OnRenderingTick(sv, state);
+        sv.SetValue(StateProperty, state);
+        return state;
+    }
+
+    private sealed class ScrollState
+    {
+        public bool IsAnimating;
+        public bool ApplyingTick;
+        public double CurrentOffset;
+        public double TargetOffset;
+        public long LastTimestamp;
+        public EventHandler RenderingHandler = null!;
     }
 }

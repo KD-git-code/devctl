@@ -61,12 +61,16 @@
                             <StackPanel VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border Background="{StaticResource Accent.MeridianSoft}" BorderBrush="{StaticResource Accent.MeridianBorder}"
-                                            BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,7,0">
-                                        <TextBlock Text="MERIDIAN" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Meridian}"/>
+                                            BorderThickness="1" CornerRadius="3" Padding="7,2.5" Margin="0,0,7,0" VerticalAlignment="Center">
+                                        <TextBlock Text="MERIDIAN" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold"
+                                                   Foreground="{StaticResource Accent.Meridian}" VerticalAlignment="Center" TextAlignment="Center"
+                                                   LineHeight="11" LineStackingStrategy="BlockLineHeight"/>
                                     </Border>
                                     <Border Background="{StaticResource Accent.ForgeSoft}" BorderBrush="{StaticResource Accent.ForgeBorder}"
-                                            BorderThickness="1" CornerRadius="3" Padding="6,1" Margin="0,0,9,0">
-                                        <TextBlock x:Name="TxtDeckIndex" Text="DECK 01 / 04" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                                            BorderThickness="1" CornerRadius="3" Padding="7,2.5" Margin="0,0,9,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtDeckIndex" Text="DECK 01 / 04" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold"
+                                                   Foreground="{StaticResource Accent.Forge}" VerticalAlignment="Center" TextAlignment="Center"
+                                                   LineHeight="11" LineStackingStrategy="BlockLineHeight"/>
                                     </Border>
                                     <TextBlock x:Name="TxtDeckTitle" Text="Systems Observatory" Style="{StaticResource Text.Subheading}" FontSize="16"/>
                                 </StackPanel>
@@ -207,18 +211,26 @@
                                             <TextBlock x:Name="TxtDriveCVal" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Forge}"/>
                                             <TextBlock Text="NVMe C: (System &amp; dev\)" FontSize="10.5" FontWeight="SemiBold"/>
                                         </DockPanel>
-                                        <Grid Height="6" Margin="0,0,0,7">
-                                            <Border Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
-                                            <Border x:Name="BarDriveC" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="{StaticResource Accent.ForgeStripe}"/>
+                                        <Grid Height="6" Margin="0,0,0,7" ClipToBounds="True">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="ColDriveCUsed" Width="0*"/>
+                                                <ColumnDefinition x:Name="ColDriveCFree" Width="100*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Grid.ColumnSpan="2" Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
+                                            <Border x:Name="BarDriveC" Grid.Column="0" CornerRadius="3" Background="{StaticResource Accent.ForgeStripe}"/>
                                         </Grid>
 
                                         <DockPanel Margin="0,0,0,4">
                                             <TextBlock x:Name="TxtDriveDVal" DockPanel.Dock="Right" Text="—" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Accent.Vector}"/>
                                             <TextBlock Text="Drive D: (Bulk &amp; Media)" FontSize="10.5" FontWeight="SemiBold"/>
                                         </DockPanel>
-                                        <Grid Height="6">
-                                            <Border Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
-                                            <Border x:Name="BarDriveD" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="{StaticResource Accent.VectorStripe}"/>
+                                        <Grid Height="6" ClipToBounds="True">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="ColDriveDUsed" Width="0*"/>
+                                                <ColumnDefinition x:Name="ColDriveDFree" Width="100*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Grid.ColumnSpan="2" Background="{StaticResource Surface.Raised}" CornerRadius="3"/>
+                                            <Border x:Name="BarDriveD" Grid.Column="0" CornerRadius="3" Background="{StaticResource Accent.VectorStripe}"/>
                                         </Grid>
                                     </StackPanel>
                                 </Border>
@@ -340,7 +352,10 @@
                 <Border Grid.Column="0" Style="{StaticResource Panel}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="11">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                            <Button DockPanel.Dock="Right" Content="↻" Style="{StaticResource BtnGhost}" Padding="6,2" FontSize="11" Click="BtnRescanEnvs_Click" ToolTip="Rescan .dist-info/METADATA"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="+ Scoped" Style="{StaticResource BtnMeridian}" Padding="7,2" FontSize="10" Click="BtnCreateScopedVenv_Click" Margin="0,0,4,0" ToolTip="Create a project-scoped .venv with locked packages or requirements.txt"/>
+                                <Button Content="↻" Style="{StaticResource BtnGhost}" Padding="6,2" FontSize="11" Click="BtnRescanEnvs_Click" ToolTip="Rescan .dist-info/METADATA"/>
+                            </StackPanel>
                             <TextBlock Text="PYTHON ENVIRONMENTS" Style="{StaticResource Text.Section}" FontSize="9.5" VerticalAlignment="Center"/>
                         </DockPanel>
                         <ListBox x:Name="LstEnvs" SelectionChanged="LstEnvs_SelectionChanged">
@@ -369,9 +384,10 @@
                         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                             <DockPanel Margin="0,0,0,8">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <TextBox x:Name="TxtUvInstallSpec" Width="170" Tag="pkg (e.g. polars>=1.0)" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4" Margin="0,0,5,0" KeyDown="TxtUvInstallSpec_KeyDown"/>
-                                    <Button Content="+ uv install" Style="{StaticResource BtnPrimary}" Padding="9,4" FontSize="11" Click="BtnUvInstall_Click" Margin="0,0,5,0"/>
-                                    <Button Content="uv pip check" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="11" Click="BtnUvCheck_Click"/>
+                                    <TextBox x:Name="TxtUvInstallSpec" Width="155" Tag="pkg (e.g. polars>=1.0)" FontFamily="{StaticResource Font.Mono}" FontSize="11" Padding="7,4" Margin="0,0,5,0" KeyDown="TxtUvInstallSpec_KeyDown"/>
+                                    <Button Content="+ uv install" Style="{StaticResource BtnPrimary}" Padding="8,4" FontSize="10.5" Click="BtnUvInstall_Click" Margin="0,0,5,0"/>
+                                    <Button x:Name="BtnCheckOutdatedPkgs" Content="↑ Outdated" Style="{StaticResource BtnSecondary}" Padding="8,4" FontSize="10.5" Click="BtnCheckOutdatedPkgs_Click" Margin="0,0,5,0" ToolTip="Check outdated packages via uv pip list --outdated (cached 6h)"/>
+                                    <Button Content="uv check" Style="{StaticResource BtnMeridian}" Padding="8,4" FontSize="10.5" Click="BtnUvCheck_Click"/>
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtEnvHeader" Text="INSTALLED PACKAGES" Style="{StaticResource Text.Section}" FontSize="9.5"/>
@@ -391,10 +407,11 @@
 
                         <DataGrid x:Name="GridPackages" SelectionChanged="GridPackages_SelectionChanged">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="PACKAGE" Binding="{Binding Name}" Width="1.2*" FontFamily="{StaticResource Font.Mono}" FontWeight="SemiBold"/>
-                                <DataGridTextColumn Header="VERSION" Binding="{Binding Version}" Width="0.85*" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Meridian}"/>
-                                <DataGridTextColumn Header="DOMAIN" Binding="{Binding Category}" Width="0.75*" Foreground="{StaticResource Text.Secondary}"/>
-                                <DataGridTextColumn Header="SUMMARY" Binding="{Binding Summary}" Width="1.8*" Foreground="{StaticResource Text.Muted}"/>
+                                <DataGridTextColumn Header="PACKAGE" Binding="{Binding Name}" Width="1.15*" FontFamily="{StaticResource Font.Mono}" FontWeight="SemiBold"/>
+                                <DataGridTextColumn Header="VERSION" Binding="{Binding Version}" Width="0.75*" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Accent.Meridian}"/>
+                                <DataGridTextColumn Header="UPDATE" Binding="{Binding UpdateBadge}" Width="0.75*" FontFamily="{StaticResource Font.Mono}" FontWeight="Bold" Foreground="{StaticResource Semantic.Warning}"/>
+                                <DataGridTextColumn Header="DOMAIN" Binding="{Binding Category}" Width="0.7*" Foreground="{StaticResource Text.Secondary}"/>
+                                <DataGridTextColumn Header="SUMMARY" Binding="{Binding Summary}" Width="1.55*" Foreground="{StaticResource Text.Muted}"/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </DockPanel>
@@ -476,20 +493,51 @@
                         </Border>
 
                         <ListBox x:Name="LstKaggleKernels" SelectionChanged="LstKaggleKernels_SelectionChanged">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0,0,0,6"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="ItemBd" Background="{StaticResource Surface.Sunken}"
+                                                        BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1"
+                                                        CornerRadius="5" Cursor="Hand" SnapsToDevicePixels="True">
+                                                    <Grid>
+                                                        <Border x:Name="SelBar" Width="3" Background="#59AFA7"
+                                                                CornerRadius="4,0,0,4" HorizontalAlignment="Left"
+                                                                Visibility="Collapsed"/>
+                                                        <ContentPresenter Margin="10,8"/>
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ItemBd" Property="BorderBrush" Value="{StaticResource Border.Strong}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="ItemBd" Property="Background" Value="#2059AFA7"/>
+                                                        <Setter TargetName="ItemBd" Property="BorderBrush" Value="#59AFA7"/>
+                                                        <Setter TargetName="SelBar" Property="Visibility" Value="Visible"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}"
-                                            BorderThickness="1" CornerRadius="5" Padding="10,8" Cursor="Hand">
-                                        <DockPanel>
-                                            <Border DockPanel.Dock="Right" Background="{Binding StatusBg}" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Margin="8,0,0,0">
-                                                <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StatusFg}"/>
-                                            </Border>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Title}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding MetaLine}" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </Border>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Background="{Binding StatusBg}" CornerRadius="3" Padding="6,2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding StatusLabel}" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StatusFg}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding MetaLine}" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>

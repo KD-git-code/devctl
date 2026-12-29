@@ -41,7 +41,7 @@ public sealed class WorkspaceScanner
         CancellationToken ct = default)
     {
         var userState = _stateStore.Load();
-        var trustMap = _db.GetAllTrustStates();
+        var metaMap = _db.GetAllProjectMeta();
         var pinnedSet = new HashSet<string>(userState.PinnedProjects, StringComparer.OrdinalIgnoreCase);
         var archivedSet = new HashSet<string>(userState.ArchivedProjects, StringComparer.OrdinalIgnoreCase);
 
@@ -74,7 +74,11 @@ public sealed class WorkspaceScanner
 
                 userState.ProjectNotes.TryGetValue(name, out var note);
                 DateTime? lastOpened = userState.RecentOpenedUtc.TryGetValue(name, out var dt) ? dt : null;
-                var trust = trustMap.TryGetValue(name, out var ts) ? ts : ProjectTrustState.Untrusted;
+                metaMap.TryGetValue(name, out var meta);
+                var trust = meta?.TrustState ?? ProjectTrustState.Untrusted;
+                var primaryCluster = !string.IsNullOrWhiteSpace(meta?.PrimaryClusterId) ? meta!.PrimaryClusterId : null;
+                var secondaryCluster = !string.IsNullOrWhiteSpace(meta?.SecondaryClusterId) ? meta!.SecondaryClusterId : null;
+                var prefGsw = !string.IsNullOrWhiteSpace(meta?.GswProfile) ? meta!.GswProfile : null;
 
                 return new ProjectInfo(
                     Name: name,
@@ -90,7 +94,10 @@ public sealed class WorkspaceScanner
                     IsArchived: archivedSet.Contains(name),
                     Note: note ?? "",
                     LastOpenedUtc: lastOpened,
-                    TrustState: trust
+                    TrustState: trust,
+                    PrimaryClusterId: primaryCluster,
+                    SecondaryClusterId: secondaryCluster,
+                    PreferredGswProfile: prefGsw
                 );
             }
             finally
