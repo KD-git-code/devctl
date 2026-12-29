@@ -472,7 +472,7 @@
                         <TextBlock x:Name="TxtKaggleGateDesc" Text="Enable the Kaggle connector and add ~/.kaggle/kaggle.json to stream Save &amp; Run All logs live and pull outputs."
                                    Style="{StaticResource Text.Meta}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,16"/>
                         <WrapPanel HorizontalAlignment="Center">
-                            <Button Content="Enable Kaggle Connector" Style="{StaticResource BtnPrimary}" Padding="14,6" Click="BtnEnableKaggleConnector_Click" Margin="0,0,8,0"/>
+                            <Button x:Name="BtnEnableKaggleConnector" Content="Enable Kaggle Connector" Style="{StaticResource BtnPrimary}" Padding="14,6" Click="BtnEnableKaggleConnector_Click" Margin="0,0,8,0"/>
                             <Button Content="Setup Docs ↗" Style="{StaticResource BtnSecondary}" Padding="12,6" Click="BtnKaggleDocs_Click" Margin="0,0,8,0"/>
                             <Button Content="↻ Re-detect" Style="{StaticResource BtnGhost}" Padding="10,6" Click="BtnRedetectKaggle_Click"/>
                         </WrapPanel>

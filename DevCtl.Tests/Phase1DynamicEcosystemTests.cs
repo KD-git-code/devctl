@@ -170,4 +170,28 @@ public sealed class Phase1DynamicEcosystemTests
             SafeCleanup(dir);
         }
     }
+
+    [Fact]
+    public void ConnectorRegistry_DetectsModernKaggleAccessTokenAndLegacyJson()
+    {
+        var dir = CreateTempDir("kaggle_creds");
+        try
+        {
+            Assert.Null(ConnectorRegistryService.DetectKaggleCredentialSource(dir));
+
+            var kaggleDir = Path.Combine(dir, ".kaggle");
+            Directory.CreateDirectory(kaggleDir);
+            var tokenPath = Path.Combine(kaggleDir, "access_token");
+            File.WriteAllText(tokenPath, "dummy-token-marker");
+            Assert.Equal("~/.kaggle/access_token", ConnectorRegistryService.DetectKaggleCredentialSource(dir));
+
+            File.Delete(tokenPath);
+            File.WriteAllText(Path.Combine(kaggleDir, "kaggle.json"), "{}");
+            Assert.Equal("~/.kaggle/kaggle.json", ConnectorRegistryService.DetectKaggleCredentialSource(dir));
+        }
+        finally
+        {
+            SafeCleanup(dir);
+        }
+    }
 }

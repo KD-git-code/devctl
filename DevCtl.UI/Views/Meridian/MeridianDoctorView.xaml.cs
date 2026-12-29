@@ -817,6 +817,7 @@ public partial class MeridianDoctorView : UserControl
         }
 
         KaggleConnectorGate.Visibility = Visibility.Visible;
+        BtnEnableKaggleConnector.Visibility = conn.UserEnabled ? Visibility.Collapsed : Visibility.Visible;
         TxtKaggleGateTitle.Text = conn.Status == ConnectorStatus.Disabled
             ? "Kaggle Live Bridge is disabled"
             : conn.Status == ConnectorStatus.NotInstalled
@@ -850,7 +851,7 @@ public partial class MeridianDoctorView : UserControl
         }
         else
         {
-            _state.NotifyToast("Kaggle CLI / ~/.kaggle/kaggle.json still not detected.", ToastKind.Warning, 2400);
+            _state.NotifyToast("Kaggle CLI / API token (~/.kaggle/access_token or kaggle.json) still not detected.", ToastKind.Warning, 2600);
         }
     }
 

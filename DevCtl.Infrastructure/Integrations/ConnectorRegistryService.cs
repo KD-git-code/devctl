@@ -32,6 +32,49 @@ public sealed class ConnectorRegistryService
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".kaggle", "kaggle.json");
 
+    public static string KaggleAccessTokenPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        ".kaggle", "access_token");
+
+    /// <summary>
+    /// Detects any official Kaggle CLI v1.7+ / v2.0+ credential source without ever reading secret contents.
+    /// Supports ~/.kaggle/access_token, ~/.kaggle/kaggle.json, ~/.config/kaggle/*, KAGGLE_CONFIG_DIR,
+    /// KAGGLE_API_TOKEN, and legacy KAGGLE_USERNAME + KAGGLE_KEY env vars.
+    /// </summary>
+    public static string? DetectKaggleCredentialSource(string? homeOverride = null)
+    {
+        if (homeOverride is null)
+        {
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KAGGLE_API_TOKEN")))
+                return "KAGGLE_API_TOKEN env var";
+
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KAGGLE_USERNAME")) &&
+                !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KAGGLE_KEY")))
+                return "KAGGLE_USERNAME/KAGGLE_KEY env vars";
+
+            var customDir = Environment.GetEnvironmentVariable("KAGGLE_CONFIG_DIR");
+            if (!string.IsNullOrWhiteSpace(customDir))
+            {
+                if (File.Exists(Path.Combine(customDir, "access_token"))) return "KAGGLE_CONFIG_DIR/access_token";
+                if (File.Exists(Path.Combine(customDir, "kaggle.json"))) return "KAGGLE_CONFIG_DIR/kaggle.json";
+            }
+
+            var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (!string.IsNullOrWhiteSpace(xdg))
+            {
+                if (File.Exists(Path.Combine(xdg, "kaggle", "access_token"))) return "XDG_CONFIG_HOME/kaggle/access_token";
+                if (File.Exists(Path.Combine(xdg, "kaggle", "kaggle.json"))) return "XDG_CONFIG_HOME/kaggle/kaggle.json";
+            }
+        }
+
+        var home = homeOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (File.Exists(Path.Combine(home, ".kaggle", "access_token"))) return "~/.kaggle/access_token";
+        if (File.Exists(Path.Combine(home, ".kaggle", "kaggle.json"))) return "~/.kaggle/kaggle.json";
+        if (File.Exists(Path.Combine(home, ".config", "kaggle", "access_token"))) return "~/.config/kaggle/access_token";
+        if (File.Exists(Path.Combine(home, ".config", "kaggle", "kaggle.json"))) return "~/.config/kaggle/kaggle.json";
+        return null;
+    }
+
     public IReadOnlyList<ConnectorDescriptor> InspectAll()
     {
         return new[]
@@ -125,9 +168,8 @@ public sealed class ConnectorRegistryService
     private ConnectorDescriptor InspectKaggle()
     {
         bool hasCli = ProcessRunner.FindOnPath("kaggle") is not null;
-        bool hasCreds = File.Exists(KaggleCredentialsPath) ||
-                        (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KAGGLE_USERNAME")) &&
-                         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KAGGLE_KEY")));
+        var credSource = DetectKaggleCredentialSource();
+        bool hasCreds = credSource is not null;
         bool userEnabled = _db.IsConnectorEnabled(ConnectorIds.Kaggle, defaultEnabled: hasCli && hasCreds);
 
         if (!userEnabled)
@@ -138,7 +180,7 @@ public sealed class ConnectorRegistryService
                 IsOptional: true, UserEnabled: false, Status: ConnectorStatus.Disabled,
                 StatusSummary: "Disabled — Kaggle Live Bridge stays locked with zero background probes",
                 InstallUrl: KaggleDocsUrl,
-                SetupHint: "Enable Kaggle integration and place your API token at ~/.kaggle/kaggle.json.");
+                SetupHint: "Enable Kaggle integration and configure ~/.kaggle/access_token, ~/.kaggle/kaggle.json, or KAGGLE_API_TOKEN.");
         }
 
         if (!hasCli)
@@ -149,7 +191,7 @@ public sealed class ConnectorRegistryService
                 IsOptional: true, UserEnabled: true, Status: ConnectorStatus.NotInstalled,
                 StatusSummary: "kaggle CLI not found on PATH",
                 InstallUrl: KaggleDocsUrl,
-                SetupHint: "Install via `uv tool install kaggle` and add ~/.kaggle/kaggle.json.");
+                SetupHint: "Install via `uv tool install kaggle` and configure ~/.kaggle/access_token or ~/.kaggle/kaggle.json.");
         }
 
         if (!hasCreds)
@@ -158,16 +200,16 @@ public sealed class ConnectorRegistryService
                 ConnectorIds.Kaggle, "Kaggle Live Bridge",
                 "Optional live notebook radar, Save & Run All log streaming (-f), and output pulling.",
                 IsOptional: true, UserEnabled: true, Status: ConnectorStatus.NeedsSetup,
-                StatusSummary: "kaggle CLI installed, but ~/.kaggle/kaggle.json credentials not found",
+                StatusSummary: "kaggle CLI installed, but no Kaggle API token found",
                 InstallUrl: KaggleDocsUrl,
-                SetupHint: "Download kaggle.json from Kaggle Account Settings into ~/.kaggle/kaggle.json.");
+                SetupHint: "Add ~/.kaggle/access_token, ~/.kaggle/kaggle.json, or set KAGGLE_API_TOKEN.");
         }
 
         return new ConnectorDescriptor(
             ConnectorIds.Kaggle, "Kaggle Live Bridge",
             "Optional live notebook radar, Save & Run All log streaming (-f), and output pulling.",
             IsOptional: true, UserEnabled: true, Status: ConnectorStatus.Enabled,
-            StatusSummary: "Active · kaggle CLI + API credentials detected",
+            StatusSummary: $"Active · kaggle CLI + {credSource} detected",
             InstallUrl: KaggleDocsUrl);
     }
 
