@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DevCtl
+GenericName=Engineering Control Center
+Comment=Cross-platform local-first Engineering Control Center (Forge / Vector / Meridian)
+Exec=devctl-gui %U
+Icon=devctl
+Terminal=false
+Categories=Development;Utility;System;
+Keywords=git;python;uv;devops;telemetry;repositories;
+StartupWMClass=DevCtl.UI.Avalonia

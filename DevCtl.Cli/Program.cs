@@ -98,19 +98,28 @@ static int PrintVersion()
 static int LaunchUi(string[] uiArgs)
 {
     var cliDir = AppContext.BaseDirectory;
-    var candidates = new[]
-    {
-        Path.Combine(cliDir, "DevCtl.UI.exe"),
-        Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Release", "net10.0-windows", "DevCtl.UI.exe")),
-        Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Debug", "net10.0-windows", "DevCtl.UI.exe")),
-    };
+    var candidates = PlatformEnv.IsWindows
+        ? new[]
+        {
+            Path.Combine(cliDir, "DevCtl.UI.exe"),
+            Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Release", "net10.0-windows", "DevCtl.UI.exe")),
+            Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Debug", "net10.0-windows", "DevCtl.UI.exe")),
+            Path.Combine(cliDir, "DevCtl.UI.Avalonia.exe"),
+            Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI.Avalonia", "bin", "Release", "net10.0", "DevCtl.UI.Avalonia.exe")),
+        }
+        : new[]
+        {
+            Path.Combine(cliDir, "DevCtl.UI.Avalonia"),
+            Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI.Avalonia", "bin", "Release", "net10.0", "DevCtl.UI.Avalonia")),
+            Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI.Avalonia", "bin", "Debug", "net10.0", "DevCtl.UI.Avalonia")),
+        };
 
     var uiExe = candidates.FirstOrDefault(File.Exists);
     if (uiExe is null)
     {
         if (!PlatformEnv.IsWindows)
         {
-            Console.WriteLine($"  {ConsoleUi.Cyan("ℹ")} DevCtl CLI active on {PlatformEnv.OsDisplayLabel} — use {ConsoleUi.Accent("'devctl list'")} or {ConsoleUi.Accent("'devctl doctor'")} (Avalonia UI host coming in Phase 4B).");
+            Console.WriteLine($"  {ConsoleUi.Cyan("ℹ")} DevCtl CLI active on {PlatformEnv.OsDisplayLabel} — use {ConsoleUi.Accent("'devctl list'")} or {ConsoleUi.Accent("'devctl doctor'")} (build `DevCtl.UI.Avalonia` for desktop UI).");
             return 0;
         }
         Console.WriteLine($"  {ConsoleUi.Red("✕ DevCtl.UI.exe not found.")} Run: {ConsoleUi.Accent("dotnet build DevCtl.sln -c Release")}");
@@ -118,11 +127,18 @@ static int LaunchUi(string[] uiArgs)
     }
 
     var psi = new ProcessStartInfo { FileName = uiExe, UseShellExecute = false };
-    for (int i = 0; i < uiArgs.Length - 1; i++)
+    for (int i = 0; i < uiArgs.Length; i++)
     {
-        if (uiArgs[i].Equals("--view", StringComparison.OrdinalIgnoreCase)
+        if (uiArgs[i].Equals("--onboarding", StringComparison.OrdinalIgnoreCase)
+            || uiArgs[i].Equals("--wizard", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add(uiArgs[i]);
+            continue;
+        }
+        if (i + 1 < uiArgs.Length && (
+            uiArgs[i].Equals("--view", StringComparison.OrdinalIgnoreCase)
             || uiArgs[i].Equals("--project", StringComparison.OrdinalIgnoreCase)
-            || uiArgs[i].Equals("--tab", StringComparison.OrdinalIgnoreCase))
+            || uiArgs[i].Equals("--tab", StringComparison.OrdinalIgnoreCase)))
         {
             psi.ArgumentList.Add(uiArgs[i]);
             psi.ArgumentList.Add(uiArgs[++i]);

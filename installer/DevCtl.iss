@@ -4,7 +4,7 @@
 
 #define MyAppName "DevCtl"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.9.8"
+  #define MyAppVersion "1.0.0"
 #endif
 #define MyAppPublisher "DevCtl"
 #define MyAppExeName "DevCtl.UI.exe"

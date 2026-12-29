@@ -56,7 +56,7 @@ Native Windows `.NET 8` WPF + CLI workstation built on one permanent tactile **F
 - [x] **Phase 2 (`v0.9.7`):** Intelligence Repo Visualizer (Radial Constellation expandable folder/file canvas + Deeper Heuristics intra-repo dependency/config/test-target toggle)
 - [x] **Phase 3 (`v0.9.8`):** Inno Setup 6 Windows Installer (`PrivilegesRequired=lowest`, `asInvoker`, User PATH + bundled `gsw` shim) + C# 6-Step Phase 2 First-Run Onboarding Wizard (`--onboarding` & `DEVCTL_DATA_DIR`)
 - [x] **Phase 4A (`v0.9.9`):** `.NET 10` LTS Upgrade (patched SQLite `10.0.16`), Cross-Platform `PlatformEnv` (`/proc/meminfo`, `/proc/stat`, `/sys/class/drm`, XDG paths, POSIX PATH & venvs), Native Linux CLI & Cloud Dual-OS CI (`windows-latest` + `ubuntu-latest`)
-- [ ] **Phase 4B (`v1.0.0`):** Cross-Platform `DevCtl.UI.Avalonia` Desktop UI + Linux AppImage/tar.gz Packaging
+- [x] **Phase 4B (`v1.0.0`):** Cross-Platform `DevCtl.UI.Avalonia` Desktop UI (`Avalonia 11.3.24` + `ScottPlot.Avalonia` live oscilloscope + Radial Repo Visualizer) + Linux Packaging (`build-linux.sh` tar.gz/AppImage & `devctl.desktop`) verified on `ubuntu-latest` CI
 - [ ] **Phase 5 (`v1.0.0`):** Clean-Machine & Cross-Platform Verification Matrix
 
 ## Stage 8: Optional Ecosystem Bridges [optional]

@@ -73,6 +73,7 @@ jobs:
           dotnet restore DevCtl.Core/DevCtl.Core.csproj
           dotnet restore DevCtl.Infrastructure/DevCtl.Infrastructure.csproj
           dotnet restore DevCtl.Cli/DevCtl.Cli.csproj
+          dotnet restore DevCtl.UI.Avalonia/DevCtl.UI.Avalonia.csproj
           dotnet restore DevCtl.Tests/DevCtl.Tests.csproj
 
       - name: Build Release (warnings as errors)
@@ -80,13 +81,15 @@ jobs:
           dotnet build DevCtl.Core/DevCtl.Core.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true
           dotnet build DevCtl.Infrastructure/DevCtl.Infrastructure.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true
           dotnet build DevCtl.Cli/DevCtl.Cli.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true
+          dotnet build DevCtl.UI.Avalonia/DevCtl.UI.Avalonia.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true
           dotnet build DevCtl.Tests/DevCtl.Tests.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true
 
       - name: Run unit & security tests on Linux
         run: dotnet test DevCtl.Tests/DevCtl.Tests.csproj -c Release --no-build --verbosity normal
 
-      - name: Linux CLI smoke test (version & doctor)
+      - name: Linux CLI & packaging script smoke check
         run: |
+          bash -n build-linux.sh
           dotnet run --project DevCtl.Cli/DevCtl.Cli.csproj -c Release --no-build -- version
           DEVCTL_DATA_DIR=/tmp/devctl-ci-smoke dotnet run --project DevCtl.Cli/DevCtl.Cli.csproj -c Release --no-build -- doctor || true
 
