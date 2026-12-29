@@ -183,6 +183,8 @@ public sealed partial class GitGraphService
     /// <summary>
     /// Deterministic DAG lane allocator for vertical commit rendering.
     /// Produces clean lane assignments and outgoing links for branch forks & merges.
+    /// Invariant: each slot in <c>activeLanes</c> holds the commit SHA expected next in that
+    /// vertical column, or <c>null</c> when the column is free for reuse.
     /// </summary>
     public static List<GitCommitNode> AssignLanes(IReadOnlyList<GitCommitNode> orderedCommits, bool chronological = false)
     {

@@ -114,11 +114,17 @@ public partial class MeridianDoctorView : UserControl
         if (_autoCycleEnabled) _autoCycleTimer.Start();
 
         _kaggleWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _kaggleWatchTimer.Tick += async (_, _) => await PollWatchedKaggleKernelAsync();
+        _kaggleWatchTimer.Tick += async (_, _) =>
+        {
+            try { await PollWatchedKaggleKernelAsync(); } catch { }
+        };
 
         // Smart change-triggered Kaggle Radar (45s idle / 25s active; runs ONLY while Deck 03 visible & app active)
         _kaggleRadarTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
-        _kaggleRadarTimer.Tick += async (_, _) => await SmartPollKaggleRadarAsync();
+        _kaggleRadarTimer.Tick += async (_, _) =>
+        {
+            try { await SmartPollKaggleRadarAsync(); } catch { }
+        };
 
         _state.StateChanged += OnStateChanged;
         _state.AutoUpdater.TelemetrySampled += OnTelemetrySampled;
@@ -168,7 +174,7 @@ public partial class MeridianDoctorView : UserControl
             _autoCycleTimer.Stop();
             _kaggleWatchTimer.Stop();
             _kaggleRadarTimer.Stop();
-            _kagglePeekCts?.Cancel();
+            DisposePeekCts();
             // ONLY cancel live stream on tab switch if NOT Locked! Locked streams stay alive permanently!
             if (!_state.ViewState.IsKaggleLocked)
                 _state.ViewState.StopActiveKaggleStream();
@@ -1071,9 +1077,17 @@ public partial class MeridianDoctorView : UserControl
         await SelectAndFetchKaggleKernelAsync(slug, "UNKNOWN");
     }
 
+    private void DisposePeekCts()
+    {
+        var prev = Interlocked.Exchange(ref _kagglePeekCts, null);
+        if (prev is null) return;
+        try { prev.Cancel(); } catch { }
+        try { prev.Dispose(); } catch { }
+    }
+
     private async Task OpenKagglePeekAsync(string slug, string initialStatus)
     {
-        _kagglePeekCts?.Cancel();
+        DisposePeekCts();
         var cts = new CancellationTokenSource();
         _kagglePeekCts = cts;
 
@@ -1122,7 +1136,7 @@ public partial class MeridianDoctorView : UserControl
 
     private void CloseKagglePeek()
     {
-        _kagglePeekCts?.Cancel();
+        DisposePeekCts();
         KagglePeekCard.Visibility = Visibility.Collapsed;
         KagglePeekSplitter.Visibility = Visibility.Collapsed;
         RowKagglePeekGap.Height = new GridLength(0);
@@ -1238,21 +1252,28 @@ public partial class MeridianDoctorView : UserControl
         // Detach background stream onto ViewState so Locked sessions survive view navigation!
         _ = Task.Run(async () =>
         {
-            var (_, msg) = await _state.Kaggle.StreamKernelLogsAsync(slug, follow: true, entry =>
+            try
             {
-                vs.RaiseKaggleLiveEntry(slug, entry);
-            }, cts.Token).ConfigureAwait(false);
+                var (_, msg) = await _state.Kaggle.StreamKernelLogsAsync(slug, follow: true, entry =>
+                {
+                    vs.RaiseKaggleLiveEntry(slug, entry);
+                }, cts.Token).ConfigureAwait(false);
 
-            if (!cts.IsCancellationRequested)
-            {
-                var (finalStatus, _) = await _state.Kaggle.GetKernelStatusAsync(slug).ConfigureAwait(false);
-                vs.RaiseKaggleLiveStreamState(slug, finalStatus, false);
-                if (finalStatus == "COMPLETE")
-                    _state.NotifyToast($"Kaggle kernel COMPLETE: {slug}", ToastKind.Success, 6000, "Pull Outputs ↓", () => _ = PullKaggleSlugAsync(slug));
+                if (!cts.IsCancellationRequested)
+                {
+                    var (finalStatus, _) = await _state.Kaggle.GetKernelStatusAsync(slug).ConfigureAwait(false);
+                    vs.RaiseKaggleLiveStreamState(slug, finalStatus, false);
+                    if (finalStatus == "COMPLETE")
+                        _state.NotifyToast($"Kaggle kernel COMPLETE: {slug}", ToastKind.Success, 6000, "Pull Outputs ↓", () => _ = PullKaggleSlugAsync(slug));
+                    else
+                        _state.NotifyToast($"{slug}: {msg} ({finalStatus})", ToastKind.Info, 2600);
+                }
                 else
-                    _state.NotifyToast($"{slug}: {msg} ({finalStatus})", ToastKind.Info, 2600);
+                {
+                    vs.RaiseKaggleLiveStreamState(slug, vs.MeridianActiveKaggleStatus, false);
+                }
             }
-            else
+            catch
             {
                 vs.RaiseKaggleLiveStreamState(slug, vs.MeridianActiveKaggleStatus, false);
             }

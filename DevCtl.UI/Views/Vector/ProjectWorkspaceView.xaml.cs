@@ -36,7 +36,12 @@ public partial class ProjectWorkspaceView : UserControl
         Unloaded += (_, _) =>
         {
             _state.StateChanged -= OnStateChanged;
-            _activeRunCts?.Cancel();
+            var prev = Interlocked.Exchange(ref _activeRunCts, null);
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+                try { prev.Dispose(); } catch { }
+            }
         };
         RenderProject();
         _ = LoadGswAsync();
@@ -408,7 +413,12 @@ public partial class ProjectWorkspaceView : UserControl
             return;
         }
 
-        _activeRunCts?.Cancel();
+        var prevCts = Interlocked.Exchange(ref _activeRunCts, null);
+        if (prevCts is not null)
+        {
+            try { prevCts.Cancel(); } catch { }
+            try { prevCts.Dispose(); } catch { }
+        }
         _activeRunCts = new CancellationTokenSource();
         BtnCancelRun.Visibility = Visibility.Visible;
 

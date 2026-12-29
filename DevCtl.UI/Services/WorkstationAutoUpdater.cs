@@ -289,7 +289,13 @@ public sealed class WorkstationAutoUpdater : IDisposable
 
     private static void Debounce(ref CancellationTokenSource? slot, int ms, Func<Task> action)
     {
-        slot?.Cancel();
+        var previous = Interlocked.Exchange(ref slot, null);
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } catch { }
+            try { previous.Dispose(); } catch { }
+        }
+
         var cts = new CancellationTokenSource();
         slot = cts;
         _ = Task.Run(async () =>
@@ -312,14 +318,22 @@ public sealed class WorkstationAutoUpdater : IDisposable
 
     private void StopWatchers()
     {
-        _mlDebounce?.Cancel();
-        _agDebounce?.Cancel();
-        _devDebounce?.Cancel();
+        CancelAndDispose(ref _mlDebounce);
+        CancelAndDispose(ref _agDebounce);
+        CancelAndDispose(ref _devDebounce);
         foreach (var w in _watchers)
         {
             try { w.EnableRaisingEvents = false; w.Dispose(); } catch { }
         }
         _watchers.Clear();
+    }
+
+    private static void CancelAndDispose(ref CancellationTokenSource? cts)
+    {
+        var prev = Interlocked.Exchange(ref cts, null);
+        if (prev is null) return;
+        try { prev.Cancel(); } catch { }
+        try { prev.Dispose(); } catch { }
     }
 
     public void Dispose()

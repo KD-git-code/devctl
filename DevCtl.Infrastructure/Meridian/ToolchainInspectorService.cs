@@ -30,12 +30,13 @@ public sealed class ToolchainInspectorService
         ("just", "Command Runner", new[] { "--version" })
     };
 
-    private IReadOnlyList<ToolchainToolInfo>? _cachedTools;
+    private volatile IReadOnlyList<ToolchainToolInfo>? _cachedTools;
 
     public async Task<IReadOnlyList<ToolchainToolInfo>> InspectToolchainAsync(bool forceRefresh = false, CancellationToken ct = default)
     {
-        if (!forceRefresh && _cachedTools is not null)
-            return _cachedTools;
+        var cached = _cachedTools;
+        if (!forceRefresh && cached is not null)
+            return cached;
 
         using var sem = new SemaphoreSlim(6);
         var tasks = ToolDefs.Select(async def =>

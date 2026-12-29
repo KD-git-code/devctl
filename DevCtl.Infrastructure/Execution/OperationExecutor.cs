@@ -35,7 +35,8 @@ public sealed class OperationExecutor
         public string StatusMessage { get; set; } = "Queued…";
         public string Summary { get; set; } = "";
         public List<string> OutputLines { get; } = new();
-        public CancellationTokenSource Cts { get; } = new();
+        // Allocated ONLY for live running operations; null for historical hydrated records & disposed on finish.
+        public CancellationTokenSource? Cts { get; set; }
         public object Sync { get; } = new();
 
         public OperationSnapshot ToSnapshot()
@@ -128,13 +129,15 @@ public sealed class OperationExecutor
     public bool Cancel(string opId)
     {
         if (!_byId.TryGetValue(opId, out var op)) return false;
+        CancellationTokenSource? ctsToCancel;
         lock (op.Sync)
         {
             if (op.State is not (OperationState.Queued or OperationState.Running))
                 return false;
             op.StatusMessage = "Cancelling…";
+            ctsToCancel = op.Cts;
         }
-        try { op.Cts.Cancel(); } catch { }
+        try { ctsToCancel?.Cancel(); } catch { }
         OperationsChanged?.Invoke();
         return true;
     }
@@ -148,7 +151,9 @@ public sealed class OperationExecutor
         }
         foreach (var op in active)
         {
-            try { op.Cts.Cancel(); } catch { }
+            CancellationTokenSource? cts;
+            lock (op.Sync) cts = op.Cts;
+            try { cts?.Cancel(); } catch { }
         }
         if (active.Count > 0) OperationsChanged?.Invoke();
         return active.Count;
@@ -264,6 +269,7 @@ public sealed class OperationExecutor
         }
 
         // Tracked Operations Center execution
+        var opCts = new CancellationTokenSource();
         var op = new MutableOperation
         {
             Id = Guid.NewGuid().ToString("N")[..10],
@@ -274,7 +280,8 @@ public sealed class OperationExecutor
             RiskLevel = cmd.Risk,
             CommandPreview = previewSafe,
             State = OperationState.Running,
-            StatusMessage = $"Running {cmd.DisplayName}…"
+            StatusMessage = $"Running {cmd.DisplayName}…",
+            Cts = opCts
         };
 
         lock (_listLock)
@@ -291,8 +298,10 @@ public sealed class OperationExecutor
         }
         OperationsChanged?.Invoke();
 
-        ctx.OperationId = op.Id;
+        var priorOpId = ctx.OperationId;
         var priorEmit = ctx.EmitLine;
+        var priorProgress = ctx.ReportProgress;
+        ctx.OperationId = op.Id;
         bool inPemBlock = false;
         ctx.EmitLine = rawLine =>
         {
@@ -333,10 +342,10 @@ public sealed class OperationExecutor
         };
 
         var sw = Stopwatch.StartNew();
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(op.Cts.Token, externalCt);
         CommandExecutionResult result;
         try
         {
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(opCts.Token, externalCt);
             result = await cmd.Handler(ctx, linkedCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -347,6 +356,15 @@ public sealed class OperationExecutor
         {
             var safeMsg = SecretRedactor.Redact(ex.Message);
             result = new CommandExecutionResult(false, safeMsg, safeMsg, ExitCode: -1);
+        }
+        finally
+        {
+            // Restore caller-owned context delegates & release the per-operation CancellationTokenSource handle
+            ctx.OperationId = priorOpId;
+            ctx.EmitLine = priorEmit;
+            ctx.ReportProgress = priorProgress;
+            lock (op.Sync) op.Cts = null;
+            opCts.Dispose();
         }
         sw.Stop();
 

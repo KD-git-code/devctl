@@ -101,26 +101,28 @@ public static class ProcessRunner
             if (!proc.Start())
                 return new ProcessExecutionResult(-1, "", "Failed to start process.", sw.Elapsed.TotalSeconds);
 
-            if (standardInput is not null)
-            {
-                await proc.StandardInput.WriteAsync(standardInput).ConfigureAwait(false);
-                proc.StandardInput.Close();
-            }
-
             var outLines = new List<string>();
             var errLines = new List<string>();
 
-            var readOut = ReadStreamAsync(proc.StandardOutput, outLines, redactOutput, onLine, ct);
-            var readErr = ReadStreamAsync(proc.StandardError, errLines, redactOutput, onLine, ct);
-
+            // Start timeout & stream readers BEFORE writing stdin so a stalled child process cannot deadlock RunAsync
             using var timeoutCts = new CancellationTokenSource(timeoutMs);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+
+            var readOut = ReadStreamAsync(proc.StandardOutput, outLines, redactOutput, onLine, linkedCts.Token);
+            var readErr = ReadStreamAsync(proc.StandardError, errLines, redactOutput, onLine, linkedCts.Token);
 
             bool timedOut = false;
             bool cancelled = false;
 
             try
             {
+                if (standardInput is not null)
+                {
+                    await proc.StandardInput.WriteAsync(standardInput.AsMemory(), linkedCts.Token).ConfigureAwait(false);
+                    await proc.StandardInput.FlushAsync(linkedCts.Token).ConfigureAwait(false);
+                    proc.StandardInput.Close();
+                }
+
                 await proc.WaitForExitAsync(linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)

@@ -18,6 +18,7 @@ namespace DevCtl.Infrastructure.Git;
 /// </summary>
 public sealed partial class GitActionService
 {
+    // Serializes mutating Git commands per repository path to prevent .git/index.lock collisions between rapid UI actions.
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RepoWriteLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public static SemaphoreSlim GetRepoLock(string repoPath)
@@ -571,15 +572,19 @@ public sealed partial class GitActionService
         if (!addRes.Ok)
             return (false, FirstErr(addRes), Combine(addRes));
 
+        var profileStore = new GswProfileStore();
         var effectiveScope = string.IsNullOrWhiteSpace(scope)
-            ? (repoPath.Contains("\\academic\\", StringComparison.OrdinalIgnoreCase) ? "academic" : InferScopeFromUrl(cleanUrl))
+            ? (repoPath.Contains("\\academic\\", StringComparison.OrdinalIgnoreCase) ? "academic" : InferScopeFromUrl(cleanUrl, profileStore))
             : scope;
 
         if (cleanUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
         {
-            var gcmUser = effectiveScope.Equals("academic", StringComparison.OrdinalIgnoreCase)
-                ? GswService.AcademicGhAccount
-                : GswService.PersonalGhAccount;
+            var matchedProfile = profileStore.FindByIdOrAlias(effectiveScope);
+            var gcmUser = !string.IsNullOrWhiteSpace(matchedProfile?.GhAccount)
+                ? matchedProfile.GhAccount
+                : (effectiveScope.Equals("academic", StringComparison.OrdinalIgnoreCase)
+                    ? GswService.AcademicGhAccount
+                    : GswService.PersonalGhAccount);
             await ProcessRunner.RunAsync("git", new[] { "config", "--local", "credential.https://github.com.username", gcmUser }, repoPath, 4000, ct: ct).ConfigureAwait(false);
             onLine?.Invoke($"Pinned local GCM username -> {gcmUser}");
         }

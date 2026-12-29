@@ -26,6 +26,7 @@ public partial class AuditLogView : UserControl
             _state.StateChanged -= OnStateChanged;
             _searchCts?.Cancel();
             _searchCts?.Dispose();
+            _searchCts = null;
         };
         _ = RenderAsync(debounceMs: 0, force: true);
     }

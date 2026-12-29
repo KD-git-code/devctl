@@ -15,6 +15,7 @@ public sealed class OsvAdvisoryService
 {
     public const string CacheKey = "intelligence.osv.v1";
     private const string EndpointUrl = "https://api.osv.dev/v1/querybatch";
+    private const int MaxResponseBytes = 4 * 1024 * 1024;
 
     private static readonly HttpClient SharedHttp = new()
     {
@@ -23,7 +24,8 @@ public sealed class OsvAdvisoryService
 
     static OsvAdvisoryService()
     {
-        SharedHttp.DefaultRequestHeaders.UserAgent.ParseAdd("DevCtl-Intelligence/0.9.0");
+        var ver = typeof(OsvAdvisoryService).Assembly.GetName().Version?.ToString(3) ?? "0.9.5";
+        SharedHttp.DefaultRequestHeaders.UserAgent.ParseAdd($"DevCtl-Intelligence/{ver}");
     }
 
     public Dictionary<string, List<OsvAdvisoryItem>> LoadCached(DevCtlCacheService cache)
@@ -63,7 +65,12 @@ public sealed class OsvAdvisoryService
                 if (!resp.IsSuccessStatusCode)
                     return (false, LoadCached(cache), $"OSV.dev returned HTTP {(int)resp.StatusCode}");
 
+                if (resp.Content.Headers.ContentLength > MaxResponseBytes)
+                    return (false, LoadCached(cache), "OSV.dev response exceeded 4 MB safety cap.");
+
                 var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (body.Length > MaxResponseBytes)
+                    return (false, LoadCached(cache), "OSV.dev response exceeded 4 MB safety cap.");
                 var parsed = ParseBatchResponse(batch, body);
                 foreach (var kv in parsed)
                 {
@@ -146,7 +153,7 @@ public sealed class OsvAdvisoryService
                     Summary: string.IsNullOrWhiteSpace(summary) ? $"Security advisory {id}" : summary,
                     Severity: severity,
                     FixedVersion: "",
-                    Url: $"https://osv.dev/vulnerability/{id}"));
+                    Url: $"https://osv.dev/vulnerability/{Uri.EscapeDataString(id)}"));
             }
 
             if (list.Count > 0)

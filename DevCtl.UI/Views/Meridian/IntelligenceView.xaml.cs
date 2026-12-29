@@ -174,6 +174,7 @@ public partial class IntelligenceView : UserControl
         Unloaded += (_, _) =>
         {
             _state.StateChanged -= OnWorkstationStateChanged;
+            _isCameraAnimating = false;
             SaveViewportToViewState();
             StopAllEdgeAnimations();
             CompositionTarget.Rendering -= OnCameraAnimationTick;
@@ -1896,6 +1897,7 @@ public partial class IntelligenceView : UserControl
         {
             _isCameraAnimating = false;
             CompositionTarget.Rendering -= OnCameraAnimationTick;
+            if (!IsLoaded) return;
             WorldScale.ScaleX = WorldScale.ScaleY = targetScale;
             WorldPan.X = targetPanX;
             WorldPan.Y = targetPanY;

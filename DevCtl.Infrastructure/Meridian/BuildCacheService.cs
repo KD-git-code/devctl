@@ -64,6 +64,14 @@ public sealed class BuildCacheService
                 if (string.IsNullOrWhiteSpace(leaf) || NeverDescendInto.Contains(leaf))
                     continue;
 
+                // Never traverse or delete Windows junctions / symlinks (blocks junction-escape attacks)
+                try
+                {
+                    if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0)
+                        continue;
+                }
+                catch { continue; }
+
                 if (SafeCacheDirNames.Contains(leaf))
                 {
                     // Never mark or delete a `bin` directory that hosts the running app, an active process, or a .local\bin shim
@@ -115,10 +123,25 @@ public sealed class BuildCacheService
             var full = Path.GetFullPath(Path.Combine(projectRoot, entry.RelativePath));
             var leaf = Path.GetFileName(full);
 
-            // Triple security & self-protection guardrail before any deletion
+            // Quadruple security & self-protection guardrail before any deletion (root boundary, allowlist, reparse-point, active runtime)
             if (!PathGuard.IsWithinRoot(projectRoot, full) || !IsAllowedCacheDirectoryName(leaf))
             {
                 onLine?.Invoke($"  [BLOCKED] Skipped unsafe path: {entry.RelativePath}");
+                skipped++;
+                continue;
+            }
+
+            try
+            {
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+                {
+                    onLine?.Invoke($"  [BLOCKED] Skipped symlink/junction: {entry.RelativePath}");
+                    skipped++;
+                    continue;
+                }
+            }
+            catch
+            {
                 skipped++;
                 continue;
             }

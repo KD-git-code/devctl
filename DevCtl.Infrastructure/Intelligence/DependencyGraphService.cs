@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using DevCtl.Core.Models;
 using DevCtl.Infrastructure.Meridian;
@@ -369,7 +370,7 @@ public sealed partial class DependencyGraphService
         }
 
         // 6. Compute deterministic, zero-overlap tiered spatial layout with distinct inter-cluster gaps
-        var (positionedNodes, clusterBands) = ComputeLayeredLayout(nodesById.Values.ToList(), edgesList, clusterList);
+        var (positionedNodes, clusterBands) = ComputeLayeredLayout(nodesById.Values.ToList(), clusterList);
 
         sw.Stop();
         int sharedCount = positionedNodes.Count(n => n.IsSharedImpact);
@@ -497,7 +498,6 @@ public sealed partial class DependencyGraphService
 
     private static (IReadOnlyList<GraphNodeModel> Nodes, IReadOnlyList<GraphClusterBand> Bands) ComputeLayeredLayout(
         List<GraphNodeModel> nodes,
-        List<GraphEdgeModel> edges,
         IReadOnlyList<ProjectClusterDefinition> clusters)
     {
         var map = nodes.ToDictionary(n => n.Id, StringComparer.OrdinalIgnoreCase);
@@ -605,7 +605,6 @@ public sealed partial class DependencyGraphService
             map[tier3[i].Id] = tier3[i] with { DefaultX = 1560 + col * 240, DefaultY = 66 + row * 62 };
         }
 
-        _ = edges;
         return (map.Values.ToList(), bands);
     }
 
@@ -723,7 +722,16 @@ public sealed partial class DependencyGraphService
                     continue;
                 try
                 {
-                    var xdoc = XDocument.Load(csproj);
+                    // Prohibit DTD/XXE expansion when parsing potentially untrusted cloned .csproj files
+                    var xmlSettings = new XmlReaderSettings
+                    {
+                        DtdProcessing = DtdProcessing.Prohibit,
+                        XmlResolver = null,
+                        MaxCharactersFromEntities = 1024
+                    };
+                    using var stream = File.OpenRead(csproj);
+                    using var reader = XmlReader.Create(stream, xmlSettings);
+                    var xdoc = XDocument.Load(reader);
                     foreach (var el in xdoc.Descendants("PackageReference"))
                     {
                         var inc = el.Attribute("Include")?.Value?.Trim();

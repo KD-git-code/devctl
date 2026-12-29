@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using DevCtl.UI.Motion;
+using DevCtl.UI.ViewModels;
 
 namespace DevCtl.UI.Controls;
 
@@ -11,6 +12,15 @@ public enum ToastKind { Info, Success, Warning, Danger }
 
 public partial class ToastHost : UserControl
 {
+    private static readonly DropShadowEffect SharedToastShadow = CreateFrozenShadow();
+
+    private static DropShadowEffect CreateFrozenShadow()
+    {
+        var fx = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 4, Opacity = 0.38, Color = Colors.Black };
+        fx.Freeze();
+        return fx;
+    }
+
     public ToastHost()
     {
         InitializeComponent();
@@ -23,8 +33,13 @@ public partial class ToastHost : UserControl
 
     private async Task ShowAsync(string message, ToastKind kind, int durationMs, string? actionLabel, Action? action)
     {
+        // Stop the evicted toast's DispatcherTimer immediately so detached borders never keep ticking
         while (ToastList.Items.Count >= 4)
+        {
+            if (ToastList.Items[0] is Border oldest && oldest.Tag is DispatcherTimer oldTimer)
+                oldTimer.Stop();
             ToastList.Items.RemoveAt(0);
+        }
 
         var accentKey = kind switch
         {
@@ -34,10 +49,12 @@ public partial class ToastHost : UserControl
             _ => "Accent.Forge"
         };
 
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(durationMs) };
+
         var card = new Border
         {
-            Background = Res("Surface.Raised", Brushes.DimGray),
-            BorderBrush = Res("Border.Strong", Brushes.Gray),
+            Background = UiRes.Brush("Surface.Raised"),
+            BorderBrush = UiRes.Brush("Border.Strong"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Margin = new Thickness(0, 0, 0, 8),
@@ -45,7 +62,8 @@ public partial class ToastHost : UserControl
             MaxWidth = 400,
             Opacity = 0,
             RenderTransform = new TranslateTransform(0, 10),
-            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 4, Opacity = 0.38, Color = Colors.Black }
+            Effect = SharedToastShadow,
+            Tag = timer
         };
 
         var grid = new Grid();
@@ -54,13 +72,12 @@ public partial class ToastHost : UserControl
 
         var stripe = new Border
         {
-            Background = Res(accentKey, Brushes.Teal),
+            Background = UiRes.Brush(accentKey),
             CornerRadius = new CornerRadius(6, 0, 0, 6)
         };
         Grid.SetColumn(stripe, 0);
         grid.Children.Add(stripe);
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(durationMs) };
         var dismissed = false;
 
         async Task DismissAsync()
@@ -68,7 +85,11 @@ public partial class ToastHost : UserControl
             if (dismissed) return;
             dismissed = true;
             timer.Stop();
-            await MotionService.FadeAndSlideYAsync(card, 1, 0, 0, 8, 140);
+            try
+            {
+                await MotionService.FadeAndSlideYAsync(card, 1, 0, 0, 8, 140);
+            }
+            catch { }
             ToastList.Items.Remove(card);
         }
 
@@ -113,7 +134,7 @@ public partial class ToastHost : UserControl
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Res("Text.Primary", Brushes.White),
+            Foreground = UiRes.Brush("Text.Primary"),
             FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center
         });
@@ -124,10 +145,11 @@ public partial class ToastHost : UserControl
         ToastList.Items.Add(card);
 
         await MotionService.FadeAndSlideYAsync(card, 0, 1, 12, 0, 180);
-        timer.Tick += async (_, _) => await DismissAsync();
-        timer.Start();
+        timer.Tick += async (_, _) =>
+        {
+            try { await DismissAsync(); } catch { }
+        };
+        if (!dismissed && ToastList.Items.Contains(card))
+            timer.Start();
     }
-
-    private static Brush Res(string key, Brush fallback)
-        => Application.Current?.Resources[key] as Brush ?? fallback;
 }

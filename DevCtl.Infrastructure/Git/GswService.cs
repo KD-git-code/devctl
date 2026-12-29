@@ -284,12 +284,6 @@ public sealed partial class GswService
         return m.Success ? m.Groups[1].Value : null;
     }
 
-    private string? ExpectedEmailForOwner(string owner)
-        => Profiles.FindByRemoteOwner(owner)?.UserEmail;
-
-    private string? ExpectedGhForOwner(string owner)
-        => Profiles.FindByRemoteOwner(owner)?.GhAccount;
-
     [GeneratedRegex(@"Logged in to github\.com account ([^\s(]+)", RegexOptions.IgnoreCase)]
     private static partial Regex GhUserRegex();
 

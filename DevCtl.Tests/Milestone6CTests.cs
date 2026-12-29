@@ -286,4 +286,45 @@ public sealed class Milestone6CTests
             SafeCleanup(dir);
         }
     }
+
+    [Fact]
+    public void DependencyGraphService_BlocksXxeDtdInUntrustedCsproj()
+    {
+        var dir = CreateTempDir("xxe");
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Evil.csproj"), """
+                <?xml version="1.0"?>
+                <!DOCTYPE lolz [
+                  <!ENTITY lol "lol">
+                ]>
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <ItemGroup>
+                    <PackageReference Include="&lol;" Version="1.0.0" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            var pkgs = DependencyGraphService.ExtractDotNetPackages(dir);
+            Assert.Empty(pkgs);
+        }
+        finally
+        {
+            SafeCleanup(dir);
+        }
+    }
+
+    [Fact]
+    public void OsvAdvisoryService_UrlEncodesAdvisoryIdsSafely()
+    {
+        var node = new GraphNodeModel("pkg:py:demo", "demo", "PyPI", GraphNodeKind.Package, GraphEcosystem.Python, 2, "1.0.0");
+        const string json = """{"results":[{"vulns":[{"id":"GHSA-1234/../../evil?x=1","summary":"test"}]}]}""";
+        var parsed = OsvAdvisoryService.ParseBatchResponse(new[] { node }, json);
+
+        Assert.Single(parsed);
+        var url = parsed["pkg:py:demo"][0].Url;
+        Assert.StartsWith("https://osv.dev/vulnerability/", url);
+        Assert.DoesNotContain("../", url);
+        Assert.DoesNotContain("?x=1", url);
+    }
 }

@@ -10,6 +10,7 @@ using DevCtl.UI.Controls;
 using DevCtl.UI.Motion;
 using DevCtl.UI.Services;
 using DevCtl.UI.Themes;
+using DevCtl.UI.ViewModels;
 using DevCtl.UI.Views.Forge;
 using DevCtl.UI.Views.Meridian;
 using DevCtl.UI.Views.Shared;
@@ -260,8 +261,8 @@ public partial class MainWindow : Window
             _ => ("Accent.ForgeStripe", "Accent.Forge", "Accent.ForgeSoft", "Accent.ForgeBorder", "Surface.ForgeAmbientWash")
         };
 
-        var newStripe = Res(stripeKey);
-        var newWash = Res(washKey);
+        var newStripe = UiRes.Brush(stripeKey);
+        var newWash = UiRes.Brush(washKey);
 
         if (!ReferenceEquals(AccentStripe.Background, newStripe) && MotionService.EffectiveEnabled)
         {
@@ -280,9 +281,9 @@ public partial class MainWindow : Window
             AmbientWashLayer.Opacity = 1.0;
         }
 
-        WorkspacePill.Background = Res(softKey);
-        WorkspacePill.BorderBrush = Res(borderKey);
-        TxtWorkspaceMode.Foreground = Res(accentKey);
+        WorkspacePill.Background = UiRes.Brush(softKey);
+        WorkspacePill.BorderBrush = UiRes.Brush(borderKey);
+        TxtWorkspaceMode.Foreground = UiRes.Brush(accentKey);
         TxtWorkspaceMode.Text = label;
     }
 
@@ -312,7 +313,7 @@ public partial class MainWindow : Window
         {
             var score = WorkstationState.ComputeHealthScore(h);
             TxtTitleHealth.Text = h.FailCount > 0 ? $"{h.FailCount} issue(s)" : $"{score}% · Healthy";
-            var brush = h.FailCount > 0 ? Res("Semantic.Danger") : h.WarnCount > 0 ? Res("Semantic.Warning") : Res("Semantic.Success");
+            var brush = h.FailCount > 0 ? UiRes.Brush("Semantic.Danger") : h.WarnCount > 0 ? UiRes.Brush("Semantic.Warning") : UiRes.Brush("Semantic.Success");
             DotTitleHealth.Fill = brush;
             DotNavDoctor.Fill = brush;
 
@@ -329,16 +330,16 @@ public partial class MainWindow : Window
         var ops = _state.Operations.GetOperations();
         var running = ops.Count(o => o.IsActive);
         TxtCntOps.Text = running > 0 ? $"{running}●" : ops.Count.ToString();
-        TxtCntOps.Foreground = running > 0 ? Res("Accent.Vector") : Res("Text.Muted");
+        TxtCntOps.Foreground = running > 0 ? UiRes.Brush("Accent.Vector") : UiRes.Brush("Text.Muted");
 
         TxtOpsStatus.Text = running > 0
             ? $"Ops: {running} running · {ops.Count} total"
             : $"Ops: {ops.Count} recent";
         DotOpsStatus.Fill = running > 0
-            ? Res("Accent.Vector")
+            ? UiRes.Brush("Accent.Vector")
             : ops.FirstOrDefault()?.State == OperationState.Failed
-                ? Res("Semantic.Danger")
-                : ops.Count > 0 ? Res("Semantic.Success") : Res("Text.Muted");
+                ? UiRes.Brush("Semantic.Danger")
+                : ops.Count > 0 ? UiRes.Brush("Semantic.Success") : UiRes.Brush("Text.Muted");
 
         var latest = ops.FirstOrDefault();
         if (latest is null) return;
@@ -349,10 +350,10 @@ public partial class MainWindow : Window
         TxtDrawerState.Text = latest.State.ToString().ToUpperInvariant();
         (DrawerStateBadge.Background, TxtDrawerState.Foreground) = latest.State switch
         {
-            OperationState.Running or OperationState.Queued => (Res("Accent.VectorSoft"), Res("Accent.Vector")),
-            OperationState.Succeeded => (Res("Semantic.SuccessSoft"), Res("Semantic.Success")),
-            OperationState.Cancelled or OperationState.Blocked => (Res("Semantic.WarningSoft"), Res("Semantic.Warning")),
-            _ => (Res("Semantic.DangerSoft"), Res("Semantic.Danger"))
+            OperationState.Running or OperationState.Queued => (UiRes.Brush("Accent.VectorSoft"), UiRes.Brush("Accent.Vector")),
+            OperationState.Succeeded => (UiRes.Brush("Semantic.SuccessSoft"), UiRes.Brush("Semantic.Success")),
+            OperationState.Cancelled or OperationState.Blocked => (UiRes.Brush("Semantic.WarningSoft"), UiRes.Brush("Semantic.Warning")),
+            _ => (UiRes.Brush("Semantic.DangerSoft"), UiRes.Brush("Semantic.Danger"))
         };
         BtnDrawerCancel.Visibility = latest.IsActive ? Visibility.Visible : Visibility.Collapsed;
         TxtDrawerOutput.Text = latest.OutputLines.Count > 0
@@ -581,6 +582,4 @@ public partial class MainWindow : Window
         BtnMaxRestore.Content = WindowState == WindowState.Maximized ? "\u2750" : "\u25A1";
         _state.AutoUpdater.SetWindowFocusState(active: IsActive, minimized: WindowState == WindowState.Minimized);
     }
-
-    private static Brush Res(string key) => Application.Current.Resources[key] as Brush ?? Brushes.White;
 }

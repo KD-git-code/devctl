@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Media;
 using DevCtl.Core.Security;
+using DevCtl.UI.ViewModels;
 
 namespace DevCtl.UI.Windows;
 
@@ -26,9 +26,9 @@ public partial class PermissionPromptWindow : Window
 
         (TxtRisk.Text, RiskBadge.Background, TxtRisk.Foreground) = req.RiskLevel switch
         {
-            CommandRiskLevel.Destructive => ("DESTRUCTIVE", Res("Semantic.DangerSoft"), Res("Semantic.Danger")),
-            CommandRiskLevel.Mutating => ("MUTATING", Res("Semantic.WarningSoft"), Res("Semantic.Warning")),
-            _ => ("EXECUTION", Res("Accent.VectorSoft"), Res("Accent.Vector"))
+            CommandRiskLevel.Destructive => ("DESTRUCTIVE", UiRes.Brush("Semantic.DangerSoft"), UiRes.Brush("Semantic.Danger")),
+            CommandRiskLevel.Mutating => ("MUTATING", UiRes.Brush("Semantic.WarningSoft"), UiRes.Brush("Semantic.Warning")),
+            _ => ("EXECUTION", UiRes.Brush("Accent.VectorSoft"), UiRes.Brush("Accent.Vector"))
         };
 
         if (req.RequiresTrustApproval)
@@ -83,6 +83,4 @@ public partial class PermissionPromptWindow : Window
             Close();
         }
     }
-
-    private static Brush Res(string key) => Application.Current.Resources[key] as Brush ?? Brushes.White;
 }

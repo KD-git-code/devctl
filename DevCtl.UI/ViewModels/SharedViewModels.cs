@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -15,6 +16,8 @@ public static class UiRes
 
 public static class ClusterBrushHelper
 {
+    private static readonly ConcurrentDictionary<(string Hex, byte Alpha), SolidColorBrush> BrushCache = new();
+
     public static Color ParseColor(string? hex, Color fallback)
     {
         if (ClusterCatalog.IsValidHexColor(hex))
@@ -28,21 +31,25 @@ public static class ClusterBrushHelper
         return fallback;
     }
 
-    public static SolidColorBrush Solid(string? hex, Color? fallback = null)
+    private static SolidColorBrush GetCached(string? hex, byte alpha, Color? fallback)
     {
         var c = ParseColor(hex, fallback ?? Color.FromRgb(0x8E, 0x9B, 0xB8));
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
+        var normalizedHex = ClusterCatalog.IsValidHexColor(hex)
+            ? hex!.Trim().ToUpperInvariant()
+            : $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        return BrushCache.GetOrAdd((normalizedHex, alpha), _ =>
+        {
+            var b = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+            b.Freeze();
+            return b;
+        });
     }
 
+    public static SolidColorBrush Solid(string? hex, Color? fallback = null)
+        => GetCached(hex, 0xFF, fallback);
+
     public static SolidColorBrush Soft(string? hex, byte alpha = 0x28, Color? fallback = null)
-    {
-        var c = ParseColor(hex, fallback ?? Color.FromRgb(0x8E, 0x9B, 0xB8));
-        var b = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
-        b.Freeze();
-        return b;
-    }
+        => GetCached(hex, alpha, fallback);
 
     public static SolidColorBrush Border(string? hex, byte alpha = 0x6E, Color? fallback = null)
         => Soft(hex, alpha, fallback);

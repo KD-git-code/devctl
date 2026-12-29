@@ -531,13 +531,17 @@ public sealed class DevCtlDb : IProjectTaskStore
 
     public int GetTotalOpenTaskCount()
     {
-        if (_cachedOpenTaskCount >= 0) return _cachedOpenTaskCount;
-        using var con = OpenConnection();
-        using var cmd = con.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM project_tasks WHERE is_completed = 0";
-        var count = Convert.ToInt32(cmd.ExecuteScalar());
-        _cachedOpenTaskCount = count;
-        return count;
+        // Synchronize cache read/populate with _writeLock so concurrent Add/Toggle/Delete cannot leave a stale count
+        lock (_writeLock)
+        {
+            if (_cachedOpenTaskCount >= 0) return _cachedOpenTaskCount;
+            using var con = OpenConnection();
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM project_tasks WHERE is_completed = 0";
+            var count = Convert.ToInt32(cmd.ExecuteScalar());
+            _cachedOpenTaskCount = count;
+            return count;
+        }
     }
 
     private static string NormalizeProjectPath(string p)

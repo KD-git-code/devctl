@@ -1014,8 +1014,6 @@ public static class BuiltInCommands
                 var n = host.ClearCompletedOperations();
                 return Task.FromResult(new CommandExecutionResult(true, $"Cleared {n} completed operation(s) from live view"));
             }));
-
-        _ = db;
     }
 
     private static void RegisterNav(

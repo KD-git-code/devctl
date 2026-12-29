@@ -35,6 +35,7 @@ public partial class GitWorkbenchView : UserControl
     // Event-driven .git watcher (0% idle polling; disposed cleanly on Unloaded)
     private FileSystemWatcher? _gitWatcher;
     private CancellationTokenSource? _watcherDebounceCts;
+    private long _diffRequestVersion;
 
     public GitWorkbenchView(WorkstationState state, ProjectInfo project)
     {
@@ -44,8 +45,12 @@ public partial class GitWorkbenchView : UserControl
 
         Loaded += async (_, _) =>
         {
-            SetupGitWatcher();
-            await ReloadAllAsync();
+            try
+            {
+                SetupGitWatcher();
+                await ReloadAllAsync();
+            }
+            catch { }
         };
         Unloaded += (_, _) => DisposeWatcher();
     }
@@ -73,7 +78,12 @@ public partial class GitWorkbenchView : UserControl
 
     private void DisposeWatcher()
     {
-        _watcherDebounceCts?.Cancel();
+        var prev = Interlocked.Exchange(ref _watcherDebounceCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch { }
+            try { prev.Dispose(); } catch { }
+        }
         if (_gitWatcher is not null)
         {
             _gitWatcher.EnableRaisingEvents = false;
@@ -90,7 +100,12 @@ public partial class GitWorkbenchView : UserControl
             !name.Equals("FETCH_HEAD", StringComparison.OrdinalIgnoreCase))
             return;
 
-        _watcherDebounceCts?.Cancel();
+        var old = Interlocked.Exchange(ref _watcherDebounceCts, null);
+        if (old is not null)
+        {
+            try { old.Cancel(); } catch { }
+            try { old.Dispose(); } catch { }
+        }
         var cts = new CancellationTokenSource();
         _watcherDebounceCts = cts;
         _ = Task.Run(async () =>
@@ -98,7 +113,10 @@ public partial class GitWorkbenchView : UserControl
             try
             {
                 await Task.Delay(350, cts.Token);
-                await Dispatcher.InvokeAsync(async () => await ReloadAllAsync(preserveDiff: true));
+                await Dispatcher.InvokeAsync(async () =>
+                {
+                    if (IsLoaded) await ReloadAllAsync(preserveDiff: true);
+                });
             }
             catch { }
         });
@@ -274,8 +292,9 @@ public partial class GitWorkbenchView : UserControl
         }
 
         // Load first changed file for near-instant git-delta rendering; user can click Full Patch anytime
+        long diffVer = Interlocked.Increment(ref _diffRequestVersion);
         var (lines, usedDelta, note) = await Task.Run(() => _diff.GetCommitDiffAsync(_project.FullPath, vm.Node.Hash, firstFile));
-        if (_selectedCommitHash != vm.Node.Hash) return;
+        if (_selectedCommitHash != vm.Node.Hash || diffVer != Volatile.Read(ref _diffRequestVersion)) return;
         var title = firstFile is not null ? $"{firstFile} @ {vm.Node.ShortHash}" : $"Commit {vm.Node.ShortHash}";
         DiffViewer.RenderDiff(title, lines, usedDelta, note);
     }
@@ -283,17 +302,23 @@ public partial class GitWorkbenchView : UserControl
     private async void BtnCommitFile_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: CommitFileVm fvm } || string.IsNullOrEmpty(_selectedCommitHash)) return;
+        var sha = _selectedCommitHash;
+        long diffVer = Interlocked.Increment(ref _diffRequestVersion);
         DiffViewer.ShowLoading(fvm.Path);
-        var (lines, usedDelta, note) = await Task.Run(() => _diff.GetCommitDiffAsync(_project.FullPath, _selectedCommitHash, fvm.Path));
-        DiffViewer.RenderDiff($"{fvm.Path} @ {_selectedCommitHash[..7]}", lines, usedDelta, note);
+        var (lines, usedDelta, note) = await Task.Run(() => _diff.GetCommitDiffAsync(_project.FullPath, sha, fvm.Path));
+        if (diffVer != Volatile.Read(ref _diffRequestVersion) || !IsLoaded) return;
+        DiffViewer.RenderDiff($"{fvm.Path} @ {sha[..7]}", lines, usedDelta, note);
     }
 
     private async void BtnShowFullCommitPatch_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(_selectedCommitHash)) return;
-        DiffViewer.ShowLoading($"Commit {_selectedCommitHash[..7]}");
-        var (lines, usedDelta, note) = await Task.Run(() => _diff.GetCommitDiffAsync(_project.FullPath, _selectedCommitHash));
-        DiffViewer.RenderDiff($"Commit {_selectedCommitHash[..7]} (all files)", lines, usedDelta, note);
+        var sha = _selectedCommitHash;
+        long diffVer = Interlocked.Increment(ref _diffRequestVersion);
+        DiffViewer.ShowLoading($"Commit {sha[..7]}");
+        var (lines, usedDelta, note) = await Task.Run(() => _diff.GetCommitDiffAsync(_project.FullPath, sha));
+        if (diffVer != Volatile.Read(ref _diffRequestVersion) || !IsLoaded) return;
+        DiffViewer.RenderDiff($"Commit {sha[..7]} (all files)", lines, usedDelta, note);
     }
 
     private void BtnCopyCommitSha_Click(object sender, RoutedEventArgs e)
@@ -313,9 +338,11 @@ public partial class GitWorkbenchView : UserControl
         PanelCommitDetail.Visibility = Visibility.Collapsed;
         var f = vm.Model;
         bool showStaged = f.IsStaged && !f.IsUnstaged;
+        long diffVer = Interlocked.Increment(ref _diffRequestVersion);
         DiffViewer.ShowLoading(f.RelativePath);
         var (lines, usedDelta, note) = await Task.Run(() =>
             _diff.GetWorkingFileDiffAsync(_project.FullPath, f.RelativePath, showStaged, f.IsUntracked));
+        if (diffVer != Volatile.Read(ref _diffRequestVersion) || !IsLoaded) return;
         DiffViewer.RenderDiff($"{f.RelativePath} ({(f.IsUntracked ? "untracked" : showStaged ? "staged" : "unstaged")})", lines, usedDelta, note);
     }
 

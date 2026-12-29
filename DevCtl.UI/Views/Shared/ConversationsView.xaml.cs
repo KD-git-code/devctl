@@ -13,6 +13,7 @@ public partial class ConversationsView : UserControl
     private string _filter = "ALL";
     private List<ConvRowVm> _cachedRows = new();
     private long _lastRenderedVersion = -1;
+    private long _rebuildVersion;
 
     public ConversationsView(WorkstationState state)
     {
@@ -35,11 +36,17 @@ public partial class ConversationsView : UserControl
     {
         if (!force && _state.ConversationsVersion == _lastRenderedVersion) return;
         _lastRenderedVersion = _state.ConversationsVersion;
+        long ver = Interlocked.Increment(ref _rebuildVersion);
         var raw = _state.Conversations;
         // Scan brain/*.md off the UI thread ONLY when ConversationsVersion actually changed!
         var built = await Task.Run(() => raw.Select(c => new ConvRowVm(c, scanArtifacts: true)).ToList());
-        _cachedRows = built;
-        Dispatcher.Invoke(ApplyFilter);
+        if (ver != Volatile.Read(ref _rebuildVersion)) return;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (ver != Volatile.Read(ref _rebuildVersion) || !IsLoaded) return;
+            _cachedRows = built;
+            ApplyFilter();
+        });
     }
 
     private void ApplyFilter()
