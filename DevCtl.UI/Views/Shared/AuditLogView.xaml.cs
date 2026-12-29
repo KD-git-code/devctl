@@ -13,6 +13,8 @@ public partial class AuditLogView : UserControl
     private string _chip = "All";
     private CancellationTokenSource? _searchCts;
     private long _selectionVersion;
+    private long _lastRenderedAuditVersion = -1;
+    private long? _selectedAuditId;
 
     public AuditLogView(WorkstationState state)
     {
@@ -25,13 +27,22 @@ public partial class AuditLogView : UserControl
             _searchCts?.Cancel();
             _searchCts?.Dispose();
         };
-        _ = RenderAsync(debounceMs: 0);
+        _ = RenderAsync(debounceMs: 0, force: true);
     }
 
-    private void OnStateChanged() => Dispatcher.Invoke(() => _ = RenderAsync(debounceMs: 0));
-
-    private async Task RenderAsync(int debounceMs)
+    private void OnStateChanged() => Dispatcher.InvokeAsync(() =>
     {
+        // Only re-render when the audit table actually received a new/updated row or pending focus!
+        if (_state.AuditVersion == _lastRenderedAuditVersion && _state.ViewState.PendingAuditFocus is null)
+            return;
+        _ = RenderAsync(debounceMs: 0, force: true);
+    });
+
+    private async Task RenderAsync(int debounceMs, bool force = false)
+    {
+        if (!force && _state.AuditVersion == _lastRenderedAuditVersion && string.IsNullOrWhiteSpace(TxtSearch.Text))
+            return;
+
         _searchCts?.Cancel();
         _searchCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -48,6 +59,8 @@ public partial class AuditLogView : UserControl
                 : await Task.Run(() => _state.Db.ReadAuditLog(200, q), cts.Token);
 
             if (cts.IsCancellationRequested) return;
+
+            _lastRenderedAuditVersion = _state.AuditVersion;
 
             IEnumerable<AuditLogEntry> filtered = _chip switch
             {
@@ -77,6 +90,16 @@ public partial class AuditLogView : UserControl
                 }
             }
 
+            if (_selectedAuditId.HasValue)
+            {
+                var prev = list.FirstOrDefault(r => r.Model.Id == _selectedAuditId.Value);
+                if (prev is not null)
+                {
+                    GridAudit.SelectedItem = prev;
+                    return;
+                }
+            }
+
             if (list.Count > 0 && GridAudit.SelectedItem is null)
                 GridAudit.SelectedIndex = 0;
         }
@@ -90,6 +113,10 @@ public partial class AuditLogView : UserControl
     {
         if (GridAudit.SelectedItem is not AuditRowVm vm) return;
         var m = vm.Model;
+        bool sameRow = _selectedAuditId == m.Id && !string.IsNullOrEmpty(TxtDetailOutput.Text) && TxtDetailOutput.Text != "Loading output…";
+        _selectedAuditId = m.Id;
+        if (sameRow) return;
+
         long version = Interlocked.Increment(ref _selectionVersion);
 
         TxtDetailTitle.Text = $"{m.CommandId} on {m.Target}  [{m.Outcome}]  ·  {vm.ExactTime}  ·  {vm.Duration}  ·  exit {m.ExitCode}";
@@ -121,9 +148,14 @@ public partial class AuditLogView : UserControl
         _chip = tag;
         foreach (var b in new[] { ChipAll, ChipMutating, ChipDestructive, ChipFailures })
             b.Style = Application.Current.Resources[(string)b.Tag == tag ? "ChipButtonActive" : "ChipButton"] as Style;
-        _ = RenderAsync(debounceMs: 0);
+        _ = RenderAsync(debounceMs: 0, force: true);
     }
 
-    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => _ = RenderAsync(debounceMs: 180);
-    private void BtnReload_Click(object sender, RoutedEventArgs e) => _state.ReloadAuditOnly();
+    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => _ = RenderAsync(debounceMs: 180, force: true);
+
+    private void BtnReload_Click(object sender, RoutedEventArgs e)
+    {
+        _state.ReloadAuditOnly();
+        _ = RenderAsync(debounceMs: 0, force: true);
+    }
 }

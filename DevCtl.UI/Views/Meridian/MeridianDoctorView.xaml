@@ -544,45 +544,97 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Right: Live Streaming Execution Log Console -->
-                <Border Grid.Column="2" Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.MeridianBorder}" Padding="0" ClipToBounds="True">
-                    <Grid>
-                        <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
-                        <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
-                        <Path Data="M10,0 L10,10 L0,10" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
+                <!-- Right: Live Streaming Execution Log Console + Secondary Static Peek Terminal (when Locked!) -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition x:Name="RowKagglePeekGap" Height="0"/>
+                        <RowDefinition x:Name="RowKagglePeek" Height="0"/>
+                    </Grid.RowDefinitions>
 
-                        <DockPanel Margin="13,11,13,11">
-                            <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,0,0,8">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                                    <CheckBox x:Name="ChkHidePydevd" Content="Hide pydevd" IsChecked="True" FontSize="10.5"
-                                              Click="ChkHidePydevd_Click" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Hide Kaggle frozen-module debugger warnings"/>
-                                    <Button x:Name="BtnStreamLogs" Content="▶ Stream (-f)" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="10.5" Click="BtnStreamLogs_Click" Margin="0,0,5,0"/>
-                                    <Button x:Name="BtnStopStream" Content="■ Stop" Style="{StaticResource BtnDanger}" Visibility="Collapsed" Padding="9,4" FontSize="10.5" Click="BtnStopStream_Click" Margin="0,0,5,0"/>
-                                    <Button x:Name="BtnPullKaggle" Content="Pull Outputs ↓" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="10.5" Click="BtnPullKaggle_Click"/>
-                                </StackPanel>
-                                <StackPanel VerticalAlignment="Center">
-                                    <DockPanel LastChildFill="True">
-                                        <Border x:Name="KagStatusBadge" DockPanel.Dock="Left" Background="{StaticResource Surface.Sunken}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="TxtKagStatus" Text="IDLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}"/>
-                                        </Border>
-                                        <TextBlock x:Name="TxtKagActiveSlug" Text="Select a Kaggle notebook" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                    <TextBlock x:Name="TxtKagCmdPreview" Text="$ kaggle kernels logs -f &lt;owner&gt;/&lt;slug&gt;" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                                </StackPanel>
+                    <!-- Primary Console (Permanent when Locked) -->
+                    <Border x:Name="PrimaryKaggleCard" Grid.Row="0" Style="{StaticResource PanelRaised}" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                            Padding="0" ClipToBounds="True" PreviewMouseDown="PrimaryKaggleCard_PreviewMouseDown">
+                        <Grid>
+                            <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
+                            <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" IsHitTestVisible="False"/>
+                            <Path Data="M10,0 L10,10 L0,10" Stroke="{StaticResource Border.ForgeReticle}" StrokeThickness="1.2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,5" IsHitTestVisible="False"/>
+
+                            <DockPanel Margin="13,11,13,11">
+                                <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,0,0,8">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                        <CheckBox x:Name="ChkHidePydevd" Content="Hide pydevd" IsChecked="True" FontSize="10.5"
+                                                  Click="ChkHidePydevd_Click" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="Hide Kaggle frozen-module debugger warnings"/>
+                                        <Button x:Name="BtnLockKaggle" Content="🔓 Lock" Style="{StaticResource BtnGhost}" Padding="8,4" FontSize="10.5"
+                                                Click="BtnLockKaggle_Click" Margin="0,0,5,0" ToolTip="Lock this notebook &amp; keep its live stream alive across tab switches; clicking other notebooks opens a secondary Peek terminal"/>
+                                        <Button x:Name="BtnStreamLogs" Content="▶ Stream (-f)" Style="{StaticResource BtnMeridian}" Padding="9,4" FontSize="10.5" Click="BtnStreamLogs_Click" Margin="0,0,5,0"/>
+                                        <Button x:Name="BtnStopStream" Content="■ Stop" Style="{StaticResource BtnDanger}" Visibility="Collapsed" Padding="9,4" FontSize="10.5" Click="BtnStopStream_Click" Margin="0,0,5,0"/>
+                                        <Button x:Name="BtnPullKaggle" Content="Pull Outputs ↓" Style="{StaticResource BtnPrimary}" Padding="10,4" FontSize="10.5" Click="BtnPullKaggle_Click"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <DockPanel LastChildFill="True">
+                                            <Border x:Name="KagStatusBadge" DockPanel.Dock="Left" Background="{StaticResource Surface.Sunken}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtKagStatus" Text="IDLE" FontFamily="{StaticResource Font.Mono}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}"/>
+                                            </Border>
+                                            <Border x:Name="KagLockPill" DockPanel.Dock="Left" Visibility="Collapsed" Background="{StaticResource Accent.ForgeSoft}" BorderBrush="{StaticResource Accent.ForgeBorder}" BorderThickness="1" CornerRadius="3" Padding="5,1" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                <TextBlock Text="LOCKED" FontFamily="{StaticResource Font.Mono}" FontSize="8.5" FontWeight="Bold" Foreground="{StaticResource Accent.Forge}"/>
+                                            </Border>
+                                            <TextBlock x:Name="TxtKagActiveSlug" Text="Select a Kaggle notebook" FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBlock x:Name="TxtKagCmdPreview" Text="$ kaggle kernels logs -f &lt;owner&gt;/&lt;slug&gt;" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" Padding="11,9">
+                                    <ScrollViewer x:Name="KaggleLogScroll" VerticalScrollBarVisibility="Auto">
+                                        <TextBox x:Name="TxtKaggleLogs" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                                 FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                                                 Foreground="{StaticResource Text.Primary}" VerticalContentAlignment="Top"
+                                                 Text="Click any notebook on the left to inspect logs (RUNNING notebooks stream live via `-f` automatically). Click 🔓 Lock to pin a live run across tab switches."/>
+                                    </ScrollViewer>
+                                </Border>
                             </DockPanel>
+                        </Grid>
+                    </Border>
 
-                            <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" Padding="11,9">
-                                <ScrollViewer x:Name="KaggleLogScroll" VerticalScrollBarVisibility="Auto">
-                                    <TextBox x:Name="TxtKaggleLogs" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
-                                             Background="Transparent" BorderThickness="0" Padding="0"
-                                             FontFamily="{StaticResource Font.Mono}" FontSize="11"
-                                             Foreground="{StaticResource Text.Primary}" VerticalContentAlignment="Top"
-                                             Text="Click any notebook on the left to fetch its latest status &amp; execution logs, or click ▶ Stream (-f) to tail a running Kaggle session live."/>
-                                </ScrollViewer>
-                            </Border>
-                        </DockPanel>
-                    </Grid>
-                </Border>
+                    <!-- Resizable Splitter (visible only while Secondary Peek terminal is open) -->
+                    <GridSplitter x:Name="KagglePeekSplitter" Grid.Row="1" Height="10" Visibility="Collapsed"
+                                  HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS"/>
+
+                    <!-- Third Display: Secondary Static Log Peek Terminal (spawns when clicking another notebook while Primary is Locked!) -->
+                    <Border x:Name="KagglePeekCard" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource Panel}"
+                            BorderBrush="{StaticResource Accent.VectorBorder}" Padding="0" ClipToBounds="True">
+                        <Grid>
+                            <Border VerticalAlignment="Top" Height="1.5" Background="{StaticResource Accent.VectorStripe}" IsHitTestVisible="False"/>
+                            <DockPanel Margin="12,9,12,10">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+                                    <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource BtnGhost}" BorderThickness="0"
+                                            Padding="7,2" FontSize="11" Click="BtnCloseKagglePeek_Click" ToolTip="Close static peek terminal (or click primary console / Esc)"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="{StaticResource Accent.VectorSoft}" CornerRadius="3" Padding="6,1" Margin="0,0,7,0">
+                                            <TextBlock Text="PEEK · STATIC" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{StaticResource Accent.Vector}"/>
+                                        </Border>
+                                        <Border x:Name="PeekStatusBadge" Background="{StaticResource Surface.Raised}" CornerRadius="3" Padding="6,1" Margin="0,0,7,0">
+                                            <TextBlock x:Name="TxtPeekStatus" Text="—" FontFamily="{StaticResource Font.Mono}" FontSize="9" FontWeight="Bold" Foreground="{StaticResource Text.Muted}"/>
+                                        </Border>
+                                        <TextBlock x:Name="TxtPeekSlug" Text="" FontFamily="{StaticResource Font.Mono}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="5" Padding="10,8">
+                                    <ScrollViewer x:Name="KagglePeekScroll" VerticalScrollBarVisibility="Auto">
+                                        <TextBox x:Name="TxtKagglePeekLogs" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                                 FontFamily="{StaticResource Font.Mono}" FontSize="10.5"
+                                                 Foreground="{StaticResource Text.Secondary}" VerticalContentAlignment="Top"
+                                                 Text=""/>
+                                    </ScrollViewer>
+                                </Border>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
 
             <!-- ==================== DECK 04: TOOLCHAIN & MASKED ENV VAULT ==================== -->

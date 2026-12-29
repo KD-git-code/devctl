@@ -47,6 +47,14 @@ public sealed class WorkstationState
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly SemaphoreSlim _gitSummaryGate = new(1, 1);
 
+    private string _auditFingerprint = "";
+    private string _mlRunsFingerprint = "";
+    private string _convsFingerprint = "";
+
+    public long AuditVersion { get; private set; } = 1;
+    public long MlRunsVersion { get; private set; } = 1;
+    public long ConversationsVersion { get; private set; } = 1;
+
     public IReadOnlyList<ProjectClusterDefinition> Clusters { get; private set; } = ClusterCatalog.BuiltInDefaults();
     public Dictionary<string, OutdatedPackageInfo> OutdatedPythonPackages { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<ProjectInfo> Projects { get; private set; } = Array.Empty<ProjectInfo>();
@@ -108,7 +116,7 @@ public sealed class WorkstationState
         Operations.OnTrustUpdated = (proj, trust) =>
         {
             ReplaceProject(proj with { TrustState = trust });
-            AuditEntries = Db.ReadAuditLog(150);
+            UpdateAuditEntriesIfChanged(Db.ReadAuditLog(150));
             StateChanged?.Invoke();
         };
 
@@ -236,7 +244,7 @@ public sealed class WorkstationState
 
             Clusters = await Task.Run(() => Db.GetClusters());
             Health = await Task.Run(() => healthSvc.CaptureAsync(null));
-            AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
+            UpdateAuditEntriesIfChanged(await Task.Run(() => Db.ReadAuditLog(150)));
             StateChanged?.Invoke();
 
             var (projects, convs, mlRuns) = await Task.Run(() => scanner.ScanFullAsync());
@@ -245,10 +253,10 @@ public sealed class WorkstationState
             Projects = projects;
             if (ActiveProject is not null)
                 ActiveProject = FindProject(ActiveProject.FullPath) ?? ActiveProject;
-            Conversations = convs;
-            MlRuns = mlRuns;
+            UpdateConversationsIfChanged(convs);
+            UpdateMlRunsIfChanged(mlRuns);
             Health = fullHealth;
-            AuditEntries = await Task.Run(() => Db.ReadAuditLog(150));
+            UpdateAuditEntriesIfChanged(await Task.Run(() => Db.ReadAuditLog(150)));
             StateChanged?.Invoke();
 
             if (!silent)
@@ -376,26 +384,62 @@ public sealed class WorkstationState
 
     public void ReloadAuditOnly()
     {
-        AuditEntries = Db.ReadAuditLog(150);
-        StateChanged?.Invoke();
+        var loaded = Db.ReadAuditLog(150);
+        if (UpdateAuditEntriesIfChanged(loaded))
+            StateChanged?.Invoke();
     }
 
-    public async Task RefreshMlRunsOnlyAsync()
+    public async Task<bool> RefreshMlRunsOnlyAsync()
     {
         var reader = new MlBridgeReader(Config.MlBridgeDbPath);
         var loaded = await Task.Run(() => reader.TryReadRecentRuns(200));
-        if (loaded is null) return; // Retain previous snapshot if mlbridge is mid-write
-        MlRuns = loaded;
+        if (loaded is null) return false; // Retain previous snapshot if mlbridge is mid-write
+        if (!UpdateMlRunsIfChanged(loaded)) return false; // Zero-op if nothing actually changed!
         StateChanged?.Invoke();
+        return true;
     }
 
-    public async Task RefreshConversationsOnlyAsync()
+    public async Task<bool> RefreshConversationsOnlyAsync()
     {
         var ag = new AntigravityReader(Config.AntigravityDataDir, Config.AntigravityConfigDir);
         var loaded = await Task.Run(() => ag.TryReadAllConversations(topLevelOnly: true));
-        if (loaded is null) return; // Retain previous snapshot if Antigravity DB is briefly locked
-        Conversations = loaded;
+        if (loaded is null) return false; // Retain previous snapshot if Antigravity DB is briefly locked
+        if (!UpdateConversationsIfChanged(loaded)) return false; // Zero-op if nothing actually changed!
         StateChanged?.Invoke();
+        return true;
+    }
+
+    private bool UpdateAuditEntriesIfChanged(IReadOnlyList<AuditLogEntry> loaded)
+    {
+        var top = loaded.FirstOrDefault();
+        var fp = $"{loaded.Count}|{top?.Id ?? 0}|{top?.TimestampUtc.Ticks ?? 0}|{top?.Outcome ?? ""}";
+        if (fp == _auditFingerprint) return false;
+        _auditFingerprint = fp;
+        AuditEntries = loaded;
+        AuditVersion++;
+        return true;
+    }
+
+    private bool UpdateMlRunsIfChanged(IReadOnlyList<MlBridgeRunInfo> loaded)
+    {
+        var top = loaded.FirstOrDefault();
+        var fp = $"{loaded.Count}|{top?.Id ?? 0}|{top?.Status ?? ""}|{top?.DurationSec ?? 0}";
+        if (fp == _mlRunsFingerprint) return false;
+        _mlRunsFingerprint = fp;
+        MlRuns = loaded;
+        MlRunsVersion++;
+        return true;
+    }
+
+    private bool UpdateConversationsIfChanged(IReadOnlyList<AntigravityConversation> loaded)
+    {
+        var top = loaded.FirstOrDefault();
+        var fp = $"{loaded.Count}|{top?.ConversationId ?? ""}|{top?.LastModifiedUtc.Ticks ?? 0}|{top?.StepCount ?? 0}";
+        if (fp == _convsFingerprint) return false;
+        _convsFingerprint = fp;
+        Conversations = loaded;
+        ConversationsVersion++;
+        return true;
     }
 
     public async Task RefreshActiveGitSummaryAsync()
@@ -492,7 +536,7 @@ public sealed class WorkstationState
             durationSec: 0,
             summaryRaw: $"Repository trust updated to {trust}");
         ReplaceProject(proj with { TrustState = trust });
-        AuditEntries = Db.ReadAuditLog(150);
+        UpdateAuditEntriesIfChanged(Db.ReadAuditLog(150));
         StateChanged?.Invoke();
         NotifyToast($"{proj.Name} marked as {trust}", trust == ProjectTrustState.Trusted ? ToastKind.Success : ToastKind.Warning, 2200);
     }
@@ -508,7 +552,7 @@ public sealed class WorkstationState
     {
         var git = await Task.Run(() => new GitInspector().InspectAsync(proj.FullPath));
         ReplaceProject(proj with { Git = git });
-        AuditEntries = Db.ReadAuditLog(150);
+        UpdateAuditEntriesIfChanged(Db.ReadAuditLog(150));
         StateChanged?.Invoke();
     }
 

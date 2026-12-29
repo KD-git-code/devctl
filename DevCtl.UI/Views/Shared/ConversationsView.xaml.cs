@@ -12,6 +12,7 @@ public partial class ConversationsView : UserControl
     private readonly WorkstationState _state;
     private string _filter = "ALL";
     private List<ConvRowVm> _cachedRows = new();
+    private long _lastRenderedVersion = -1;
 
     public ConversationsView(WorkstationState state)
     {
@@ -19,17 +20,23 @@ public partial class ConversationsView : UserControl
         InitializeComponent();
         _state.StateChanged += OnStateChanged;
         Unloaded += (_, _) => _state.StateChanged -= OnStateChanged;
-        _ = RebuildAsync();
+        _ = RebuildAsync(force: true);
     }
 
     public void FocusSearch() => TxtSearch.Focus();
 
-    private void OnStateChanged() => _ = RebuildAsync();
-
-    private async Task RebuildAsync()
+    private void OnStateChanged()
     {
+        if (_state.ConversationsVersion == _lastRenderedVersion) return;
+        _ = RebuildAsync(force: false);
+    }
+
+    private async Task RebuildAsync(bool force)
+    {
+        if (!force && _state.ConversationsVersion == _lastRenderedVersion) return;
+        _lastRenderedVersion = _state.ConversationsVersion;
         var raw = _state.Conversations;
-        // Scan brain/*.md off the UI thread (fixes v0.3.0 UI-thread I/O bottleneck!)
+        // Scan brain/*.md off the UI thread ONLY when ConversationsVersion actually changed!
         var built = await Task.Run(() => raw.Select(c => new ConvRowVm(c, scanArtifacts: true)).ToList());
         _cachedRows = built;
         Dispatcher.Invoke(ApplyFilter);

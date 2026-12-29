@@ -43,7 +43,7 @@
             </Border.Background>
         </Border>
 
-        <!-- WORLD LAYER: Native Crisp DirectX Vector Pan + Zoom Dependency Graph (No scaled DropShadowEffect!) -->
+        <!-- WORLD LAYER: Native Crisp DirectX Vector Pan + Zoom Dependency Graph -->
         <Canvas x:Name="GraphWorld" Background="Transparent" IsHitTestVisible="True"
                 TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Auto">
             <Canvas.RenderTransform>
@@ -63,20 +63,19 @@
             <Canvas x:Name="NodeLayer"/>
         </Canvas>
 
-        <!-- SCREEN-SPACE FLOATING PROBE WIDGET OVERLAY (100% native DPI crispness beside selected node) -->
+        <!-- SCREEN-SPACE FLOATING PROBE WIDGET OVERLAY (Zero DropShadowEffect -> 100% razor-sharp ClearType!) -->
         <Canvas x:Name="ProbeOverlayLayer" IsHitTestVisible="True" Panel.ZIndex="20">
             <Path x:Name="ProbeLeaderLine" Stroke="{StaticResource Accent.Meridian}" StrokeThickness="1.5"
                   StrokeDashArray="3 2" Visibility="Collapsed" IsHitTestVisible="False"/>
             <Ellipse x:Name="ProbeAnchorDot" Width="8" Height="8" Fill="{StaticResource Accent.Meridian}"
                      Stroke="#0E0D11" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
 
-            <!-- Floating Machined Probe Widget Card -->
-            <Border x:Name="ProbeCard" Width="354" MaxHeight="540" Visibility="Collapsed"
-                    Background="#F416141A" BorderBrush="{StaticResource Accent.MeridianBorder}"
-                    BorderThickness="1.2" CornerRadius="7" ClipToBounds="True">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.58" Color="#000000"/>
-                </Border.Effect>
+            <!-- Floating Machined Probe Widget Card (Crisp vector rim, whole-pixel snapped, Display ClearType) -->
+            <Border x:Name="ProbeCard" Width="358" MaxHeight="540" Visibility="Collapsed"
+                    Background="#F8151319" BorderBrush="{StaticResource Accent.MeridianBorder}"
+                    BorderThickness="1.5" CornerRadius="7" ClipToBounds="True"
+                    UseLayoutRounding="True" SnapsToDevicePixels="True"
+                    TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType">
                 <Grid>
                     <Border x:Name="ProbeTopStripe" VerticalAlignment="Top" Height="2.5" Background="{StaticResource Accent.MeridianForgeStripe}" IsHitTestVisible="False"/>
                     <Path Data="M0,10 L0,0 L10,0" Stroke="{StaticResource Border.MeridianReticle}" StrokeThickness="1.2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,6,0,0" IsHitTestVisible="False"/>
@@ -112,7 +111,7 @@
                                 <TextBlock x:Name="TxtProbeSummary" Text="" Style="{StaticResource Text.Meta}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                 <TextBlock x:Name="TxtProbeMeta" Text="" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
 
-                                <!-- Outdated Package Alert Banner (Visible when newer PyPI version detected) -->
+                                <!-- Outdated Package Alert Banner -->
                                 <Border x:Name="BoxProbeOutdated" Visibility="Collapsed" Background="{StaticResource Semantic.WarningSoft}"
                                         BorderBrush="{StaticResource Semantic.Warning}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
                                     <DockPanel>
@@ -125,7 +124,7 @@
                                     </DockPanel>
                                 </Border>
 
-                                <!-- Inline Primary & Secondary Cluster Editor (Visible for Repository nodes) -->
+                                <!-- Inline Primary & Secondary Cluster Editor (Repository nodes) -->
                                 <Border x:Name="BoxProbeClusters" Visibility="Collapsed" Background="{StaticResource Surface.Sunken}"
                                         BorderBrush="{StaticResource Border.Strong}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
                                     <StackPanel>
@@ -153,7 +152,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- OSV Security Advisories Alert Box (Visible only when CVEs found) -->
+                                <!-- OSV Security Advisories Alert Box -->
                                 <Border x:Name="BoxProbeOsv" Visibility="Collapsed" Background="{StaticResource Semantic.DangerSoft}"
                                         BorderBrush="{StaticResource Semantic.Danger}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
                                     <StackPanel>
@@ -163,7 +162,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Reverse Impact (Blast Radius -> Impacted Repositories) -->
+                                <!-- Reverse Impact -->
                                 <Border x:Name="BoxProbeImpact" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.ForgeBorder}"
                                         BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8">
                                     <StackPanel>
@@ -174,7 +173,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Downstream Dependencies ("depends on") -->
+                                <!-- Downstream Dependencies -->
                                 <Border x:Name="BoxProbeDeps" Background="{StaticResource Surface.Sunken}" BorderBrush="{StaticResource Accent.MeridianBorder}"
                                         BorderThickness="1" CornerRadius="5" Padding="9,7">
                                     <StackPanel>
@@ -191,9 +190,10 @@
             </Border>
         </Canvas>
 
-        <!-- FLOATING TOP MACHINED TOOLBAR HUD (Translucent Glass over Canvas) -->
+        <!-- FLOATING TOP MACHINED TOOLBAR HUD -->
         <Border HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="14,12,14,0" Panel.ZIndex="30"
-                Background="#EA151318" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="7" Padding="11,7">
+                Background="#EE151318" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="7" Padding="11,7"
+                UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <DockPanel LastChildFill="True">
                 <!-- Right: Search + Outdated Check + OSV Widget/Scan -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -229,10 +229,11 @@
             </DockPanel>
         </Border>
 
-        <!-- TOGGLEABLE OSV SECURITY ADVISORIES FLOATING WIDGET (Top-Right) -->
+        <!-- TOGGLEABLE OSV SECURITY ADVISORIES FLOATING WIDGET (Top-Right, crisp vector) -->
         <Border x:Name="OsvWidgetCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
                 Margin="0,62,14,0" Width="356" MaxHeight="390" Panel.ZIndex="28"
-                Background="#F416141A" BorderBrush="{StaticResource Semantic.Danger}" BorderThickness="1" CornerRadius="7" ClipToBounds="True">
+                Background="#F816141A" BorderBrush="{StaticResource Semantic.Danger}" BorderThickness="1.2" CornerRadius="7" ClipToBounds="True"
+                UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <DockPanel Margin="12,10,12,10">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -251,10 +252,11 @@
             </DockPanel>
         </Border>
 
-        <!-- FLOATING SEARCH RESULTS DROPDOWN (Surfaces Tier 3 packages on search!) -->
+        <!-- FLOATING SEARCH RESULTS DROPDOWN -->
         <Border x:Name="SearchResultsPopup" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
-                Margin="0,58,284,0" Width="264" MaxHeight="260" Panel.ZIndex="35"
-                Background="#F618161D" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1" CornerRadius="6" Padding="4">
+                Margin="0,58,248,0" Width="264" MaxHeight="260" Panel.ZIndex="35"
+                Background="#F818161D" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1.2" CornerRadius="6" Padding="4"
+                UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <ListBox x:Name="LstSearchMatches" SelectionChanged="LstSearchMatches_SelectionChanged">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -270,26 +272,44 @@
             </ListBox>
         </Border>
 
-        <!-- TOGGLEABLE CLUSTER COUNT WIDGET (Bottom-Right above camera controls) -->
-        <Border x:Name="ClusterCountWidget" Visibility="Visible" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Margin="0,0,14,56" Width="232" MaxHeight="250" Panel.ZIndex="26"
-                Background="#EC151318" BorderBrush="{StaticResource Border.Strong}" BorderThickness="1" CornerRadius="7" Padding="11,8">
-            <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource BtnGhost}" BorderThickness="0" Padding="5,0" FontSize="10"
-                            Click="BtnToggleClustersWidget_Click" ToolTip="Hide Cluster Count widget"/>
-                    <TextBlock x:Name="TxtClusterWidgetHdr" Text="CLUSTER COUNTS" FontFamily="{StaticResource Font.Mono}"
-                               FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+        <!-- MORPHING CLUSTER COUNT BUTTON <-> WIDGET (Standalone right above bottom-right camera bar!) -->
+        <Border x:Name="ClusterMorphCard" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,14,54" Width="128" Height="30" Panel.ZIndex="26"
+                Background="#F2151318" BorderBrush="{StaticResource Accent.MeridianBorder}" BorderThickness="1"
+                CornerRadius="6" ClipToBounds="True"
+                UseLayoutRounding="True" SnapsToDevicePixels="True"
+                TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType">
+            <Grid>
+                <!-- Collapsed State: Compact standalone "Clusters" pill button -->
+                <Button x:Name="BtnClusterPill" Style="{StaticResource BtnGhost}" BorderThickness="0" Background="Transparent"
+                        Padding="10,0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        Click="BtnExpandClusters_Click" ToolTip="Expand Primary Cluster repository counts">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="{StaticResource Accent.Meridian}" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtClusterPillLabel" Text="Clusters · 0" FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                    </StackPanel>
+                </Button>
+
+                <!-- Expanded State: Full Cluster Count Widget with [✕] collapse button -->
+                <DockPanel x:Name="ClusterExpandedPanel" Margin="11,8" Visibility="Collapsed" Opacity="0">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource BtnGhost}" BorderThickness="0" Padding="5,0" FontSize="10"
+                                Click="BtnCollapseClusters_Click" ToolTip="Collapse back to Clusters button"/>
+                        <TextBlock x:Name="TxtClusterWidgetHdr" Text="CLUSTERS" FontFamily="{StaticResource Font.Mono}"
+                                   FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="PanelClusterCountRows"/>
+                    </ScrollViewer>
                 </DockPanel>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="PanelClusterCountRows"/>
-                </ScrollViewer>
-            </DockPanel>
+            </Grid>
         </Border>
 
         <!-- FLOATING BOTTOM-LEFT LEGEND & HINT HUD -->
         <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,14" Panel.ZIndex="25"
-                Background="#E2141217" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                Background="#E8141217" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="10,6"
+                UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="7" Height="7" Fill="{StaticResource Accent.Meridian}" Margin="0,0,5,0"/>
                 <TextBlock Text="Depends On" Style="{StaticResource Text.Mono}" FontSize="9.5" Foreground="{StaticResource Text.Secondary}" Margin="0,0,11,0"/>
@@ -304,12 +324,11 @@
             </StackPanel>
         </Border>
 
-        <!-- FLOATING BOTTOM-RIGHT CAMERA & WIDGET CONTROLS -->
+        <!-- FLOATING BOTTOM-RIGHT CAMERA & LAYOUT CONTROLS (Clean, standalone zoom/fit/reset) -->
         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Panel.ZIndex="25"
-                Background="#EA151318" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="5,4">
+                Background="#EE151318" BorderBrush="{StaticResource Border.Subtle}" BorderThickness="1" CornerRadius="6" Padding="5,4"
+                UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="BtnToggleClustersWidget" Content="Clusters" Style="{StaticResource ChipButtonActive}"
-                        Padding="8,3" FontSize="10" Click="BtnToggleClustersWidget_Click" Margin="0,0,6,0" ToolTip="Toggle Primary Cluster repo count widget"/>
                 <Button Content="−" Style="{StaticResource BtnGhost}" Width="25" Height="24" Padding="0" FontSize="13" Click="BtnZoomOut_Click" ToolTip="Zoom out"/>
                 <TextBlock x:Name="TxtZoomPct" Text="88%" Style="{StaticResource Text.Mono}" FontSize="10" Foreground="{StaticResource Text.Secondary}" Width="38" TextAlignment="Center" VerticalAlignment="Center"/>
                 <Button Content="+" Style="{StaticResource BtnGhost}" Width="25" Height="24" Padding="0" FontSize="13" Click="BtnZoomIn_Click" ToolTip="Zoom in" Margin="0,0,6,0"/>

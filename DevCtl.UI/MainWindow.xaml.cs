@@ -78,7 +78,11 @@ public partial class MainWindow : Window
 
         Activated += (_, _) => _state.AutoUpdater.SetWindowFocusState(active: true, minimized: WindowState == WindowState.Minimized);
         Deactivated += (_, _) => _state.AutoUpdater.SetWindowFocusState(active: false, minimized: WindowState == WindowState.Minimized);
-        Closed += (_, _) => _state.AutoUpdater.Dispose();
+        Closed += (_, _) =>
+        {
+            _state.ViewState.StopActiveKaggleStream();
+            _state.AutoUpdater.Dispose();
+        };
     }
 
     public void HandleSecondInstanceActivation(string[] forwardedArgs)

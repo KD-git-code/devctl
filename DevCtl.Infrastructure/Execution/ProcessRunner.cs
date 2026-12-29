@@ -74,9 +74,11 @@ public static class ProcessRunner
                 CreateNoWindow = true
             };
 
-            // Prevent Windows Python cp1252 ('charmap') crashes on Unicode logs (e.g. kaggle kernels logs OOM!)
+            // Prevent Windows Python cp1252 ('charmap') crashes AND disable stdout block-buffering
+            // so live streaming Python CLIs (e.g. `kaggle kernels logs -f`) flush every line immediately!
             psi.Environment["PYTHONUTF8"] = "1";
             psi.Environment["PYTHONIOENCODING"] = "utf-8:replace";
+            psi.Environment["PYTHONUNBUFFERED"] = "1";
 
             // Prevent surprise Git Credential Manager modal popups on background/unattended Git calls
             var exeLeaf = Path.GetFileNameWithoutExtension(resolvedExe);

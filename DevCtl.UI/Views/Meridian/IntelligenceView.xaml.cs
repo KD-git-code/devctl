@@ -95,11 +95,13 @@ public partial class IntelligenceView : UserControl
         public SearchMatchVm(GraphNodeModel n) => Node = n;
     }
 
-    private sealed record ClusterOptionItem(string Id, string Name);
+    public sealed record ClusterOptionItem(string Id, string Name);
 
     private readonly WorkstationState _state;
     private DependencyGraphSnapshot? _snapshot;
     private Dictionary<string, (double X, double Y)> _savedPositions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (double X, double Y)> _tempExpandedPositions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<string>> _expandedChildrenByParent = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, List<OsvAdvisoryItem>> _advisories = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, NodeVisual> _nodeVisuals = new(StringComparer.OrdinalIgnoreCase);
@@ -109,6 +111,8 @@ public partial class IntelligenceView : UserControl
     private string _scopeFilter = "ALL";
     private string? _selectedNodeId;
     private string? _hoveredNodeId;
+    private bool _clustersExpanded;
+    private bool _isMorphingClusters;
     private bool _isPanning;
     private Point _panStartScreen;
     private double _panStartX;
@@ -140,6 +144,7 @@ public partial class IntelligenceView : UserControl
         var vs = _state.ViewState;
         _scopeFilter = vs.IntelligenceFilter;
         _selectedNodeId = vs.IntelligenceSelectedNodeId;
+        _clustersExpanded = vs.IntelligenceClustersExpanded;
         foreach (var id in vs.IntelligenceExpandedNodeIds)
             _forcedVisibleIds.Add(id);
 
@@ -344,6 +349,7 @@ public partial class IntelligenceView : UserControl
 
         var repoNodes = _snapshot.Nodes.Where(n => n.Kind == GraphNodeKind.Repository).ToList();
         TxtClusterWidgetHdr.Text = $"CLUSTERS · {repoNodes.Count} REPOS";
+        TxtClusterPillLabel.Text = $"Clusters · {repoNodes.Count}";
 
         var counts = repoNodes
             .GroupBy(n => string.IsNullOrWhiteSpace(n.PrimaryClusterId) ? "systems" : n.PrimaryClusterId, StringComparer.OrdinalIgnoreCase)
@@ -411,6 +417,85 @@ public partial class IntelligenceView : UserControl
                 FitViewport(animate: true);
             };
             PanelClusterCountRows.Children.Add(rowBtn);
+        }
+
+        ApplyClustersMorphImmediate();
+    }
+
+    private double ComputeExpandedClusterHeight()
+    {
+        int rows = Math.Max(1, PanelClusterCountRows.Children.Count);
+        return Math.Clamp(44 + rows * 29, 86, 250);
+    }
+
+    private void ApplyClustersMorphImmediate()
+    {
+        if (_isMorphingClusters) return;
+        if (_clustersExpanded)
+        {
+            ClusterMorphCard.Width = 236;
+            ClusterMorphCard.Height = ComputeExpandedClusterHeight();
+            BtnClusterPill.Visibility = Visibility.Collapsed;
+            ClusterExpandedPanel.Visibility = Visibility.Visible;
+            ClusterExpandedPanel.Opacity = 1.0;
+        }
+        else
+        {
+            ClusterMorphCard.Width = 128;
+            ClusterMorphCard.Height = 30;
+            ClusterExpandedPanel.Visibility = Visibility.Collapsed;
+            ClusterExpandedPanel.Opacity = 0.0;
+            BtnClusterPill.Visibility = Visibility.Visible;
+            BtnClusterPill.Opacity = 1.0;
+        }
+    }
+
+    private async void BtnExpandClusters_Click(object sender, RoutedEventArgs e)
+    {
+        if (_clustersExpanded || _isMorphingClusters) return;
+        _isMorphingClusters = true;
+        _clustersExpanded = true;
+        _state.ViewState.IntelligenceClustersExpanded = true;
+        try
+        {
+            double targetH = ComputeExpandedClusterHeight();
+            BtnClusterPill.Visibility = Visibility.Collapsed;
+            ClusterExpandedPanel.Visibility = Visibility.Visible;
+            ClusterExpandedPanel.Opacity = 0.0;
+
+            await Task.WhenAll(
+                MotionService.AnimateWidthAsync(ClusterMorphCard, ClusterMorphCard.ActualWidth > 40 ? ClusterMorphCard.ActualWidth : 128, 236, 240),
+                MotionService.AnimateHeightAsync(ClusterMorphCard, ClusterMorphCard.ActualHeight > 20 ? ClusterMorphCard.ActualHeight : 30, targetH, 240));
+            await MotionService.FadeAsync(ClusterExpandedPanel, 0.0, 1.0, 140);
+        }
+        finally
+        {
+            _isMorphingClusters = false;
+        }
+    }
+
+    private async void BtnCollapseClusters_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_clustersExpanded || _isMorphingClusters) return;
+        _isMorphingClusters = true;
+        _clustersExpanded = false;
+        _state.ViewState.IntelligenceClustersExpanded = false;
+        try
+        {
+            await MotionService.FadeAsync(ClusterExpandedPanel, ClusterExpandedPanel.Opacity, 0.0, 110);
+            ClusterExpandedPanel.Visibility = Visibility.Collapsed;
+
+            await Task.WhenAll(
+                MotionService.AnimateWidthAsync(ClusterMorphCard, ClusterMorphCard.ActualWidth > 40 ? ClusterMorphCard.ActualWidth : 236, 128, 220),
+                MotionService.AnimateHeightAsync(ClusterMorphCard, ClusterMorphCard.ActualHeight > 20 ? ClusterMorphCard.ActualHeight : 140, 30, 220));
+
+            BtnClusterPill.Opacity = 0.0;
+            BtnClusterPill.Visibility = Visibility.Visible;
+            await MotionService.FadeAsync(BtnClusterPill, 0.0, 1.0, 120);
+        }
+        finally
+        {
+            _isMorphingClusters = false;
         }
     }
 
@@ -529,7 +614,9 @@ public partial class IntelligenceView : UserControl
         {
             var (x, y) = _savedPositions.TryGetValue(node.Id, out var saved)
                 ? saved
-                : (node.DefaultX, node.DefaultY);
+                : _tempExpandedPositions.TryGetValue(node.Id, out var tempPos)
+                    ? tempPos
+                    : (node.DefaultX, node.DefaultY);
             var nv = CreateNodeVisual(node, x, y);
             _nodeVisuals[node.Id] = nv;
             NodeLayer.Children.Add(nv.Root);
@@ -1317,8 +1404,26 @@ public partial class IntelligenceView : UserControl
         if (_state.ViewState.IntelligenceExpandedNodeIds.Contains(nodeId))
         {
             _state.ViewState.IntelligenceExpandedNodeIds.Remove(nodeId);
+            if (_expandedChildrenByParent.TryGetValue(nodeId, out var prevChildren))
+            {
+                _expandedChildrenByParent.Remove(nodeId);
+                // Only remove children not claimed by another expanded parent
+                var stillClaimed = _expandedChildrenByParent.Values
+                    .SelectMany(x => x)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var cid in prevChildren)
+                {
+                    if (!stillClaimed.Contains(cid))
+                    {
+                        _forcedVisibleIds.Remove(cid);
+                        _tempExpandedPositions.Remove(cid);
+                    }
+                }
+            }
             RenderGraph();
-            SelectNode(nodeId, animateCamera: false, animateProbe: false);
+            if (_nodeVisuals.ContainsKey(nodeId))
+                SelectNode(nodeId, animateCamera: true, animateProbe: false);
+            _state.NotifyToast("Collapsed expanded dependencies.", ToastKind.Info, 1700);
             return;
         }
 
@@ -1337,16 +1442,26 @@ public partial class IntelligenceView : UserControl
                 return;
             }
 
-            double startY = parentNv.Y - (children.Count - 1) * 30.0;
+            // Force-reveal every expanded child so Tier-2 capping (.Skip(24)) NEVER hides them again!
+            _expandedChildrenByParent[nodeId] = children;
+            int cols = children.Count > 8 ? 2 : 1;
+            int rowsPerCol = (int)Math.Ceiling(children.Count / (double)cols);
+            double startY = parentNv.Y - (rowsPerCol - 1) * 30.0;
             for (int i = 0; i < children.Count; i++)
             {
-                if (!_savedPositions.ContainsKey(children[i]))
-                    _savedPositions[children[i]] = (parentNv.X + parentNv.Width + 95, startY + i * 60);
+                var cid = children[i];
+                _forcedVisibleIds.Add(cid);
+                if (!_savedPositions.ContainsKey(cid))
+                {
+                    int col = i / rowsPerCol;
+                    int row = i % rowsPerCol;
+                    _tempExpandedPositions[cid] = (parentNv.X + parentNv.Width + 95 + col * 230, startY + row * 60);
+                }
             }
             _state.ViewState.IntelligenceExpandedNodeIds.Add(nodeId);
             RenderGraph();
             SelectNode(nodeId, animateCamera: true, animateProbe: false);
-            _state.NotifyToast($"Expanded +{children.Count} dependency node(s) from {parentNv.Model.Label}", ToastKind.Info, 2000);
+            _state.NotifyToast($"Expanded +{children.Count} dependency node(s) from {parentNv.Model.Label}", ToastKind.Success, 2200);
         }
     }
 
@@ -1518,10 +1633,14 @@ public partial class IntelligenceView : UserControl
             .Select(e => e.TargetId)
             .Count(id => !_nodeVisuals.ContainsKey(id));
         bool isExpanded = _state.ViewState.IntelligenceExpandedNodeIds.Contains(node.Id);
+        int expandedCount = _expandedChildrenByParent.TryGetValue(node.Id, out var expList) ? expList.Count : 0;
 
         if (hiddenChildCount > 0 || isExpanded)
         {
-            var expBtn = MakeProbeBtn(isExpanded ? "Collapse Deps" : $"Expand (+{hiddenChildCount})", "BtnSecondary");
+            var expText = isExpanded
+                ? (expandedCount > 0 ? $"Collapse Deps (−{expandedCount})" : "Collapse Deps")
+                : $"Expand (+{hiddenChildCount})";
+            var expBtn = MakeProbeBtn(expText, "BtnSecondary");
             expBtn.Click += (_, _) => ToggleExpandNode(node.Id);
             ProbeActionsPanel.Children.Add(expBtn);
         }
@@ -1633,8 +1752,30 @@ public partial class IntelligenceView : UserControl
         var secondary = CmbProbeSecondaryCluster.SelectedValue as string;
         if (string.IsNullOrWhiteSpace(primary)) return;
 
+        var repoNodeId = $"repo:{_probeRepoTarget.Name.ToLowerInvariant()}";
+        bool primaryChanged = !string.Equals(_probeRepoTarget.EffectivePrimaryClusterId, primary, StringComparison.OrdinalIgnoreCase);
+
         _state.SetProjectClusters(_probeRepoTarget, primary, string.IsNullOrWhiteSpace(secondary) ? null : secondary);
+
+        // If Primary Cluster changed, clear saved layout coordinates so the repo glides cleanly into its new cluster band!
+        if (primaryChanged)
+        {
+            await MotionService.FadeAsync(GraphWorld, 1.0, 0.25, 130);
+            _savedPositions.Clear();
+            await Task.Run(() => _state.Db.ClearNodePositions("default"));
+            _state.ViewState.IntelligenceHasViewport = false;
+        }
+
         await LoadGraphAsync(forceRebuild: true);
+
+        if (primaryChanged)
+        {
+            await MotionService.FadeAsync(GraphWorld, 0.25, 1.0, 220);
+            if (_nodeVisuals.ContainsKey(repoNodeId))
+                SelectNode(repoNodeId, animateCamera: true, animateProbe: false);
+            else
+                FitViewport(animate: true);
+        }
     }
 
     private Button CreateNavChip(GraphNodeModel target, bool isImpact)
@@ -1704,14 +1845,14 @@ public partial class IntelligenceView : UserControl
             : Math.Clamp(nodeScreenLeft - gap - cardW, 14, Math.Max(14, vw - cardW - 14));
         double cardY = Math.Clamp(nodeScreenMidY - cardH * 0.42, topSafe, Math.Max(topSafe, vh - cardH - bottomSafe));
 
-        Canvas.SetLeft(ProbeCard, cardX);
-        Canvas.SetTop(ProbeCard, cardY);
+        Canvas.SetLeft(ProbeCard, Math.Round(cardX));
+        Canvas.SetTop(ProbeCard, Math.Round(cardY));
 
-        double pinX = placeRight ? nodeScreenRight : nodeScreenLeft;
-        double pinY = nodeScreenMidY;
-        double attachX = placeRight ? cardX : cardX + cardW;
-        double attachY = Math.Clamp(pinY, cardY + 20, cardY + cardH - 20);
-        double midX = (pinX + attachX) / 2.0;
+        double pinX = Math.Round(placeRight ? nodeScreenRight : nodeScreenLeft);
+        double pinY = Math.Round(nodeScreenMidY);
+        double attachX = Math.Round(placeRight ? cardX : cardX + cardW);
+        double attachY = Math.Round(Math.Clamp(pinY, cardY + 20, cardY + cardH - 20));
+        double midX = Math.Round((pinX + attachX) / 2.0);
 
         Canvas.SetLeft(ProbeAnchorDot, pinX - 4);
         Canvas.SetTop(ProbeAnchorDot, pinY - 4);
@@ -1850,7 +1991,7 @@ public partial class IntelligenceView : UserControl
         double contentW = Math.Max(200, maxX - minX);
         double contentH = Math.Max(200, maxY - minY);
 
-        double availW = CanvasViewport.ActualWidth - (ClusterCountWidget.Visibility == Visibility.Visible ? 150 : 70);
+        double availW = CanvasViewport.ActualWidth - (_clustersExpanded ? 160 : 80);
         double availH = CanvasViewport.ActualHeight - 135;
         double targetScale = Math.Clamp(Math.Min(availW / contentW, availH / contentH), 0.42, 1.05);
 
@@ -1885,7 +2026,7 @@ public partial class IntelligenceView : UserControl
     {
         while (d is not null)
         {
-            if (d is Border b && b.Name is "ProbeCard" or "SearchResultsPopup" or "OsvWidgetCard" or "ClusterCountWidget") return true;
+            if (d is Border b && b.Name is "ProbeCard" or "SearchResultsPopup" or "OsvWidgetCard" or "ClusterMorphCard") return true;
             if (d is Button or TextBox or ComboBox) return true;
             d = VisualTreeHelper.GetParent(d);
         }
@@ -2010,13 +2151,6 @@ public partial class IntelligenceView : UserControl
         OsvWidgetCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void BtnToggleClustersWidget_Click(object sender, RoutedEventArgs e)
-    {
-        bool show = ClusterCountWidget.Visibility != Visibility.Visible;
-        ClusterCountWidget.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        BtnToggleClustersWidget.Style = Application.Current.Resources[show ? "ChipButtonActive" : "ChipButton"] as Style;
-    }
-
     private async void BtnScanOsv_Click(object sender, RoutedEventArgs e)
     {
         if (_snapshot is null) return;
@@ -2072,6 +2206,8 @@ public partial class IntelligenceView : UserControl
     {
         await Task.Run(() => _state.Db.ClearNodePositions("default"));
         _savedPositions.Clear();
+        _tempExpandedPositions.Clear();
+        _expandedChildrenByParent.Clear();
         _state.ViewState.IntelligenceExpandedNodeIds.Clear();
         _forcedVisibleIds.Clear();
         RenderGraph();

@@ -10,6 +10,7 @@ namespace DevCtl.UI.Views.Shared;
 public partial class MlRunsView : UserControl
 {
     private readonly WorkstationState _state;
+    private long _lastRenderedVersion = -1;
 
     public MlRunsView(WorkstationState state)
     {
@@ -17,15 +18,22 @@ public partial class MlRunsView : UserControl
         InitializeComponent();
         _state.StateChanged += OnStateChanged;
         Unloaded += (_, _) => _state.StateChanged -= OnStateChanged;
-        Render();
+        Render(force: true);
     }
 
     public void FocusSearch() => TxtSearch.Focus();
 
-    private void OnStateChanged() => Dispatcher.Invoke(Render);
-
-    private void Render()
+    private void OnStateChanged() => Dispatcher.InvokeAsync(() =>
     {
+        if (_state.MlRunsVersion == _lastRenderedVersion) return;
+        Render(force: true);
+    });
+
+    private void Render(bool force = false)
+    {
+        if (!force && _state.MlRunsVersion == _lastRenderedVersion && string.IsNullOrWhiteSpace(TxtSearch.Text))
+            return;
+        _lastRenderedVersion = _state.MlRunsVersion;
         var q = (TxtSearch.Text ?? "").Trim();
         var all = _state.MlRuns;
         var filtered = all.Where(r =>
@@ -45,7 +53,7 @@ public partial class MlRunsView : UserControl
         EmptyState.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => Render();
+    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => Render(force: true);
 
     private void BtnKaggleBridge_Click(object sender, RoutedEventArgs e)
         => _state.RequestNavigate("Doctor", "Ml");

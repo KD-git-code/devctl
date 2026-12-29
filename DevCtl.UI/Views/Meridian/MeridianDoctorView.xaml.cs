@@ -43,9 +43,10 @@ public partial class MeridianDoctorView : UserControl
 
     private IReadOnlyList<KaggleKernelSummary> _kernels = Array.Empty<KaggleKernelSummary>();
     private string? _activeKaggleSlug;
-    private CancellationTokenSource? _kaggleStreamCts;
+    private CancellationTokenSource? _kagglePeekCts;
     private bool _watchingActiveKernel;
     private bool _suppressKaggleSelect;
+    private string? _lastAppendedKaggleLine;
 
     private IReadOnlyList<MaskedEnvVarEntry> _allEnvVars = Array.Empty<MaskedEnvVarEntry>();
     private IReadOnlyList<PathEntryStatus> _pathEntries = Array.Empty<PathEntryStatus>();
@@ -122,11 +123,20 @@ public partial class MeridianDoctorView : UserControl
         _state.StateChanged += OnStateChanged;
         _state.AutoUpdater.TelemetrySampled += OnTelemetrySampled;
         _state.AutoUpdater.StatusChanged += OnUpdaterStatusChanged;
+        _state.ViewState.KaggleLiveEntryReceived += OnKaggleLiveEntryReceived;
+        _state.ViewState.KaggleLiveStreamStateChanged += OnKaggleLiveStreamStateChanged;
+
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && KagglePeekCard.Visibility == Visibility.Visible)
+                CloseKagglePeek();
+        };
 
         Loaded += async (_, _) =>
         {
             _state.AutoUpdater.SetMeridianVisibility(true);
             SyncLiveToggleVisuals();
+            SyncKaggleLockUi();
             RenderDoctor();
 
             // Only sample immediately if we have no recent sample (< 2.5s old)
@@ -139,6 +149,7 @@ public partial class MeridianDoctorView : UserControl
                 await LoadPythonEnvsAsync(forceRescan: false);
             else if (_activeDeckIndex == 2)
             {
+                RestorePersistedKaggleLogs();
                 if (!_kaggleLoaded) await LoadKaggleRadarAsync(forceRefresh: false);
                 _kaggleRadarTimer.Start();
             }
@@ -152,10 +163,15 @@ public partial class MeridianDoctorView : UserControl
             _state.StateChanged -= OnStateChanged;
             _state.AutoUpdater.TelemetrySampled -= OnTelemetrySampled;
             _state.AutoUpdater.StatusChanged -= OnUpdaterStatusChanged;
+            _state.ViewState.KaggleLiveEntryReceived -= OnKaggleLiveEntryReceived;
+            _state.ViewState.KaggleLiveStreamStateChanged -= OnKaggleLiveStreamStateChanged;
             _autoCycleTimer.Stop();
             _kaggleWatchTimer.Stop();
             _kaggleRadarTimer.Stop();
-            _kaggleStreamCts?.Cancel();
+            _kagglePeekCts?.Cancel();
+            // ONLY cancel live stream on tab switch if NOT Locked! Locked streams stay alive permanently!
+            if (!_state.ViewState.IsKaggleLocked)
+                _state.ViewState.StopActiveKaggleStream();
         };
     }
 
@@ -905,7 +921,9 @@ public partial class MeridianDoctorView : UserControl
                 if (!string.IsNullOrEmpty(_activeKaggleSlug) &&
                     k.Ref.Equals(_activeKaggleSlug, StringComparison.OrdinalIgnoreCase))
                 {
-                    await SelectAndFetchKaggleKernelAsync(k.Ref, newSt);
+                    UpdateKaggleStatusPill(newSt);
+                    if (!_state.ViewState.IsKaggleStreaming)
+                        await SelectAndFetchKaggleKernelAsync(k.Ref, newSt);
                 }
             }
         }
@@ -948,13 +966,61 @@ public partial class MeridianDoctorView : UserControl
     private void RestorePersistedKaggleLogs()
     {
         var vs = _state.ViewState;
-        if (string.IsNullOrWhiteSpace(vs.MeridianActiveKaggleSlug)) return;
-        _activeKaggleSlug = vs.MeridianActiveKaggleSlug;
+        if (vs.IsKaggleLocked && !string.IsNullOrWhiteSpace(vs.LockedKaggleSlug))
+            _activeKaggleSlug = vs.LockedKaggleSlug;
+        else if (!string.IsNullOrWhiteSpace(vs.MeridianActiveKaggleSlug))
+            _activeKaggleSlug = vs.MeridianActiveKaggleSlug;
+
+        SyncKaggleLockUi();
+        if (string.IsNullOrWhiteSpace(_activeKaggleSlug)) return;
+
         TxtKagActiveSlug.Text = _activeKaggleSlug;
-        TxtKagCmdPreview.Text = $"$ kaggle kernels logs {_activeKaggleSlug}";
+        TxtKagCmdPreview.Text = vs.IsKaggleStreaming
+            ? $"$ kaggle kernels logs -f {_activeKaggleSlug}  (live streaming)"
+            : $"$ kaggle kernels logs {_activeKaggleSlug}";
         UpdateKaggleStatusPill(vs.MeridianActiveKaggleStatus);
-        if (vs.MeridianKaggleLogs.Count > 0)
+
+        BtnStreamLogs.Visibility = vs.IsKaggleStreaming ? Visibility.Collapsed : Visibility.Visible;
+        BtnStopStream.Visibility = vs.IsKaggleStreaming ? Visibility.Visible : Visibility.Collapsed;
+
+        bool hasLogs;
+        lock (vs.Sync) hasLogs = vs.MeridianKaggleLogs.Count > 0;
+        if (hasLogs)
             RenderKaggleLogText();
+    }
+
+    private void SyncKaggleLockUi()
+    {
+        bool locked = _state.ViewState.IsKaggleLocked;
+        BtnLockKaggle.Content = locked ? "🔒 Locked" : "🔓 Lock";
+        BtnLockKaggle.Style = Application.Current.Resources[locked ? "BtnPrimary" : "BtnGhost"] as Style;
+        KagLockPill.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+        PrimaryKaggleCard.BorderBrush = locked ? UiRes.Brush("Accent.ForgeBorder") : UiRes.Brush("Accent.MeridianBorder");
+    }
+
+    private void BtnLockKaggle_Click(object sender, RoutedEventArgs e)
+    {
+        var vs = _state.ViewState;
+        if (vs.IsKaggleLocked)
+        {
+            vs.IsKaggleLocked = false;
+            vs.LockedKaggleSlug = null;
+            SyncKaggleLockUi();
+            CloseKagglePeek();
+            _state.NotifyToast("Unlocked Kaggle console.", ToastKind.Info, 2000);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_activeKaggleSlug))
+        {
+            _state.NotifyToast("Select a Kaggle notebook first before locking.", ToastKind.Warning, 2400);
+            return;
+        }
+
+        vs.IsKaggleLocked = true;
+        vs.LockedKaggleSlug = _activeKaggleSlug;
+        SyncKaggleLockUi();
+        _state.NotifyToast($"Locked {_activeKaggleSlug} — live stream persists across tabs; other notebooks open in Peek.", ToastKind.Success, 3200);
     }
 
     private async void BtnRefreshKaggle_Click(object sender, RoutedEventArgs e) => await LoadKaggleRadarAsync(forceRefresh: true);
@@ -963,6 +1029,21 @@ public partial class MeridianDoctorView : UserControl
     {
         if (_suppressKaggleSelect) return;
         if (LstKaggleKernels.SelectedItem is not KaggleKernelRowVm vm) return;
+
+        var vs = _state.ViewState;
+        if (vs.IsKaggleLocked && !string.IsNullOrWhiteSpace(vs.LockedKaggleSlug))
+        {
+            // Clicking the locked notebook itself just closes Peek and focuses primary
+            if (vm.Model.Ref.Equals(vs.LockedKaggleSlug, StringComparison.OrdinalIgnoreCase))
+            {
+                CloseKagglePeek();
+                return;
+            }
+            // Clicking ANY OTHER notebook while Locked spawns the Secondary Static Peek Terminal!
+            await OpenKagglePeekAsync(vm.Model.Ref, vm.Model.Status);
+            return;
+        }
+
         await SelectAndFetchKaggleKernelAsync(vm.Model.Ref, vm.Model.Status);
     }
 
@@ -981,46 +1062,145 @@ public partial class MeridianDoctorView : UserControl
             _state.NotifyToast("Invalid Kaggle kernel slug (expected owner/kernel-name).", ToastKind.Warning, 2600);
             return;
         }
+        if (_state.ViewState.IsKaggleLocked &&
+            !string.Equals(_state.ViewState.LockedKaggleSlug, slug, StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenKagglePeekAsync(slug, "UNKNOWN");
+            return;
+        }
         await SelectAndFetchKaggleKernelAsync(slug, "UNKNOWN");
+    }
+
+    private async Task OpenKagglePeekAsync(string slug, string initialStatus)
+    {
+        _kagglePeekCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _kagglePeekCts = cts;
+
+        RowKagglePeekGap.Height = new GridLength(10);
+        RowKagglePeek.Height = new GridLength(0.82, GridUnitType.Star);
+        KagglePeekSplitter.Visibility = Visibility.Visible;
+        KagglePeekCard.Visibility = Visibility.Visible;
+
+        TxtPeekSlug.Text = slug;
+        SetPeekStatusPill(initialStatus);
+        TxtKagglePeekLogs.Text = $"Fetching static logs for {slug} (locked stream stays untouched above)…";
+
+        var (status, detail) = await Task.Run(() => _state.Kaggle.GetKernelStatusAsync(slug, cts.Token));
+        if (cts.IsCancellationRequested) return;
+        SetPeekStatusPill(status);
+
+        var lines = new List<string>();
+        bool hideNoise = ChkHidePydevd.IsChecked == true;
+        await Task.Run(() => _state.Kaggle.StreamKernelLogsAsync(slug, follow: false, entry =>
+        {
+            if (hideNoise && entry.IsNoise) return;
+            lines.Add(entry.Formatted);
+        }, cts.Token));
+
+        if (cts.IsCancellationRequested) return;
+        TxtKagglePeekLogs.Text = lines.Count > 0
+            ? string.Join("\n", lines)
+            : $"(No static logs returned for {slug}. Status: {status}" +
+              (string.IsNullOrWhiteSpace(detail) ? ")" : $" · {detail})");
+        KagglePeekScroll.ScrollToEnd();
+    }
+
+    private void SetPeekStatusPill(string status)
+    {
+        var st = (status ?? "UNKNOWN").ToUpperInvariant();
+        TxtPeekStatus.Text = st == "RUNNING" ? "● RUNNING" : st == "COMPLETE" ? "✓ DONE" : st;
+        (PeekStatusBadge.Background, TxtPeekStatus.Foreground) = st switch
+        {
+            "RUNNING" => (UiRes.Brush("Accent.MeridianSoft"), UiRes.Brush("Accent.Meridian")),
+            "QUEUED" => (UiRes.Brush("Accent.VectorSoft"), UiRes.Brush("Accent.Vector")),
+            "COMPLETE" => (UiRes.Brush("Semantic.SuccessSoft"), UiRes.Brush("Semantic.Success")),
+            "ERROR" or "INVALID" => (UiRes.Brush("Semantic.DangerSoft"), UiRes.Brush("Semantic.Danger")),
+            _ => (UiRes.Brush("Surface.Raised"), UiRes.Brush("Text.Muted"))
+        };
+    }
+
+    private void CloseKagglePeek()
+    {
+        _kagglePeekCts?.Cancel();
+        KagglePeekCard.Visibility = Visibility.Collapsed;
+        KagglePeekSplitter.Visibility = Visibility.Collapsed;
+        RowKagglePeekGap.Height = new GridLength(0);
+        RowKagglePeek.Height = new GridLength(0);
+
+        // Restore list selection highlight back onto the Locked notebook
+        var locked = _state.ViewState.LockedKaggleSlug;
+        if (!string.IsNullOrEmpty(locked) && LstKaggleKernels.ItemsSource is List<KaggleKernelRowVm> vms)
+        {
+            _suppressKaggleSelect = true;
+            try
+            {
+                var idx = vms.FindIndex(v => v.Model.Ref.Equals(locked, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) LstKaggleKernels.SelectedIndex = idx;
+            }
+            finally { _suppressKaggleSelect = false; }
+        }
+    }
+
+    private void BtnCloseKagglePeek_Click(object sender, RoutedEventArgs e) => CloseKagglePeek();
+
+    private void PrimaryKaggleCard_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // Clicking back into the primary locked terminal seamlessly closes the static peek drawer!
+        if (KagglePeekCard.Visibility == Visibility.Visible)
+            CloseKagglePeek();
     }
 
     private async Task SelectAndFetchKaggleKernelAsync(string slug, string initialStatus)
     {
-        _kaggleStreamCts?.Cancel();
+        var vs = _state.ViewState;
+        vs.StopActiveKaggleStream();
+
         _activeKaggleSlug = slug;
-        _state.ViewState.MeridianActiveKaggleSlug = slug;
+        vs.MeridianActiveKaggleSlug = slug;
         TxtKagActiveSlug.Text = slug;
         TxtKagCmdPreview.Text = $"$ kaggle kernels logs {slug}";
         UpdateKaggleStatusPill(initialStatus);
 
-        lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Clear();
-        TxtKaggleLogs.Text = "Fetching latest status & execution logs from Kaggle…";
+        lock (vs.Sync) vs.MeridianKaggleLogs.Clear();
+        _lastAppendedKaggleLine = null;
+        TxtKaggleLogs.Text = "Checking live kernel status & fetching execution logs…";
 
         var cts = new CancellationTokenSource();
-        _kaggleStreamCts = cts;
+        vs.ActiveKaggleStreamCts = cts;
 
-        var (status, _) = await Task.Run(() => _state.Kaggle.GetKernelStatusAsync(slug, cts.Token));
+        var (status, detail) = await Task.Run(() => _state.Kaggle.GetKernelStatusAsync(slug, cts.Token));
         if (cts.IsCancellationRequested) return;
         UpdateKaggleStatusPill(status);
 
+        // RUNNING or QUEUED notebooks ONLY emit real-time logs with `-f` (plain `kaggle kernels logs` returns empty while running)!
         if (status is "RUNNING" or "QUEUED")
         {
-            _watchingActiveKernel = true;
-            _kaggleWatchTimer.Start();
+            await StartLiveKaggleStreamAsync(slug, status);
+            return;
         }
-        else
-        {
-            _watchingActiveKernel = false;
-            _kaggleWatchTimer.Stop();
-        }
+
+        _watchingActiveKernel = false;
+        _kaggleWatchTimer.Stop();
 
         await Task.Run(() => _state.Kaggle.StreamKernelLogsAsync(slug, follow: false, entry =>
         {
-            lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Add(entry);
+            lock (vs.Sync) vs.MeridianKaggleLogs.Add(entry);
         }, cts.Token));
 
         if (!cts.IsCancellationRequested)
-            RenderKaggleLogText();
+        {
+            bool empty;
+            lock (vs.Sync) empty = vs.MeridianKaggleLogs.Count == 0;
+            if (empty && !string.IsNullOrWhiteSpace(detail))
+            {
+                TxtKaggleLogs.Text = $"(No console log file returned by Kaggle for {slug}.)\nStatus: {status}\nDetail: {detail}\n\nTip: Click ▶ Stream (-f) to tail live output if a new version just started.";
+            }
+            else
+            {
+                RenderKaggleLogText();
+            }
+        }
     }
 
     private async void BtnStreamLogs_Click(object sender, RoutedEventArgs e)
@@ -1030,53 +1210,105 @@ public partial class MeridianDoctorView : UserControl
             _state.NotifyToast("Select a Kaggle notebook first.", ToastKind.Warning, 2000);
             return;
         }
+        await StartLiveKaggleStreamAsync(_activeKaggleSlug, _state.ViewState.MeridianActiveKaggleStatus);
+    }
 
-        _kaggleStreamCts?.Cancel();
+    private async Task StartLiveKaggleStreamAsync(string slug, string currentStatus)
+    {
+        var vs = _state.ViewState;
+        vs.StopActiveKaggleStream();
+
         var cts = new CancellationTokenSource();
-        _kaggleStreamCts = cts;
+        vs.ActiveKaggleStreamCts = cts;
+        vs.MeridianActiveKaggleSlug = slug;
+        vs.IsKaggleStreaming = true;
+        _activeKaggleSlug = slug;
 
-        var slug = _activeKaggleSlug;
-        lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Clear();
-        TxtKaggleLogs.Text = $"Streaming live logs via `kaggle kernels logs -f {slug}`…\n";
-        TxtKagCmdPreview.Text = $"$ kaggle kernels logs -f {slug}";
+        lock (vs.Sync) vs.MeridianKaggleLogs.Clear();
+        _lastAppendedKaggleLine = null;
+        TxtKaggleLogs.Text = $"▶ Live streaming `kaggle kernels logs -f {slug}` (UTF-8, unbuffered)…\n";
+        TxtKagCmdPreview.Text = $"$ kaggle kernels logs -f {slug}  (live streaming)";
         BtnStreamLogs.Visibility = Visibility.Collapsed;
         BtnStopStream.Visibility = Visibility.Visible;
         _watchingActiveKernel = true;
         _kaggleWatchTimer.Start();
 
-        var (_, msg) = await Task.Run(() => _state.Kaggle.StreamKernelLogsAsync(slug, follow: true, entry =>
+        vs.RaiseKaggleLiveStreamState(slug, string.IsNullOrWhiteSpace(currentStatus) ? "RUNNING" : currentStatus, true);
+
+        // Detach background stream onto ViewState so Locked sessions survive view navigation!
+        _ = Task.Run(async () =>
         {
-            lock (_state.ViewState.Sync) _state.ViewState.MeridianKaggleLogs.Add(entry);
-            if (!(ChkHidePydevd.IsChecked == true && entry.IsNoise))
+            var (_, msg) = await _state.Kaggle.StreamKernelLogsAsync(slug, follow: true, entry =>
             {
-                Dispatcher.InvokeAsync(() =>
-                {
-                    TxtKaggleLogs.AppendText(entry.Formatted + "\n");
-                    KaggleLogScroll.ScrollToEnd();
-                });
+                vs.RaiseKaggleLiveEntry(slug, entry);
+            }, cts.Token).ConfigureAwait(false);
+
+            if (!cts.IsCancellationRequested)
+            {
+                var (finalStatus, _) = await _state.Kaggle.GetKernelStatusAsync(slug).ConfigureAwait(false);
+                vs.RaiseKaggleLiveStreamState(slug, finalStatus, false);
+                if (finalStatus == "COMPLETE")
+                    _state.NotifyToast($"Kaggle kernel COMPLETE: {slug}", ToastKind.Success, 6000, "Pull Outputs ↓", () => _ = PullKaggleSlugAsync(slug));
+                else
+                    _state.NotifyToast($"{slug}: {msg} ({finalStatus})", ToastKind.Info, 2600);
             }
-        }, cts.Token));
+            else
+            {
+                vs.RaiseKaggleLiveStreamState(slug, vs.MeridianActiveKaggleStatus, false);
+            }
+        });
 
-        BtnStreamLogs.Visibility = Visibility.Visible;
-        BtnStopStream.Visibility = Visibility.Collapsed;
-        _watchingActiveKernel = false;
-        _kaggleWatchTimer.Stop();
+        await Task.CompletedTask;
+    }
 
-        var (finalStatus, _) = await Task.Run(() => _state.Kaggle.GetKernelStatusAsync(slug));
-        UpdateKaggleStatusPill(finalStatus);
-        if (finalStatus == "COMPLETE")
-            NotifyKernelComplete(slug);
-        else
-            _state.NotifyToast($"{slug}: {msg} ({finalStatus})", ToastKind.Info, 2600);
+    private void OnKaggleLiveEntryReceived(string slug, KaggleLogEntry entry)
+    {
+        if (!string.Equals(slug, _activeKaggleSlug, StringComparison.OrdinalIgnoreCase)) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (ChkHidePydevd.IsChecked == true && entry.IsNoise) return;
+            var formatted = entry.Formatted;
+            // Suppress exact consecutive duplicate lines emitted by kaggle CLI stderr/stdout echo
+            if (formatted == _lastAppendedKaggleLine) return;
+            _lastAppendedKaggleLine = formatted;
+
+            TxtKaggleLogs.AppendText(formatted + "\n");
+            if (formatted.Contains("OutOfMemoryError", StringComparison.OrdinalIgnoreCase) ||
+                formatted.Contains("CUDA out of memory", StringComparison.OrdinalIgnoreCase) ||
+                formatted.Contains("Traceback", StringComparison.OrdinalIgnoreCase))
+            {
+                TxtKagCmdPreview.Foreground = UiRes.Brush("Semantic.Danger");
+                TxtKagCmdPreview.Text = $"⚠ Error detected: {formatted.Trim()}";
+            }
+            KaggleLogScroll.ScrollToEnd();
+        });
+    }
+
+    private void OnKaggleLiveStreamStateChanged(string slug, string status, bool streaming)
+    {
+        if (!string.Equals(slug, _activeKaggleSlug, StringComparison.OrdinalIgnoreCase)) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            UpdateKaggleStatusPill(status);
+            BtnStreamLogs.Visibility = streaming ? Visibility.Collapsed : Visibility.Visible;
+            BtnStopStream.Visibility = streaming ? Visibility.Visible : Visibility.Collapsed;
+            if (!streaming)
+            {
+                _watchingActiveKernel = false;
+                _kaggleWatchTimer.Stop();
+            }
+        });
     }
 
     private void BtnStopStream_Click(object sender, RoutedEventArgs e)
     {
-        _kaggleStreamCts?.Cancel();
+        _state.ViewState.StopActiveKaggleStream();
         _watchingActiveKernel = false;
         _kaggleWatchTimer.Stop();
         BtnStreamLogs.Visibility = Visibility.Visible;
         BtnStopStream.Visibility = Visibility.Collapsed;
+        if (!string.IsNullOrWhiteSpace(_activeKaggleSlug))
+            TxtKagCmdPreview.Text = $"$ kaggle kernels logs {_activeKaggleSlug}  (stopped)";
     }
 
     private async Task PollWatchedKaggleKernelAsync()

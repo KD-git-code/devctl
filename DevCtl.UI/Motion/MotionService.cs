@@ -74,6 +74,11 @@ public static class MotionService
             AnimateDouble(scale, ScaleTransform.ScaleXProperty, 0.94, 1.0, dur),
             AnimateDouble(scale, ScaleTransform.ScaleYProperty, 0.94, 1.0, dur),
             AnimateDouble(translate, TranslateTransform.YProperty, 10.0, 0.0, dur));
+
+        // Clear residual RenderTransform after landing so text stays 100% razor-sharp ClearType!
+        element.BeginAnimation(UIElement.OpacityProperty, null);
+        element.Opacity = 1.0;
+        element.RenderTransform = Transform.Identity;
     }
 
     public static Task AnimateHeightAsync(FrameworkElement element, double fromHeight, double toHeight, int? ms = null)
@@ -140,7 +145,23 @@ public static class MotionService
             element.Width = to;
             return Task.CompletedTask;
         }
-        return AnimateDouble(element, FrameworkElement.WidthProperty, from, to, ms);
+        var tcs = new TaskCompletionSource();
+        element.Width = from;
+        var anim = new DoubleAnimation
+        {
+            From = from,
+            To = to,
+            Duration = TimeSpan.FromMilliseconds(Math.Max(1, ms)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        };
+        anim.Completed += (_, _) =>
+        {
+            element.Width = to;
+            tcs.TrySetResult();
+        };
+        element.BeginAnimation(FrameworkElement.WidthProperty, anim);
+        return tcs.Task;
     }
 
     /// <summary>

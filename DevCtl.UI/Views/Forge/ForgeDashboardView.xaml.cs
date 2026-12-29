@@ -5,6 +5,7 @@ using System.Windows.Media;
 using DevCtl.Core.Models;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
+using DevCtl.Infrastructure.Meridian;
 using DevCtl.UI.Controls;
 using DevCtl.UI.Services;
 using DevCtl.UI.ViewModels;
@@ -13,13 +14,22 @@ namespace DevCtl.UI.Views.Forge;
 
 public partial class ForgeDashboardView : UserControl
 {
+    private const string LocCacheKey = "workspace.loc";
+
     private readonly WorkstationState _state;
+    private readonly Dictionary<string, RepoLocSummary> _repoLocOverrides = new(StringComparer.OrdinalIgnoreCase);
     private string? _selectedCardPath;
+    private WorkspaceLocReport? _locReport;
+    private bool _isScanningLoc;
 
     public ForgeDashboardView(WorkstationState state)
     {
         _state = state;
         InitializeComponent();
+
+        if (_state.Cache.TryGet<WorkspaceLocReport>(LocCacheKey, out var cachedLoc, out _))
+            _locReport = cachedLoc;
+
         _state.StateChanged += OnStateChanged;
         Unloaded += (_, _) => _state.StateChanged -= OnStateChanged;
         Render();
@@ -70,13 +80,35 @@ public partial class ForgeDashboardView : UserControl
                 GaugeGpu.SetMetric("GPU", "Standby", "nvidia-smi N/A", 0, centerText: "—");
         }
 
-        // 5-Pill Actionable Operational KPI Strip
+        // 6-Pill Actionable Operational KPI Strip
         TxtKpiDirty.Text = dirty.ToString();
         TxtKpiDirty.Foreground = dirty > 0 ? UiRes.Brush("Semantic.Warning") : UiRes.Brush("Semantic.Success");
         TxtKpiDirtySub.Text = dirty == 0 ? "All clean" : $"{dirty} dirty repo(s)";
 
         var openTasks = _state.Db.GetTotalOpenTaskCount();
         TxtKpiTasks.Text = openTasks.ToString();
+
+        if (_isScanningLoc)
+        {
+            TxtKpiLoc.Text = "…";
+            TxtKpiLoc.FontSize = 15.5;
+            TxtKpiLocSub.Text = "Scanning…";
+            BtnKpiLoc.ToolTip = "Scanning active repositories for code lines…";
+        }
+        else if (_locReport is { } loc)
+        {
+            TxtKpiLoc.Text = loc.ShortLocLabel;
+            TxtKpiLoc.FontSize = 16;
+            TxtKpiLocSub.Text = $"{loc.TotalFiles:N0} files";
+            BtnKpiLoc.ToolTip = $"{loc.TooltipBreakdown}\nClick to rescan";
+        }
+        else
+        {
+            TxtKpiLoc.Text = "Run cloc ▸";
+            TxtKpiLoc.FontSize = 11.5;
+            TxtKpiLocSub.Text = "One-shot scan";
+            BtnKpiLoc.ToolTip = "Run fast native code-line scan across active repos (no perl required)";
+        }
 
         TxtKpiPkgs.Text = _state.CachedPrimaryVenvPackageCount > 0
             ? _state.CachedPrimaryVenvPackageCount.ToString()
@@ -95,14 +127,25 @@ public partial class ForgeDashboardView : UserControl
             TxtKpiCacheSub.Text = "Scanning caches";
         }
 
-        // Top 6 recently-committed repo cards (2x3 UniformGrid)
+        // Top 6 recently-committed repo cards (2x3 compact UniformGrid)
+        var locByPath = _locReport?.Projects.ToDictionary(r => r.ProjectPath, StringComparer.OrdinalIgnoreCase);
         var top6 = active
             .OrderByDescending(p => p.Git.LastCommitUtc ?? p.LastOpenedUtc ?? DateTime.MinValue)
             .Take(6)
-            .Select(p => new RecentRepoCardVm(
-                p,
-                _state,
-                isSelected: _selectedCardPath is not null && p.FullPath.Equals(_selectedCardPath, StringComparison.OrdinalIgnoreCase)))
+            .Select(p =>
+            {
+                RepoLocSummary? repoLoc = null;
+                if (_repoLocOverrides.TryGetValue(p.FullPath, out var overrideLoc))
+                    repoLoc = overrideLoc;
+                else if (locByPath is not null && locByPath.TryGetValue(p.FullPath, out var cachedRepoLoc))
+                    repoLoc = cachedRepoLoc;
+
+                return new RecentRepoCardVm(
+                    p,
+                    _state,
+                    isSelected: _selectedCardPath is not null && p.FullPath.Equals(_selectedCardPath, StringComparison.OrdinalIgnoreCase),
+                    repoLoc: repoLoc);
+            })
             .ToList();
         LstRecentCards.ItemsSource = top6;
 
@@ -174,6 +217,36 @@ public partial class ForgeDashboardView : UserControl
             _state.RequestNavigate("Repositories");
     }
 
+    private async void KpiLoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isScanningLoc) return;
+
+        _isScanningLoc = true;
+        Render();
+
+        try
+        {
+            var projects = _state.Projects.ToList();
+            var report = await Task.Run(() => CodeMetricsService.ScanWorkspace(projects));
+            _locReport = report;
+            _repoLocOverrides.Clear();
+            _state.Cache.Set(LocCacheKey, report, TimeSpan.FromHours(6), persistToDisk: true);
+            _state.NotifyToast(
+                $"LOC scan: {report.ShortLocLabel} lines across {report.TotalFiles:N0} files ({report.ScanMs:F0} ms)",
+                ToastKind.Success,
+                2800);
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast($"LOC scan failed: {ex.Message}", ToastKind.Danger, 3200);
+        }
+        finally
+        {
+            _isScanningLoc = false;
+            Render();
+        }
+    }
+
     private void KpiPython_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Doctor", "Envs");
     private void KpiKaggle_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Doctor", "Ml");
     private void KpiCache_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Doctor", "Cache");
@@ -203,7 +276,6 @@ public partial class ForgeDashboardView : UserControl
             _state.RequestOpenProject(vm.Model);
             return;
         }
-        // Toggle selection state cleanly
         _selectedCardPath = string.Equals(_selectedCardPath, vm.Model.FullPath, StringComparison.OrdinalIgnoreCase)
             ? null
             : vm.Model.FullPath;
@@ -239,6 +311,28 @@ public partial class ForgeDashboardView : UserControl
         e.Handled = true;
         if (sender is Button { Tag: RecentRepoCardVm vm })
             LaunchToast(AppLauncher.OpenInTerminal(vm.Model.FullPath, false));
+    }
+
+    private async void BtnLocCard_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button { Tag: RecentRepoCardVm vm }) return;
+
+        try
+        {
+            var summary = await Task.Run(() => CodeMetricsService.ScanRepository(vm.Model.Name, vm.Model.FullPath));
+            _repoLocOverrides[summary.ProjectPath] = summary;
+            Render();
+
+            var topLang = summary.TopLanguages.Count > 0
+                ? $" ({string.Join(" · ", summary.TopLanguages.Take(3).Select(l => $"{l.Language} {CodeMetricsService.FormatLoc(l.CodeLines)}"))})"
+                : "";
+            _state.NotifyToast($"{summary.ProjectName}: {summary.ShortLocLabel} LOC{topLang}", ToastKind.Success, 2800);
+        }
+        catch (Exception ex)
+        {
+            _state.NotifyToast($"LOC scan failed for {vm.Model.Name}: {ex.Message}", ToastKind.Danger, 3000);
+        }
     }
 
     private void BtnAllRepos_Click(object sender, RoutedEventArgs e) => _state.RequestNavigate("Repositories");
@@ -287,6 +381,10 @@ public partial class ForgeDashboardView : UserControl
         public Brush SecondaryClusterBorderBrush { get; }
         public Visibility SecondaryClusterVis { get; }
 
+        public string LocBadgeText { get; }
+        public string LocTooltip { get; }
+        public Visibility LocBadgeVis { get; }
+
         public string BranchPill => Model.Git.IsGitRepo
             ? $"⎇ {(string.IsNullOrWhiteSpace(Model.Git.Branch) ? "HEAD" : Model.Git.Branch)}"
             : "no git";
@@ -314,7 +412,7 @@ public partial class ForgeDashboardView : UserControl
         public Brush CardBackground { get; }
         public Brush CardBorderBrush { get; }
 
-        public RecentRepoCardVm(ProjectInfo model, WorkstationState state, bool isSelected)
+        public RecentRepoCardVm(ProjectInfo model, WorkstationState state, bool isSelected, RepoLocSummary? repoLoc = null)
         {
             Model = model;
             var primary = state.ResolveCluster(model.EffectivePrimaryClusterId);
@@ -340,6 +438,21 @@ public partial class ForgeDashboardView : UserControl
                 SecondaryClusterSoftBrush = Brushes.Transparent;
                 SecondaryClusterBorderBrush = Brushes.Transparent;
                 SecondaryClusterVis = Visibility.Collapsed;
+            }
+
+            if (repoLoc is not null)
+            {
+                LocBadgeText = $"{repoLoc.ShortLocLabel} LOC";
+                LocTooltip = repoLoc.TopLanguages.Count > 0
+                    ? string.Join(" · ", repoLoc.TopLanguages.Take(5).Select(l => $"{l.Language} {CodeMetricsService.FormatLoc(l.CodeLines)}"))
+                    : $"{repoLoc.TotalFiles:N0} files";
+                LocBadgeVis = Visibility.Visible;
+            }
+            else
+            {
+                LocBadgeText = "";
+                LocTooltip = "";
+                LocBadgeVis = Visibility.Collapsed;
             }
 
             CardBackground = isSelected ? UiRes.Brush("Accent.ForgeSoft") : UiRes.Brush("Surface.Base");

@@ -8,7 +8,8 @@ namespace DevCtl.UI.Services;
 /// <summary>
 /// Lightweight event-driven Dynamic Auto-Updater for VICTUS (16 GB RAM, 0% idle CPU when minimized).
 /// Combines:
-///  1. Three debounced FileSystemWatchers (mlbridge runs.db, Antigravity DB/brain, dev\ root dirs).
+///  1. Fingerprint-guarded FileSystemWatchers (mlbridge runs.db/wal excluding -shm read side-effects,
+///     Antigravity DB with 5s cooldown, dev\ top category dirs).
 ///  2. Window re-focus incremental Git/active-repo refresh (15s cooldown).
 ///  3. Visibility-gated 3s native Win32 telemetry pulse ONLY while Meridian is visible & active.
 /// </summary>
@@ -23,6 +24,9 @@ public sealed class WorkstationAutoUpdater : IDisposable
     private CancellationTokenSource? _agDebounce;
     private CancellationTokenSource? _devDebounce;
 
+    private string _lastMlFileStamp = "";
+    private string _lastAgFileStamp = "";
+    private DateTime _lastAgRefreshUtc = DateTime.MinValue;
     private DateTime _lastFocusRefreshUtc = DateTime.MinValue;
     private bool _enabled;
     private bool _windowActive = true;
@@ -149,29 +153,61 @@ public sealed class WorkstationAutoUpdater : IDisposable
     {
         StopWatchers();
 
-        // 1. Watch ~/.local/share/mlbridge/ for runs.db / WAL writes -> instant ML Runs refresh
+        // Seed initial file stamps so our first read never self-triggers
+        _lastMlFileStamp = ComputeDbWriteStamp(_state.Config.MlBridgeDbPath);
+        _lastAgFileStamp = ComputeDirStamp(_state.Config.AntigravityDataDir, "*conversation*");
+
+        // 1. Watch ~/.local/share/mlbridge/ ONLY for real DB/WAL writes (strictly ignore -shm read side-effects!)
         var mlDir = Path.GetDirectoryName(_state.Config.MlBridgeDbPath);
         if (!string.IsNullOrWhiteSpace(mlDir) && Directory.Exists(mlDir))
         {
-            TryAddWatcher(mlDir, "runs.db*", includeSubdirs: false, (_, _) =>
-                Debounce(ref _mlDebounce, 450, async () =>
+            TryAddWatcher(mlDir, "runs.db*", includeSubdirs: false, (_, e) =>
+            {
+                var name = e.Name ?? "";
+                if (name.EndsWith("-shm", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith("-journal", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                Debounce(ref _mlDebounce, 900, async () =>
                 {
-                    _state.Cache.InvalidatePrefix("meridian.kaggle");
-                    await _state.RefreshMlRunsOnlyAsync();
-                    StampUpdate("MLBridge runs.db updated");
-                }));
+                    var stamp = ComputeDbWriteStamp(_state.Config.MlBridgeDbPath);
+                    if (stamp == _lastMlFileStamp) return;
+                    _lastMlFileStamp = stamp;
+
+                    bool changed = await _state.RefreshMlRunsOnlyAsync();
+                    if (changed)
+                    {
+                        _state.Cache.InvalidatePrefix("meridian.kaggle");
+                        StampUpdate("MLBridge runs.db updated");
+                    }
+                });
+            });
         }
 
-        // 2. Watch Antigravity data dir for conversation DB updates -> instant AG Chats refresh
+        // 2. Watch Antigravity data dir with strict 5s cooldown + write-stamp check (avoids continuous re-reads!)
         var agData = _state.Config.AntigravityDataDir;
         if (!string.IsNullOrWhiteSpace(agData) && Directory.Exists(agData))
         {
-            TryAddWatcher(agData, "*conversation*", includeSubdirs: false, (_, _) =>
-                Debounce(ref _agDebounce, 850, async () =>
+            TryAddWatcher(agData, "*conversation*", includeSubdirs: false, (_, e) =>
+            {
+                var name = e.Name ?? "";
+                if (name.EndsWith("-shm", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith("-journal", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                Debounce(ref _agDebounce, 2500, async () =>
                 {
-                    await _state.RefreshConversationsOnlyAsync();
-                    StampUpdate("Antigravity chats updated");
-                }));
+                    if ((DateTime.UtcNow - _lastAgRefreshUtc).TotalSeconds < 5.0) return;
+                    var stamp = ComputeDirStamp(agData, "*conversation*");
+                    if (stamp == _lastAgFileStamp) return;
+                    _lastAgFileStamp = stamp;
+                    _lastAgRefreshUtc = DateTime.UtcNow;
+
+                    bool changed = await _state.RefreshConversationsOnlyAsync();
+                    if (changed)
+                        StampUpdate("Antigravity chats updated");
+                });
+            });
         }
 
         // 3. Watch canonical dev\ top category folders for new/cloned/deleted repos (non-recursive!)
@@ -180,7 +216,7 @@ public sealed class WorkstationAutoUpdater : IDisposable
             var dir = Path.Combine(_state.Config.DevRoot, rel);
             if (!Directory.Exists(dir)) continue;
             TryAddWatcher(dir, "*", includeSubdirs: false, (_, _) =>
-                Debounce(ref _devDebounce, 750, async () =>
+                Debounce(ref _devDebounce, 1200, async () =>
                 {
                     _state.Cache.InvalidatePrefix("workspace.buildcache");
                     await _state.RefreshAllAsync(silent: true);
@@ -188,6 +224,43 @@ public sealed class WorkstationAutoUpdater : IDisposable
                 }),
                 NotifyFilters.DirectoryName);
         }
+    }
+
+    private static string ComputeDbWriteStamp(string dbPath)
+    {
+        try
+        {
+            var parts = new List<string>(2);
+            foreach (var p in new[] { dbPath, dbPath + "-wal" })
+            {
+                if (File.Exists(p))
+                {
+                    var fi = new FileInfo(p);
+                    parts.Add($"{fi.Length}:{fi.LastWriteTimeUtc.Ticks}");
+                }
+            }
+            return string.Join("|", parts);
+        }
+        catch { return ""; }
+    }
+
+    private static string ComputeDirStamp(string dir, string pattern)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return "";
+            var parts = Directory.EnumerateFiles(dir, pattern)
+                .Where(f => !f.EndsWith("-shm", StringComparison.OrdinalIgnoreCase) &&
+                            !f.EndsWith("-journal", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .Select(f =>
+                {
+                    var fi = new FileInfo(f);
+                    return $"{Path.GetFileName(f)}:{fi.Length}:{fi.LastWriteTimeUtc.Ticks}";
+                });
+            return string.Join("|", parts);
+        }
+        catch { return ""; }
     }
 
     private void TryAddWatcher(

@@ -27,9 +27,10 @@ public static class SmoothScrollBehavior
             typeof(SmoothScrollBehavior),
             new PropertyMetadata(null));
 
-    private const double WheelStepFactor = 0.72;
-    private const double SmoothingRate = 14.0;
-    private const double SettleThresholdPx = 0.4;
+    // Crisp, low-friction glide (~114 px per standard 120-delta notch)
+    private const double WheelStepFactor = 0.95;
+    private const double SmoothingRate = 16.0;
+    private const double SettleThresholdPx = 0.35;
 
     public static bool GetIsEnabled(DependencyObject obj) => (bool)obj.GetValue(IsEnabledProperty);
     public static void SetIsEnabled(DependencyObject obj, bool value) => obj.SetValue(IsEnabledProperty, value);
@@ -74,7 +75,7 @@ public static class SmoothScrollBehavior
         double baseOffset = state.IsAnimating ? state.TargetOffset : sv.VerticalOffset;
         double delta = -e.Delta * WheelStepFactor;
 
-        // Nested ScrollViewer handoff: when already at the top/bottom edge and scrolling further out,
+        // Nested ScrollViewer handoff: when already at top/bottom edge and scrolling further out,
         // let the wheel event bubble to an enclosing ScrollViewer.
         bool scrollingUp = delta < 0;
         bool scrollingDown = delta > 0;
@@ -96,6 +97,7 @@ public static class SmoothScrollBehavior
         if (!state.IsAnimating)
         {
             state.CurrentOffset = sv.VerticalOffset;
+            state.LastAppliedOffset = sv.VerticalOffset;
             state.LastTimestamp = Stopwatch.GetTimestamp();
             state.IsAnimating = true;
             CompositionTarget.Rendering += state.RenderingHandler;
@@ -108,11 +110,17 @@ public static class SmoothScrollBehavior
     {
         if (sender is not ScrollViewer sv) return;
         if (sv.GetValue(StateProperty) is not ScrollState state) return;
-        if (!state.IsAnimating || state.ApplyingTick) return;
+        if (!state.IsAnimating) return;
 
-        // User dragged the scrollbar thumb, clicked the track, or scrolled programmatically.
-        if (Math.Abs(e.VerticalChange) > 0.1)
+        // WPF raises ScrollChanged asynchronously on the layout pass AFTER ScrollToVerticalOffset().
+        // Only cancel smooth glide if the new VerticalOffset diverges meaningfully from our own
+        // programmatic offset (e.g., user grabbed the scrollbar thumb or programmatic ScrollToEnd).
+        if (Math.Abs(e.VerticalChange) > 0.1 &&
+            Math.Abs(e.VerticalOffset - state.LastAppliedOffset) > 6.0 &&
+            Math.Abs(e.VerticalOffset - state.CurrentOffset) > 6.0)
+        {
             StopAnimation(sv);
+        }
     }
 
     private static void OnRenderingTick(ScrollViewer sv, ScrollState state)
@@ -140,31 +148,17 @@ public static class SmoothScrollBehavior
         double diff = target - state.CurrentOffset;
         if (Math.Abs(diff) < SettleThresholdPx)
         {
-            state.ApplyingTick = true;
-            try
-            {
-                sv.ScrollToVerticalOffset(target);
-            }
-            finally
-            {
-                state.ApplyingTick = false;
-                StopAnimation(sv);
-            }
+            state.CurrentOffset = target;
+            state.LastAppliedOffset = target;
+            sv.ScrollToVerticalOffset(target);
+            StopAnimation(sv);
             return;
         }
 
         double alpha = 1.0 - Math.Exp(-SmoothingRate * dt);
         state.CurrentOffset += diff * alpha;
-
-        state.ApplyingTick = true;
-        try
-        {
-            sv.ScrollToVerticalOffset(state.CurrentOffset);
-        }
-        finally
-        {
-            state.ApplyingTick = false;
-        }
+        state.LastAppliedOffset = state.CurrentOffset;
+        sv.ScrollToVerticalOffset(state.CurrentOffset);
     }
 
     private static void StopAnimation(ScrollViewer sv)
@@ -173,7 +167,6 @@ public static class SmoothScrollBehavior
         if (!state.IsAnimating) return;
 
         state.IsAnimating = false;
-        state.ApplyingTick = false;
         CompositionTarget.Rendering -= state.RenderingHandler;
     }
 
@@ -191,8 +184,8 @@ public static class SmoothScrollBehavior
     private sealed class ScrollState
     {
         public bool IsAnimating;
-        public bool ApplyingTick;
         public double CurrentOffset;
+        public double LastAppliedOffset;
         public double TargetOffset;
         public long LastTimestamp;
         public EventHandler RenderingHandler = null!;

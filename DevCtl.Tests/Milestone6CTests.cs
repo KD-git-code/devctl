@@ -247,4 +247,43 @@ public sealed class Milestone6CTests
         Assert.False(ClusterCatalog.IsValidHexColor("#GGGGGG"));
         Assert.Equal("net-10", ClusterCatalog.NormalizeId(".NET 10"));
     }
+
+    [Fact]
+    public void CodeMetricsService_CountsCodeLinesAndSkipsGeneratedDirsAndComments()
+    {
+        var dir = CreateTempDir("loc");
+        try
+        {
+            var repo = Path.Combine(dir, "sample-repo");
+            Directory.CreateDirectory(Path.Combine(repo, "src"));
+            Directory.CreateDirectory(Path.Combine(repo, "bin"));
+            Directory.CreateDirectory(Path.Combine(repo, "node_modules"));
+
+            // 3 real Python code lines (comments + blanks excluded)
+            File.WriteAllText(Path.Combine(repo, "src", "app.py"), """
+                # comment line
+                import os
+
+                def run():
+                    return os.getcwd()
+                """);
+            // 2 real C# code lines
+            File.WriteAllText(Path.Combine(repo, "src", "Main.cs"), "// header\nusing System;\nConsole.WriteLine();\n");
+            // Ignored build/vendor directories
+            File.WriteAllText(Path.Combine(repo, "bin", "Generated.cs"), "a\nb\nc\nd\n");
+            File.WriteAllText(Path.Combine(repo, "node_modules", "pkg.js"), "x\ny\nz\n");
+
+            var proj = MakeProject("sample-repo", repo, ProjectStack.PythonMl);
+            var report = CodeMetricsService.ScanWorkspace(new[] { proj });
+
+            Assert.Equal(2, report.TotalFiles);
+            Assert.Equal(5, report.TotalCodeLines);
+            Assert.Contains(report.TopLanguages, l => l.Language == "Python" && l.CodeLines == 3);
+            Assert.Contains(report.TopLanguages, l => l.Language == "C#" && l.CodeLines == 2);
+        }
+        finally
+        {
+            SafeCleanup(dir);
+        }
+    }
 }
