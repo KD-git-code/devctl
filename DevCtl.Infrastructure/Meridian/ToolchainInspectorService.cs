@@ -99,7 +99,8 @@ public sealed class ToolchainInspectorService
             catch { }
         }
 
-        Collect(EnvironmentVariableTarget.User, "User");
+        if (OperatingSystem.IsWindows())
+            Collect(EnvironmentVariableTarget.User, "User");
         Collect(EnvironmentVariableTarget.Process, "Process");
 
         return list
@@ -111,10 +112,13 @@ public sealed class ToolchainInspectorService
 
     public static IReadOnlyList<PathEntryStatus> InspectUserPath()
     {
-        var userPath = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
+        var userPath = OperatingSystem.IsWindows()
+            ? Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? ""
+            : Environment.GetEnvironmentVariable("PATH") ?? "";
+        var separator = OperatingSystem.IsWindows() ? ';' : Path.PathSeparator;
         return userPath
-            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Split(separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
             .Select(dir => new PathEntryStatus(dir, Directory.Exists(dir)))
             .ToList();
     }

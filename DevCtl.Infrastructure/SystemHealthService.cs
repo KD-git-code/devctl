@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Integrations;
 using DevCtl.Infrastructure.Persistence;
@@ -14,6 +15,7 @@ public sealed class OsStorageProvider : IStorageProvider
     public IReadOnlyList<DriveHealth> GetFixedDrives()
     {
         var list = new List<DriveHealth>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (var d in DriveInfo.GetDrives())
@@ -23,12 +25,24 @@ public sealed class OsStorageProvider : IStorageProvider
                     if (!d.IsReady || d.DriveType != DriveType.Fixed || d.TotalSize < MinRealDriveBytes)
                         continue;
 
+                    if (OperatingSystem.IsLinux())
+                    {
+                        var fmt = "";
+                        try { fmt = d.DriveFormat ?? ""; } catch { }
+                        if (PlatformEnv.IsVirtualLinuxMount(d.Name, fmt))
+                            continue;
+                    }
+
                     var total = Math.Round(d.TotalSize / Gb, 1);
                     var free = Math.Round(d.AvailableFreeSpace / Gb, 1);
                     var usedPct = total > 0 ? Math.Round(100.0 * (total - free) / total, 1) : 0;
                     var root = d.Name.Length > 1 ? d.Name.TrimEnd('\\', '/') : d.Name;
+                    if (!seenRoots.Add(root)) continue;
+
                     var label = "";
                     try { label = (d.VolumeLabel ?? "").Trim(); } catch { }
+                    if (OperatingSystem.IsLinux() && string.Equals(label, root, StringComparison.Ordinal))
+                        label = "";
 
                     list.Add(new DriveHealth(root, total, free, usedPct, label));
                 }
@@ -44,28 +58,61 @@ public sealed class NvidiaSmiGpuProvider : IGpuProvider
 {
     public async Task<GpuHealth> ProbeAsync(CancellationToken ct = default)
     {
-        if (ProcessRunner.FindOnPath("nvidia-smi") is null)
-            return new GpuHealth(false, "Integrated / No Discrete GPU", 0, 0, 0, 0);
+        if (ProcessRunner.FindOnPath("nvidia-smi") is not null)
+        {
+            var smi = await ProcessRunner.RunAsync(
+                "nvidia-smi",
+                new[] { "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits" },
+                timeoutMs: 3000,
+                ct: ct).ConfigureAwait(false);
 
-        var smi = await ProcessRunner.RunAsync(
-            "nvidia-smi",
-            new[] { "--query-gpu=name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits" },
-            timeoutMs: 3000,
-            ct: ct).ConfigureAwait(false);
+            if (smi.Ok && !string.IsNullOrWhiteSpace(smi.StdOut))
+            {
+                var line = smi.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+                var parts = line.Split(',').Select(p => p.Trim()).ToArray();
+                if (parts.Length >= 5)
+                {
+                    int.TryParse(parts[1], out var used);
+                    int.TryParse(parts[2], out var total);
+                    int.TryParse(parts[3], out var temp);
+                    int.TryParse(parts[4], out var util);
+                    return new GpuHealth(true, parts[0], used, total, temp, util);
+                }
+            }
+        }
 
-        if (!smi.Ok || string.IsNullOrWhiteSpace(smi.StdOut))
-            return new GpuHealth(false, "Integrated / No Discrete GPU", 0, 0, 0, 0);
+        // Linux AMD/Intel DRM sysfs fallback (zero external dependencies)
+        if (OperatingSystem.IsLinux())
+        {
+            var drmGpu = TryProbeLinuxDrmGpu();
+            if (drmGpu is not null) return drmGpu;
+        }
 
-        var line = smi.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-        var parts = line.Split(',').Select(p => p.Trim()).ToArray();
-        if (parts.Length < 5)
-            return new GpuHealth(false, "GPU Unavailable", 0, 0, 0, 0);
+        return new GpuHealth(false, "Integrated / No Discrete GPU", 0, 0, 0, 0);
+    }
 
-        int.TryParse(parts[1], out var used);
-        int.TryParse(parts[2], out var total);
-        int.TryParse(parts[3], out var temp);
-        int.TryParse(parts[4], out var util);
-        return new GpuHealth(true, parts[0], used, total, temp, util);
+    private static GpuHealth? TryProbeLinuxDrmGpu()
+    {
+        try
+        {
+            if (!Directory.Exists("/sys/class/drm")) return null;
+            foreach (var cardDir in Directory.EnumerateDirectories("/sys/class/drm", "card*"))
+            {
+                var busyFile = Path.Combine(cardDir, "device", "gpu_busy_percent");
+                if (!File.Exists(busyFile)) continue;
+                int.TryParse(File.ReadAllText(busyFile).Trim(), out var util);
+                int usedMb = 0, totalMb = 0;
+                var vramUsedFile = Path.Combine(cardDir, "device", "mem_info_vram_used");
+                var vramTotalFile = Path.Combine(cardDir, "device", "mem_info_vram_total");
+                if (File.Exists(vramUsedFile) && long.TryParse(File.ReadAllText(vramUsedFile).Trim(), out var uBytes))
+                    usedMb = (int)(uBytes / (1024 * 1024));
+                if (File.Exists(vramTotalFile) && long.TryParse(File.ReadAllText(vramTotalFile).Trim(), out var tBytes))
+                    totalMb = (int)(tBytes / (1024 * 1024));
+                return new GpuHealth(true, $"Linux DRM ({Path.GetFileName(cardDir)})", usedMb, totalMb, 0, util);
+            }
+        }
+        catch { }
+        return null;
     }
 }
 
@@ -106,34 +153,50 @@ public sealed class SystemHealthService
         _db = db;
     }
 
+    public static PlatformMemorySnapshot ReadSystemMemory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            GlobalMemoryStatusEx(ref mem);
+
+            const double gb = 1024.0 * 1024.0 * 1024.0;
+            var ramTotal = Math.Round(mem.ullTotalPhys / gb, 2);
+            var ramUsed = Math.Round((mem.ullTotalPhys - mem.ullAvailPhys) / gb, 2);
+            var ramPct = ramTotal > 0 ? Math.Round(100.0 * ramUsed / ramTotal, 1) : 0;
+
+            var commitTotal = Math.Round(mem.ullTotalPageFile / gb, 2);
+            var commitUsed = Math.Round((mem.ullTotalPageFile - mem.ullAvailPageFile) / gb, 2);
+            var commitPct = commitTotal > 0 ? Math.Round(100.0 * commitUsed / commitTotal, 1) : 0;
+            return new PlatformMemorySnapshot(ramUsed, ramTotal, ramPct, commitUsed, commitTotal, commitPct);
+        }
+
+        if (OperatingSystem.IsLinux() && File.Exists("/proc/meminfo"))
+        {
+            try { return PlatformEnv.ParseLinuxProcMemInfo(File.ReadAllText("/proc/meminfo")); }
+            catch { }
+        }
+
+        return new PlatformMemorySnapshot(0, 0, 0, 0, 0, 0);
+    }
+
     public async Task<SystemHealthSnapshot> CaptureAsync(
         IReadOnlyList<ProjectInfo>? projects = null,
         CancellationToken ct = default)
     {
-        var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-        GlobalMemoryStatusEx(ref mem);
-
-        const double gb = 1024.0 * 1024.0 * 1024.0;
-        var ramTotal = Math.Round(mem.ullTotalPhys / gb, 2);
-        var ramUsed = Math.Round((mem.ullTotalPhys - mem.ullAvailPhys) / gb, 2);
-        var ramPct = ramTotal > 0 ? Math.Round(100.0 * ramUsed / ramTotal, 1) : 0;
-
-        var commitTotal = Math.Round(mem.ullTotalPageFile / gb, 2);
-        var commitUsed = Math.Round((mem.ullTotalPageFile - mem.ullAvailPageFile) / gb, 2);
-        var commitPct = commitTotal > 0 ? Math.Round(100.0 * commitUsed / commitTotal, 1) : 0;
-
+        var mem = ReadSystemMemory();
         var drives = _storageProvider.GetFixedDrives();
         var gpu = await _gpuProvider.ProbeAsync(ct).ConfigureAwait(false);
-        var checks = BuildDoctorChecks(ramTotal, ramPct, commitPct, drives, gpu, projects);
+        var checks = BuildDoctorChecks(mem.RamTotalGb, mem.RamUsedPercent, mem.CommitUsedPercent, drives, gpu, projects);
 
         return new SystemHealthSnapshot(
             CapturedAtLocal: DateTime.Now,
-            RamUsedGb: ramUsed,
-            RamTotalGb: ramTotal,
-            RamUsedPercent: ramPct,
-            CommitUsedGb: commitUsed,
-            CommitTotalGb: commitTotal,
-            CommitUsedPercent: commitPct,
+            RamUsedGb: mem.RamUsedGb,
+            RamTotalGb: mem.RamTotalGb,
+            RamUsedPercent: mem.RamUsedPercent,
+            CommitUsedGb: mem.CommitUsedGb,
+            CommitTotalGb: mem.CommitTotalGb,
+            CommitUsedPercent: mem.CommitUsedPercent,
             Drives: drives,
             Gpu: gpu,
             Checks: checks,
@@ -195,9 +258,9 @@ public sealed class SystemHealthService
             gpu.Available ? $"GPU utilization: {gpu.UtilizationPercent}%" : "Discrete GPU telemetry inactive."
         ));
 
-        // 4. Python & Shared Workspace .venv (uses configured _config.DevRoot)
-        var pyExe = ProcessRunner.FindOnPath("python");
-        bool pyIsStoreStub = pyExe is not null && pyExe.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase);
+        // 4. Python & Shared Workspace .venv (uses configured _config.DevRoot & OS-neutral layout)
+        var pyExe = ProcessRunner.FindOnPath("python") ?? ProcessRunner.FindOnPath("python3");
+        bool pyIsStoreStub = OperatingSystem.IsWindows() && pyExe is not null && pyExe.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase);
         checks.Add(new DoctorCheckResult(
             "Python",
             "PATH python resolution",
@@ -206,7 +269,7 @@ public sealed class SystemHealthService
             pyIsStoreStub ? "WindowsApps stub is shadowing Python!" : "Resolves cleanly."
         ));
 
-        var devVenvPy = Path.Combine(_config.DevRoot, ".venv", "Scripts", "python.exe");
+        var devVenvPy = PlatformEnv.GetVenvPythonPath(Path.Combine(_config.DevRoot, ".venv"));
         bool hasSharedVenv = File.Exists(devVenvPy);
         checks.Add(new DoctorCheckResult(
             "Python",
@@ -217,9 +280,11 @@ public sealed class SystemHealthService
         ));
 
         // 5. Core vs Optional CLI Toolchain
-        var coreTools = new[] { "git", "pwsh", "uv", "dotnet" };
+        var coreTools = OperatingSystem.IsWindows()
+            ? new[] { "git", "pwsh", "uv", "dotnet" }
+            : new[] { "git", "dotnet" };
         var missingCore = coreTools.Where(t => ProcessRunner.FindOnPath(t) is null).ToList();
-        var optionalTools = new[] { "gh", "ruff", "prek", "delta", "rg", "zoxide", "just", "gsw", "mlbridge" };
+        var optionalTools = new[] { "gh", "ruff", "prek", "delta", "rg", "zoxide", "just", "gsw", "mlbridge", "uv" };
         var presentOpt = optionalTools.Count(t => ProcessRunner.FindOnPath(t) is not null);
         checks.Add(new DoctorCheckResult(
             "Toolchain",
@@ -231,16 +296,19 @@ public sealed class SystemHealthService
             $"Core: {string.Join(", ", coreTools)} | Optional: {string.Join(", ", optionalTools)}"
         ));
 
-        // 6. PATH Hygiene
-        var userPath = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
-        var deadEntries = userPath.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        // 6. PATH Hygiene (Windows User PATH registry OR POSIX Process PATH)
+        var rawPath = OperatingSystem.IsWindows()
+            ? Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? ""
+            : Environment.GetEnvironmentVariable("PATH") ?? "";
+        var deadEntries = rawPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(e => !Directory.Exists(e))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         checks.Add(new DoctorCheckResult(
             "Toolchain",
-            "User PATH Integrity",
+            OperatingSystem.IsWindows() ? "User PATH Integrity" : "PATH Integrity",
             deadEntries.Count == 0 ? DoctorSeverity.Pass : DoctorSeverity.Warn,
-            deadEntries.Count == 0 ? "0 missing User PATH entries" : $"{deadEntries.Count} dead User PATH entries",
+            deadEntries.Count == 0 ? "0 missing PATH entries" : $"{deadEntries.Count} dead PATH entries",
             string.Join(" | ", deadEntries)
         ));
 

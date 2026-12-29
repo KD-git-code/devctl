@@ -97,17 +97,10 @@ public sealed record DevCtlConfig(
 )
 {
     /// <summary>
-    /// Resolves DevCtl's persistent app-data directory, honoring `DEVCTL_DATA_DIR` for isolated clean-profile testing.
+    /// Resolves DevCtl's persistent app-data directory, honoring `DEVCTL_DATA_DIR` and Linux XDG conventions.
     /// </summary>
     public static string ResolveDataDirectory()
-    {
-        var envOverride = Environment.GetEnvironmentVariable("DEVCTL_DATA_DIR");
-        if (!string.IsNullOrWhiteSpace(envOverride))
-            return Path.GetFullPath(envOverride.Trim());
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "DevCtl");
-    }
+        => DevCtl.Core.Platform.PlatformEnv.ResolveDataDirectory();
 
     public static DevCtlConfig CreateDefault(string? devRootOverride = null, string? vaultsRootOverride = null)
     {

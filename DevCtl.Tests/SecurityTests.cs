@@ -51,8 +51,11 @@ public sealed class SecurityTests
     [Fact]
     public void PathGuard_BlocksTraversalUnsafeSchemesAndExecutableExtensions()
     {
-        Assert.True(PathGuard.IsWithinRoot(@"C:\Users\Hp\dev", @"C:\Users\Hp\dev\systems\devctl\README.md"));
-        Assert.False(PathGuard.IsWithinRoot(@"C:\Users\Hp\dev", @"C:\Users\Hp\dev\..\..\Windows\System32\cmd.exe"));
+        var root = Path.Combine(Path.GetTempPath(), "devctl-pathguard-root");
+        var nestedFile = Path.Combine(root, "systems", "devctl", "README.md");
+        var escapedFile = Path.Combine(root, "..", "..", "etc", "passwd");
+        Assert.True(PathGuard.IsWithinRoot(root, nestedFile));
+        Assert.False(PathGuard.IsWithinRoot(root, escapedFile));
 
         Assert.True(PathGuard.IsSafeHttpUrl("https://github.com/KD-git-code/devctl"));
         Assert.False(PathGuard.IsSafeHttpUrl("file:///C:/Windows/System32/calc.exe"));
@@ -61,11 +64,11 @@ public sealed class SecurityTests
         Assert.True(PathGuard.IsSafeAntigravityUri("antigravity://conversation/abc-123"));
         Assert.False(PathGuard.IsSafeAntigravityUri("http://evil.example"));
 
-        Assert.True(PathGuard.IsSafeReadableFile(@"C:\repo\AGENTS.md"));
-        Assert.True(PathGuard.IsSafeReadableFile(@"C:\repo\.mlbridge.toml"));
-        Assert.False(PathGuard.IsSafeReadableFile(@"C:\repo\setup.bat"));
-        Assert.False(PathGuard.IsSafeReadableFile(@"C:\repo\evil.ps1"));
-        Assert.False(PathGuard.IsSafeReadableFile(@"C:\repo\payload.exe"));
+        Assert.True(PathGuard.IsSafeReadableFile(Path.Combine(root, "AGENTS.md")));
+        Assert.True(PathGuard.IsSafeReadableFile(Path.Combine(root, ".mlbridge.toml")));
+        Assert.False(PathGuard.IsSafeReadableFile(Path.Combine(root, "setup.bat")));
+        Assert.False(PathGuard.IsSafeReadableFile(Path.Combine(root, "evil.ps1")));
+        Assert.False(PathGuard.IsSafeReadableFile(Path.Combine(root, "payload.exe")));
 
         Assert.True(PathGuard.IsValidProjectName("my-ml-project"));
         Assert.False(PathGuard.IsValidProjectName("..\\escape"));

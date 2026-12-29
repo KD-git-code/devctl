@@ -92,6 +92,33 @@ public static class AppLauncher
         if (!Directory.Exists(folderPath))
             return (false, $"Directory not found: {folderPath}");
 
+        if (!OperatingSystem.IsWindows())
+        {
+            if (OperatingSystem.IsMacOS())
+                return LaunchExecutable("open", new[] { "-a", "Terminal", folderPath }, folderPath);
+
+            var envTerm = Environment.GetEnvironmentVariable("TERMINAL");
+            var candidates = new[] { envTerm, "kitty", "alacritty", "wezterm", "ghostty", "konsole", "gnome-terminal", "xfce4-terminal", "x-terminal-emulator" };
+            foreach (var term in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(term)) continue;
+                var exe = ProcessRunner.FindOnPath(term);
+                if (exe is null) continue;
+                var name = Path.GetFileName(exe).ToLowerInvariant();
+                var args = name switch
+                {
+                    "kitty" => new[] { "--directory", folderPath },
+                    "alacritty" => new[] { "--working-directory", folderPath },
+                    "wezterm" => new[] { "start", "--cwd", folderPath },
+                    "konsole" => new[] { "--workdir", folderPath },
+                    "gnome-terminal" => new[] { $"--working-directory={folderPath}" },
+                    _ => Array.Empty<string>()
+                };
+                return LaunchExecutable(exe, args, workingDirectory: folderPath);
+            }
+            return (false, "No supported Linux terminal emulator found on PATH.");
+        }
+
         var wt = ProcessRunner.FindOnPath("wt");
         if (wt is not null)
         {
@@ -120,7 +147,12 @@ public static class AppLauncher
     {
         if (!Directory.Exists(path) && !File.Exists(path))
             return (false, $"Path does not exist: {path}");
-        return LaunchExecutable("explorer.exe", new[] { Path.GetFullPath(path) });
+        var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsLinux())
+            return LaunchExecutable("xdg-open", new[] { Directory.Exists(full) ? full : (Path.GetDirectoryName(full) ?? full) });
+        if (OperatingSystem.IsMacOS())
+            return LaunchExecutable("open", new[] { full });
+        return LaunchExecutable("explorer.exe", new[] { full });
     }
 
     public static (bool Ok, string Message) RevealInExplorer(string path, string? allowedRoot = null)
@@ -131,6 +163,11 @@ public static class AppLauncher
         var full = Path.GetFullPath(path);
         if (!string.IsNullOrWhiteSpace(allowedRoot) && !PathGuard.IsWithinRoot(allowedRoot, full))
             return (false, "Blocked: path escapes allowed project root.");
+
+        if (OperatingSystem.IsLinux())
+            return LaunchExecutable("xdg-open", new[] { File.Exists(full) ? (Path.GetDirectoryName(full) ?? full) : full });
+        if (OperatingSystem.IsMacOS())
+            return LaunchExecutable("open", File.Exists(full) ? new[] { "-R", full } : new[] { full });
 
         if (File.Exists(full))
             return LaunchExecutable("explorer.exe", new[] { $"/select,{full}" });
@@ -176,11 +213,19 @@ public static class AppLauncher
         if (codeExe is not null)
             return LaunchExecutable(codeExe, new[] { Path.GetFullPath(filePath) });
 
+        if (OperatingSystem.IsLinux())
+            return LaunchExecutable("xdg-open", new[] { Path.GetFullPath(filePath) });
+        if (OperatingSystem.IsMacOS())
+            return LaunchExecutable("open", new[] { Path.GetFullPath(filePath) });
+
         return LaunchExecutable("notepad.exe", new[] { Path.GetFullPath(filePath) });
     }
 
     private static string? FindVsCodeExe()
     {
+        if (!OperatingSystem.IsWindows())
+            return ProcessRunner.FindOnPath("code");
+
         var local = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "Microsoft VS Code", "Code.exe");
@@ -191,7 +236,7 @@ public static class AppLauncher
             "Microsoft VS Code", "Code.exe");
         if (File.Exists(prog)) return prog;
 
-        return null;
+        return ProcessRunner.FindOnPath("code");
     }
 
     private static string GetAntigravityExe()

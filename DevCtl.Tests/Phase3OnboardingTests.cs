@@ -1,4 +1,5 @@
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Git;
 using DevCtl.Infrastructure.Onboarding;
@@ -42,9 +43,9 @@ public sealed class Phase3OnboardingTests
             File.WriteAllText(Path.Combine(repoA, "Cargo.toml"), "[package]\nname = \"alpha-cli\"\n");
             File.WriteAllText(Path.Combine(repoB, "package.json"), "{ \"name\": \"beta-ui\" }");
 
-            var venvScripts = Path.Combine(dir, ".venv", "Scripts");
-            Directory.CreateDirectory(venvScripts);
-            File.WriteAllText(Path.Combine(venvScripts, "python.exe"), "");
+            var venvPy = PlatformEnv.GetVenvPythonPath(Path.Combine(dir, ".venv"));
+            Directory.CreateDirectory(Path.GetDirectoryName(venvPy)!);
+            File.WriteAllText(venvPy, "");
 
             var report = OnboardingService.PreviewWorkspace(dir);
             Assert.True(report.Exists);
@@ -182,8 +183,9 @@ public sealed class Phase3OnboardingTests
             Assert.Equal("work", resolved!.Id);
             Assert.True(db.IsConnectorEnabled(ConnectorIds.Gsw));
 
-            // Reject bare drive root and UNC path
-            var driveRootReq = req with { DevRoot = @"C:\" };
+            // Reject bare drive/filesystem root and UNC path
+            var driveRoot = Path.GetPathRoot(dir) ?? (OperatingSystem.IsWindows() ? @"C:\" : "/");
+            var driveRootReq = req with { DevRoot = driveRoot };
             var driveRootRes = await service.ApplyOnboardingAsync(driveRootReq, db, profiles, stateStore);
             Assert.False(driveRootRes.Ok);
 

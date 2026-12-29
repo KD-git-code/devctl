@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
 
@@ -139,9 +140,9 @@ public sealed partial class ScopedVenvService
         if (!venvRes.Ok)
             return (false, $"uv venv failed: {FirstLine(venvRes.StdErr, $"exit {venvRes.ExitCode}")}", string.Join("\n", outLines));
 
-        var sitePackages = Path.Combine(venvDir, "Lib", "site-packages");
+        var sitePackages = PlatformEnv.GetVenvSitePackagesDir(venvDir);
         var pthPath = Path.Combine(sitePackages, GlobalPoolPthFileName);
-        var globalSitePackages = Path.Combine(devRoot, ".venv", "Lib", "site-packages");
+        var globalSitePackages = PlatformEnv.GetVenvSitePackagesDir(Path.Combine(devRoot, ".venv"));
 
         bool abiCompatible = string.IsNullOrWhiteSpace(globalVenvPythonVersion) ||
                              IsAbiCompatibleWithGlobalPool(pyVer, globalVenvPythonVersion);
@@ -169,7 +170,7 @@ public sealed partial class ScopedVenvService
             await File.WriteAllLinesAsync(reqFilePath, specs, ct).ConfigureAwait(false);
             Log($"✓ Wrote {specs.Count} version-locked spec(s) to {reqFileName}");
 
-            var venvPy = Path.Combine(venvDir, "Scripts", "python.exe");
+            var venvPy = PlatformEnv.GetVenvPythonPath(venvDir);
             var installArgs = new List<string> { "pip", "install", "--python", venvPy };
             installArgs.AddRange(specs);
 

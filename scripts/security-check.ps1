@@ -4,7 +4,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $failures = New-Object System.Collections.Generic.List[string]
 
 $codeFiles = Get-ChildItem -Path $root -Recurse -File -Include *.cs | Where-Object {
-    $_.FullName -notmatch '\\(bin|obj|DevCtl\.Tests)\\'
+    $_.FullName -notmatch '[\\/](bin|obj|DevCtl\.Tests)[\\/]'
 }
 
 foreach ($file in $codeFiles) {
@@ -40,7 +40,7 @@ foreach ($file in $codeFiles) {
 }
 
 # 4. Enforce least-privilege app.manifest (asInvoker, never requireAdministrator)
-$manifest = Join-Path $root 'DevCtl.UI\app.manifest'
+$manifest = Join-Path (Join-Path $root 'DevCtl.UI') 'app.manifest'
 if (-not (Test-Path $manifest)) {
     $failures.Add("[SEC-PRIV] Missing DevCtl.UI\app.manifest")
 } else {

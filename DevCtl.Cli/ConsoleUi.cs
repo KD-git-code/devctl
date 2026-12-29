@@ -28,7 +28,7 @@ internal static class ConsoleUi
         var noColor = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
         UseColor = !noColor && !Console.IsOutputRedirected;
 
-        if (UseColor)
+        if (UseColor && OperatingSystem.IsWindows())
         {
             try
             {

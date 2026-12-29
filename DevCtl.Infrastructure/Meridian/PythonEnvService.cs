@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Infrastructure.Execution;
 
 namespace DevCtl.Infrastructure.Meridian;
@@ -62,7 +63,7 @@ public sealed partial class PythonEnvService
         }
 
         // 3. Global uv tools (e.g. mlbridge, ruff, kaggle)
-        var uvToolsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "uv", "tools");
+        var uvToolsDir = PlatformEnv.GetUvToolsDirectory();
         if (Directory.Exists(uvToolsDir))
         {
             try
@@ -71,7 +72,7 @@ public sealed partial class PythonEnvService
                 {
                     var name = Path.GetFileName(dir);
                     if (string.IsNullOrWhiteSpace(name) || !seenRoots.Add(dir)) continue;
-                    var py = Path.Combine(dir, "Scripts", "python.exe");
+                    var py = PlatformEnv.GetVenvPythonPath(dir);
                     if (!File.Exists(py)) continue;
                     results.Add(InspectEnvironment($"tool:{name}", $"uv tool · {name}", dir, "uv Tool", Array.Empty<string>()));
                 }
@@ -90,9 +91,9 @@ public sealed partial class PythonEnvService
         IReadOnlyList<string> boundProjects)
     {
         var sw = Stopwatch.StartNew();
-        var pyExe = Path.Combine(rootPath, "Scripts", "python.exe");
+        var pyExe = PlatformEnv.GetVenvPythonPath(rootPath);
         var pyVer = ReadPythonVersionFromCfg(rootPath);
-        var sitePackages = Path.Combine(rootPath, "Lib", "site-packages");
+        var sitePackages = PlatformEnv.GetVenvSitePackagesDir(rootPath);
         var packages = ReadSitePackagesMetadata(sitePackages);
         sw.Stop();
 

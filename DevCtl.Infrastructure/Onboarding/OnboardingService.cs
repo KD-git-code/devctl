@@ -1,4 +1,5 @@
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
@@ -80,7 +81,7 @@ public sealed class OnboardingService
             .Take(10)
             .ToList();
 
-        bool hasSharedVenv = File.Exists(Path.Combine(normalized, ".venv", "Scripts", "python.exe"));
+        bool hasSharedVenv = File.Exists(PlatformEnv.GetVenvPythonPath(Path.Combine(normalized, ".venv")));
 
         return new WorkspacePreviewReport(
             Path: normalized,
@@ -267,7 +268,7 @@ public sealed class OnboardingService
 
         if (req.PythonStrategy == PythonEnvStrategy.SharedGlobalVenv)
         {
-            var venvPython = Path.Combine(devRoot, ".venv", "Scripts", "python.exe");
+            var venvPython = PlatformEnv.GetVenvPythonPath(Path.Combine(devRoot, ".venv"));
             if (!File.Exists(venvPython))
             {
                 var uvPath = ProcessRunner.FindOnPath("uv");
@@ -325,7 +326,8 @@ public sealed class OnboardingService
     private static (bool StubShadowed, string? DetectedPythonPath) InspectPythonOnPath()
     {
         var py = ProcessRunner.FindOnPath("python");
-        bool shadowed = !string.IsNullOrWhiteSpace(py) &&
+        bool shadowed = OperatingSystem.IsWindows() &&
+                        !string.IsNullOrWhiteSpace(py) &&
                         py.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase);
         return (shadowed, py);
     }

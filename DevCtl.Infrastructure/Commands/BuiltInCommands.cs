@@ -1,5 +1,6 @@
 using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Execution;
 using DevCtl.Infrastructure.Git;
@@ -707,12 +708,12 @@ public static class BuiltInCommands
             },
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 return $"uv pip install --python \"{py}\" {ctx.GetParam("package")}";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 var (ok, msg, output) = await pyEnvs.InstallOrUpgradeAsync(py, ctx.GetParam("package"), upgrade: false, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
@@ -734,12 +735,12 @@ public static class BuiltInCommands
             },
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 return $"uv pip install --upgrade --python \"{py}\" {ctx.GetParam("package")}";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 var (ok, msg, output) = await pyEnvs.InstallOrUpgradeAsync(py, ctx.GetParam("package"), upgrade: true, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
@@ -761,12 +762,12 @@ public static class BuiltInCommands
             },
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 return $"uv pip uninstall --python \"{py}\" {ctx.GetParam("package")}";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 var (ok, msg, output) = await pyEnvs.UninstallAsync(py, ctx.GetParam("package"), onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));
@@ -785,12 +786,12 @@ public static class BuiltInCommands
             Parameters: Array.Empty<CommandParamSpec>(),
             PreviewCommandLine: ctx =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 return $"uv pip check --python \"{py}\"";
             },
             Handler: async (ctx, ct) =>
             {
-                var py = ctx.GetParam("python", Path.Combine(Cfg().DevRoot, ".venv", "Scripts", "python.exe"));
+                var py = ctx.GetParam("python", PlatformEnv.GetVenvPythonPath(Path.Combine(Cfg().DevRoot, ".venv")));
                 var (ok, msg, output) = await pyEnvs.CheckEnvironmentAsync(py, onLine: l => ctx.EmitLine?.Invoke(l), ct: ct).ConfigureAwait(false);
                 return new CommandExecutionResult(ok, msg, output, ExitCode: ok ? 0 : 1);
             }));

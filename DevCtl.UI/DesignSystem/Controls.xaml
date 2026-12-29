@@ -417,6 +417,8 @@
                                             </Grid.ColumnDefinitions>
                                             <ContentPresenter Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                               Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                              ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                              ContentStringFormat="{Binding SelectionBoxItemStringFormat, RelativeSource={RelativeSource AncestorType=ComboBox}}"
                                                               TextElement.Foreground="{StaticResource Text.Primary}"/>
                                             <Path Grid.Column="1" Data="M0,0 L4,4 L8,0" Stroke="{StaticResource Text.Muted}" StrokeThickness="1.4"
                                                   VerticalAlignment="Center" HorizontalAlignment="Center"/>

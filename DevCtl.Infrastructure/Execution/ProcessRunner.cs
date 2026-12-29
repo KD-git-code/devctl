@@ -203,23 +203,58 @@ public static class ProcessRunner
 
     public static string? FindOnPath(string exeName)
     {
-        var combined = string.Join(";",
-            Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "",
-            Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine) ?? "",
-            Environment.GetEnvironmentVariable("PATH") ?? "");
+        if (string.IsNullOrWhiteSpace(exeName))
+            return null;
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var hasExt = Path.HasExtension(exeName);
-        var exts = hasExt ? new[] { "" } : new[] { ".exe", ".cmd", ".bat", ".ps1", "" };
-        foreach (var rawDir in combined.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (OperatingSystem.IsWindows())
         {
-            var dir = Environment.ExpandEnvironmentVariables(rawDir).TrimEnd('\\');
-            if (!seen.Add(dir) || !Directory.Exists(dir)) continue;
-            foreach (var ext in exts)
+            var combined = string.Join(";",
+                Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "",
+                Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine) ?? "",
+                Environment.GetEnvironmentVariable("PATH") ?? "");
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasExt = Path.HasExtension(exeName);
+            var exts = hasExt ? new[] { "" } : new[] { ".exe", ".cmd", ".bat", ".ps1", "" };
+            foreach (var rawDir in combined.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                var candidate = Path.Combine(dir, exeName.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? exeName : exeName + ext);
-                if (File.Exists(candidate))
+                var dir = Environment.ExpandEnvironmentVariables(rawDir).TrimEnd('\\');
+                if (!seen.Add(dir) || !Directory.Exists(dir)) continue;
+                foreach (var ext in exts)
+                {
+                    var candidate = Path.Combine(dir, exeName.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? exeName : exeName + ext);
+                    if (File.Exists(candidate))
+                        return candidate;
+                }
+            }
+            return null;
+        }
+
+        // Linux / macOS POSIX PATH resolution (splits by ':', checks ~/.local/bin & execute mode bit)
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var posixDirs = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat(new[] { Path.Combine(home, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin" });
+
+        var seenPosix = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rawDir in posixDirs)
+        {
+            var dir = rawDir.TrimEnd('/');
+            if (string.IsNullOrEmpty(dir) || !seenPosix.Add(dir) || !Directory.Exists(dir)) continue;
+            var candidate = Path.Combine(dir, exeName);
+            if (!File.Exists(candidate)) continue;
+            try
+            {
+#pragma warning disable CA1416
+                var mode = File.GetUnixFileMode(candidate);
+                const UnixFileMode execBits = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+                if ((mode & execBits) != 0)
                     return candidate;
+#pragma warning restore CA1416
+            }
+            catch
+            {
+                return candidate;
             }
         }
         return null;

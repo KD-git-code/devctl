@@ -1,30 +1,19 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Infrastructure.Execution;
 
 namespace DevCtl.Infrastructure.Meridian;
 
 /// <summary>
-/// Ultra-lightweight native Win32 telemetry sampler (GlobalMemoryStatusEx + GetSystemTimes).
-/// Zero PowerShell/WMI overhead; throttles nvidia-smi so Optimus discrete GPUs stay in D3 standby.
+/// Cross-platform ultra-lightweight telemetry sampler:
+/// Windows: native Win32 GlobalMemoryStatusEx + GetSystemTimes.
+/// Linux: pure managed /proc/meminfo + /proc/stat + /sys/class/drm (zero P/Invoke!).
+/// Throttles nvidia-smi so discrete GPUs stay in D3 standby.
 /// </summary>
 public sealed class TelemetrySampler
 {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct MEMORYSTATUSEX
-    {
-        public uint dwLength;
-        public uint dwMemoryLoad;
-        public ulong ullTotalPhys;
-        public ulong ullAvailPhys;
-        public ulong ullTotalPageFile;
-        public ulong ullAvailPageFile;
-        public ulong ullTotalVirtual;
-        public ulong ullAvailVirtual;
-        public ulong ullAvailExtendedVirtual;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct FILETIME
     {
@@ -33,10 +22,6 @@ public sealed class TelemetrySampler
         public ulong ToUInt64() => ((ulong)dwHighDateTime << 32) | dwLowDateTime;
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
-
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
@@ -44,57 +29,34 @@ public sealed class TelemetrySampler
     private ulong _prevIdle;
     private ulong _prevKernel;
     private ulong _prevUser;
+    private PlatformCpuTicks? _prevLinuxCpu;
     private bool _hasPrevCpu;
     private DateTime _lastGpuProbeUtc = DateTime.MinValue;
     private (int Used, int Total, int Temp, int Util, bool Active) _cachedGpu = (0, 0, 0, 0, false);
 
     public async Task<TelemetrySample> SampleAsync(bool allowGpuProbe = false, CancellationToken ct = default)
     {
-        var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-        GlobalMemoryStatusEx(ref mem);
-
-        const double gb = 1024.0 * 1024.0 * 1024.0;
-        var ramTotal = Math.Round(mem.ullTotalPhys / gb, 2);
-        var ramUsed = Math.Round((mem.ullTotalPhys - mem.ullAvailPhys) / gb, 2);
-        var ramPct = ramTotal > 0 ? Math.Round(100.0 * ramUsed / ramTotal, 1) : 0;
-
-        var commitTotal = Math.Round(mem.ullTotalPageFile / gb, 2);
-        var commitUsed = Math.Round((mem.ullTotalPageFile - mem.ullAvailPageFile) / gb, 2);
-        var commitPct = commitTotal > 0 ? Math.Round(100.0 * commitUsed / commitTotal, 1) : 0;
-
+        var mem = SystemHealthService.ReadSystemMemory();
         var cpuPct = SampleCpuPercent();
 
         // Throttle nvidia-smi to at most once every 9 seconds when enabled (preserves Optimus D3 sleep)
         if (allowGpuProbe && (DateTime.UtcNow - _lastGpuProbeUtc).TotalSeconds >= 9)
         {
             _lastGpuProbeUtc = DateTime.UtcNow;
-            var smi = await ProcessRunner.RunAsync(
-                "nvidia-smi",
-                new[] { "--query-gpu=memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits" },
-                timeoutMs: 2500,
-                ct: ct).ConfigureAwait(false);
-            if (smi.Ok && !string.IsNullOrWhiteSpace(smi.StdOut))
+            var gpu = await new NvidiaSmiGpuProvider().ProbeAsync(ct).ConfigureAwait(false);
+            if (gpu.Available)
             {
-                var parts = smi.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries)[0]
-                    .Split(',').Select(p => p.Trim()).ToArray();
-                if (parts.Length >= 4)
-                {
-                    int.TryParse(parts[0], out var used);
-                    int.TryParse(parts[1], out var total);
-                    int.TryParse(parts[2], out var temp);
-                    int.TryParse(parts[3], out var util);
-                    bool active = used > 64 || util > 0 || temp > 0;
-                    _cachedGpu = (used, total, temp, util, active);
-                }
+                bool active = gpu.MemoryUsedMb > 64 || gpu.UtilizationPercent > 0 || gpu.TemperatureC > 0;
+                _cachedGpu = (gpu.MemoryUsedMb, gpu.MemoryTotalMb, gpu.TemperatureC, gpu.UtilizationPercent, active);
             }
         }
 
         return new TelemetrySample(
             TimestampLocal: DateTime.Now,
-            RamPercent: ramPct,
-            RamUsedGb: ramUsed,
-            RamTotalGb: ramTotal,
-            CommitPercent: commitPct,
+            RamPercent: mem.RamUsedPercent,
+            RamUsedGb: mem.RamUsedGb,
+            RamTotalGb: mem.RamTotalGb,
+            CommitPercent: mem.CommitUsedPercent,
             CpuPercent: cpuPct,
             GpuVramUsedMb: _cachedGpu.Used,
             GpuVramTotalMb: _cachedGpu.Total,
@@ -105,6 +67,27 @@ public sealed class TelemetrySampler
 
     private double SampleCpuPercent()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                if (!File.Exists("/proc/stat")) return 0;
+                var curr = PlatformEnv.ParseLinuxProcStatCpu(File.ReadAllText("/proc/stat"));
+                if (curr is null) return 0;
+                if (_prevLinuxCpu is null)
+                {
+                    _prevLinuxCpu = curr;
+                    return 0;
+                }
+                var pct = PlatformEnv.ComputeCpuDeltaPercent(_prevLinuxCpu, curr);
+                _prevLinuxCpu = curr;
+                return pct;
+            }
+            catch { return 0; }
+        }
+
+        if (!OperatingSystem.IsWindows()) return 0;
+
         if (!GetSystemTimes(out var idleFt, out var kernelFt, out var userFt))
             return 0;
 

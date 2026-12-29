@@ -2,6 +2,7 @@ using System.Diagnostics;
 using DevCtl.Cli;
 using DevCtl.Core.Commands;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure;
 using DevCtl.Infrastructure.Commands;
@@ -88,8 +89,9 @@ static int PrintHelp()
 
 static int PrintVersion()
 {
-    var ver = typeof(DevCtlConfig).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
-    Console.WriteLine($"devctl {ver} (Forge / Vector / Meridian · .NET 8 · asInvoker)");
+    var ver = typeof(DevCtlConfig).Assembly.GetName().Version?.ToString(3) ?? "0.9.9";
+    var privSuffix = PlatformEnv.IsWindows ? " · asInvoker" : "";
+    Console.WriteLine($"devctl {ver} (Forge / Vector / Meridian · .NET 10 · {PlatformEnv.OsDisplayLabel}{privSuffix})");
     return 0;
 }
 
@@ -99,13 +101,18 @@ static int LaunchUi(string[] uiArgs)
     var candidates = new[]
     {
         Path.Combine(cliDir, "DevCtl.UI.exe"),
-        Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Release", "net8.0-windows", "DevCtl.UI.exe")),
-        Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Debug", "net8.0-windows", "DevCtl.UI.exe")),
+        Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Release", "net10.0-windows", "DevCtl.UI.exe")),
+        Path.GetFullPath(Path.Combine(cliDir, "..", "..", "..", "..", "DevCtl.UI", "bin", "Debug", "net10.0-windows", "DevCtl.UI.exe")),
     };
 
     var uiExe = candidates.FirstOrDefault(File.Exists);
     if (uiExe is null)
     {
+        if (!PlatformEnv.IsWindows)
+        {
+            Console.WriteLine($"  {ConsoleUi.Cyan("ℹ")} DevCtl CLI active on {PlatformEnv.OsDisplayLabel} — use {ConsoleUi.Accent("'devctl list'")} or {ConsoleUi.Accent("'devctl doctor'")} (Avalonia UI host coming in Phase 4B).");
+            return 0;
+        }
         Console.WriteLine($"  {ConsoleUi.Red("✕ DevCtl.UI.exe not found.")} Run: {ConsoleUi.Accent("dotnet build DevCtl.sln -c Release")}");
         return 1;
     }

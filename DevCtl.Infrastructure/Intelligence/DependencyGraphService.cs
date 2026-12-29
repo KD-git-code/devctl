@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Infrastructure.Meridian;
 using Tomlyn;
 using Tomlyn.Model;
@@ -134,7 +135,7 @@ public sealed partial class DependencyGraphService
             Tier: 0,
             Version: primaryPyEnv?.PythonVersion ?? "3.14",
             Summary: "Universal shared uv Python environment for ML/DL & Python repositories in dev\\.",
-            PathOrExe: primaryPyEnv?.PythonExePath ?? Path.Combine(devRoot, ".venv", "Scripts", "python.exe"));
+            PathOrExe: primaryPyEnv?.PythonExePath ?? PlatformEnv.GetVenvPythonPath(Path.Combine(devRoot, ".venv")));
 
         nodesById[dotnetHubId] = new GraphNodeModel(
             Id: dotnetHubId,

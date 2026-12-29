@@ -262,5 +262,7 @@ public partial class NewProjectWindow : Window
             Model = model;
             ColorBrush = ClusterBrushHelper.Solid(model.ColorHex);
         }
+
+        public override string ToString() => Model.Name;
     }
 }

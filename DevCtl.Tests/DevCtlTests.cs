@@ -36,7 +36,9 @@ public sealed class DevCtlTests
     public void NormalizeFileUri_DecodesPercentEncodedWindowsPath()
     {
         var norm = AntigravityReader.NormalizeFileUri("file:///c%3A/Users/Hp/dev/python/genai/Advanced%20NIDS");
-        Assert.EndsWith(@"Users\Hp\dev\python\genai\Advanced NIDS", norm, StringComparison.OrdinalIgnoreCase);
+        var normalizedSep = norm.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+        var expected = Path.Combine("Users", "Hp", "dev", "python", "genai", "Advanced NIDS");
+        Assert.EndsWith(expected, normalizedSep, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
