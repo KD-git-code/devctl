@@ -617,7 +617,10 @@ public sealed partial class GitActionService
     private static bool IsSafeRepoFile(string repoPath, string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath)) return false;
-        var full = Path.Combine(repoPath, relativePath);
+        var normalizedRel = relativePath.Replace('\\', '/');
+        if (normalizedRel.Split('/', StringSplitOptions.RemoveEmptyEntries).Contains(".."))
+            return false;
+        var full = Path.Combine(repoPath, normalizedRel.Replace('/', Path.DirectorySeparatorChar));
         return PathGuard.IsWithinRoot(repoPath, full);
     }
 

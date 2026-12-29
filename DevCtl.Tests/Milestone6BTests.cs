@@ -1,4 +1,5 @@
 using DevCtl.Core.Models;
+using DevCtl.Core.Platform;
 using DevCtl.Core.Security;
 using DevCtl.Infrastructure.Intelligence;
 using DevCtl.Infrastructure.Persistence;
@@ -49,10 +50,13 @@ public sealed class Milestone6BTests
         try
         {
             // Shared dev\.venv with fake .dist-info METADATA for torch, timm, opencv-python, numpy
-            var sp = Path.Combine(root, ".venv", "Lib", "site-packages");
-            Directory.CreateDirectory(Path.Combine(root, ".venv", "Scripts"));
-            File.WriteAllText(Path.Combine(root, ".venv", "Scripts", "python.exe"), "");
-            File.WriteAllText(Path.Combine(root, ".venv", "pyvenv.cfg"), "version = 3.14.0\n");
+            var venvRoot = Path.Combine(root, ".venv");
+            var sp = PlatformEnv.GetVenvSitePackagesDir(venvRoot);
+            var pyExe = PlatformEnv.GetVenvPythonPath(venvRoot);
+            Directory.CreateDirectory(sp);
+            Directory.CreateDirectory(Path.GetDirectoryName(pyExe)!);
+            File.WriteAllText(pyExe, "");
+            File.WriteAllText(Path.Combine(venvRoot, "pyvenv.cfg"), "version = 3.14.0\n");
 
             void AddDist(string name, string ver, params string[] reqs)
             {
